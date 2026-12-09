@@ -38,9 +38,11 @@ function markerBlock(version) {
     "  }",
     "}",
   ].join("\n");
+  const note = version.includes("-") ? ["(1.0 beta)", ""] : [];
   return [
     START,
     "",
+    ...note,
     "```json",
     snippet,
     "```",

@@ -119,6 +119,22 @@ readings.push({
   readings.push({ label: "README.md (Cursor JSON snippet)", version: snippetVersion });
 }
 
+// Figma plugin install blocks (between their markers only).
+{
+  const { FILES, markers, pinnedVersion } = require("./bridge-install.cjs");
+  for (const { rel, id } of FILES) {
+    const src = fs.readFileSync(path.join(repoRoot, rel), "utf8");
+    const m = markers(id);
+    const start = src.indexOf(m.start);
+    const end = src.indexOf(m.end);
+    const block = start >= 0 && end > start ? src.slice(start, end) : null;
+    readings.push({
+      label: `${rel} (Figma plugin install block)`,
+      version: (block && pinnedVersion(block)) ?? "(missing)",
+    });
+  }
+}
+
 const versions = new Set(readings.map((r) => r.version));
 
 if (versions.size !== 1) {

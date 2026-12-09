@@ -5,7 +5,7 @@
  * pluginos version: peer package.json manifests and the DXT manifest (both
  * the top-level `version` and its `server.mcp_config.args` pin) and the Claude
  * Code plugin `.mcp.json` pin, the Cursor plugin manifest/MCP pin and the README
- * "Add to Cursor" deeplink.
+ * "Add to Cursor" deeplink and the Figma plugin install blocks in README/INSTALL.
  *
  * Note: the Figma plugin UI (`bridge-plugin/src/ui-entry.ts` and
  * `bootloader.html`) reads `mcp-server/package.json#version` at webpack
@@ -77,6 +77,9 @@ console.log(`Bumped ${cursorMcpRel} → pluginos@${newVersion}`);
 // README "Add to Cursor" deeplink (marker block).
 require("./cursor-deeplink.cjs").writeReadme(newVersion);
 
+// Figma plugin install blocks (README + INSTALL marker blocks).
+require("./bridge-install.cjs").writeAll(newVersion);
+
 // JSON.stringify output differs from prettier's layout; reformat so format:check stays green.
 require("node:child_process").execFileSync(
   "npx",
@@ -89,6 +92,7 @@ require("node:child_process").execFileSync(
     cursorMcpRel,
     ".cursor-plugin/plugin.json",
     "README.md",
+    "INSTALL.md",
   ],
   {
     cwd: repoRoot,

@@ -87,6 +87,9 @@ Bridge plugin and MCP server are on incompatible versions. Click the **Copy** bu
 
 Manual equivalent: `npx pluginos@latest install` to refresh both halves.
 
+**Plugin shows "PluginOS 1.0 needs the updated Figma plugin".**
+An old (0.x) Figma plugin reached a 1.x server. Update the plugin (see Migrating from 0.x above). The same page appears if you still run a 0.x server alongside: update the plugin, or quit the 0.x app.
+
 **Port conflict — "All PluginOS ports in use".**
 PluginOS scans plugin ports 9500–9510 and uses control port 9499 (override with `PLUGINOS_CONTROL_PORT`). Run `npx pluginos doctor` to see what is holding them.
 
@@ -105,6 +108,20 @@ One daemon per machine serves every session (Claude Code, Claude Desktop apps su
 ## Migrating from 0.x
 
 Old 0.x servers and Claude Desktop extensions keep running until you remove them. Update the Claude Desktop extension (`pluginos.dxt`) and any config pins to 1.x, then run `npx pluginos doctor`.
+
+### Update the Figma plugin
+
+<!-- bridge-install-install-md:start -->
+
+**Update the Figma plugin.** Install the plugin that matches the version your Claude Code or Cursor install runs:
+
+```bash
+npx -y pluginos@1.0.0-beta.1 install
+```
+
+Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
+
+<!-- bridge-install-install-md:end -->
 
 ---
 
