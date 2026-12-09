@@ -6,6 +6,7 @@ import {
   createDaemonHello,
   createMcpFrame,
   createSessionLabelUpdate,
+  createSessionTargetUpdate,
   parseAgentMessage,
 } from "../protocol.js";
 
@@ -112,5 +113,22 @@ describe("agent protocol", () => {
     expect(
       parseAgentMessage(JSON.stringify({ ...createAgentHello("1.0.0"), sessionId: "" }))
     ).toBeNull();
+  });
+
+  it("round-trips SESSION_TARGET and a shim-held targetFileId", () => {
+    expect(parseAgentMessage(JSON.stringify(createSessionTargetUpdate("id-a")))).toEqual({
+      type: "SESSION_TARGET",
+      fileId: "id-a",
+    });
+    expect(parseAgentMessage(JSON.stringify(createSessionTargetUpdate(null)))).toEqual({
+      type: "SESSION_TARGET",
+      fileId: null,
+    });
+    expect(parseAgentMessage('{"type":"SESSION_TARGET","fileId":7}')).toBeNull();
+    const hello = createAgentHello("1.0.0", undefined, "s", "id-a");
+    expect(parseAgentMessage(JSON.stringify(hello))).toEqual(hello);
+    const label = { ...createSessionLabelUpdate("L", false), targetFileId: null };
+    expect(parseAgentMessage(JSON.stringify(label))).toEqual(label);
+    expect(parseAgentMessage(JSON.stringify({ ...hello, targetFileId: 3 }))).toBeNull();
   });
 });

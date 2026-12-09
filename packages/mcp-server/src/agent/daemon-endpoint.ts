@@ -10,6 +10,7 @@ import {
   AGENT_PROTOCOL_VERSION,
   HANDSHAKE_TIMEOUT_MS,
   createDaemonHello,
+  createSessionTargetUpdate,
   parseAgentMessage,
   type AgentHello,
 } from "./protocol.js";
@@ -106,11 +107,13 @@ export class AgentEndpoint {
   private sessionFor(hello: AgentHello): Session {
     const label = hello.sessionLabel ?? DEFAULT_SESSION_LABEL;
     const existing = hello.sessionId ? this.sessions.get(hello.sessionId) : undefined;
-    if (existing) {
-      if (hello.sessionLabel !== undefined) existing.label = hello.sessionLabel;
-      return existing;
-    }
-    return this.sessions.create(label, hello.sessionId);
+    const session = existing ?? this.sessions.create(label, hello.sessionId);
+    if (existing && hello.sessionLabel !== undefined) existing.label = hello.sessionLabel;
+    // The shim owns its target and its value is newer than any handover
+    // import. Restored as-is: if that file is not open the call errors
+    // ("no longer open") rather than binding to whatever is connected.
+    if (hello.targetFileId !== undefined) session.targetFileId = hello.targetFileId;
+    return session;
   }
 
   private attachAgent(ws: WebSocket, hello: AgentHello): void {
@@ -123,8 +126,17 @@ export class AgentEndpoint {
       if (msg.type === "SESSION_LABEL") {
         session.label = msg.label;
         session.clientSupportsElicitation = msg.clientSupportsElicitation;
+        if (msg.targetFileId !== undefined) session.targetFileId = msg.targetFileId;
       }
     };
+    const sendTarget = (fileId: string | null): void => {
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(createSessionTargetUpdate(fileId)));
+    };
+    const unsubscribe = this.sessions.onTargetChange(session.id, sendTarget);
+    // A reclaimed (e.g. imported) target the shim did not send: tell it.
+    if (hello.targetFileId === undefined && session.targetFileId !== null) {
+      sendTarget(session.targetFileId);
+    }
     this.agents.set(ws, { socket: ws, transport, packageVersion: hello.packageVersion, session });
     this.count += 1;
     this.onChange?.(this.count);
@@ -132,6 +144,7 @@ export class AgentEndpoint {
       this.agents.delete(ws);
       this.count -= 1;
       this.onChange?.(this.count);
+      unsubscribe();
       // A quick relink may already hold the same session on a new socket.
       const stillAttached = [...this.agents.values()].some((a) => a.session === session);
       if (!stillAttached) this.sessions.remove(session.id);

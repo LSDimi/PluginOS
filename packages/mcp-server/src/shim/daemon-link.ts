@@ -12,7 +12,16 @@ import {
   createAgentHello,
   parseAgentMessage,
 } from "../agent/protocol.js";
-import type { ControlMessage, DaemonHello, HandoverMessage } from "../agent/protocol.js";
+import type {
+  ControlMessage,
+  DaemonHello,
+  HandoverMessage,
+  SessionTargetUpdate,
+} from "../agent/protocol.js";
+
+/** Shim hop of a file-choice elicitation; shorter than the daemon hop
+ *  (ELICIT_DAEMON_TIMEOUT_MS in server.ts) so a slow pick is not dropped. */
+export const ELICIT_SHIM_TIMEOUT_MS = 570_000;
 
 /** Forwards a daemon elicitation to the real client (the shim owns that session). */
 export type ElicitForwarder = (params: ElicitRequest["params"]) => Promise<ElicitResult>;
@@ -21,9 +30,9 @@ export interface DaemonLink {
   client: Client;
   serverVersion: string;
   onClose(cb: () => void): void;
-  /** Handover frames from the daemon. Frames that arrive before a handler is
-   *  set are buffered and replayed to it. */
-  onControl?(cb: (msg: HandoverMessage) => void): void;
+  /** Handover and session-target frames from the daemon. Frames that arrive
+   *  before a handler is set are buffered and replayed to it. */
+  onControl?(cb: (msg: HandoverMessage | SessionTargetUpdate) => void): void;
   /** Send a handover or session-label frame to the daemon. */
   sendControl?(msg: ControlMessage): void;
   close(): Promise<void>;
@@ -110,6 +119,8 @@ export function createLinkClient(shimVersion: string, elicit?: ElicitForwarder):
 export interface DaemonLinkOptions {
   /** Stable id for this shim's session (survives relinks and handovers). */
   sessionId?: string;
+  /** The shim's last known target (undefined = never heard one). */
+  targetFileId?: string | null;
   elicit?: ElicitForwarder;
 }
 
@@ -120,15 +131,17 @@ export async function connectDaemonLink(
 ): Promise<DaemonLink> {
   const socket = new WebSocket(`ws://127.0.0.1:${port}${AGENT_PATH}`);
   await awaitOpen(socket, HANDSHAKE_TIMEOUT_MS);
-  socket.send(JSON.stringify(createAgentHello(shimVersion, undefined, opts.sessionId)));
+  socket.send(
+    JSON.stringify(createAgentHello(shimVersion, undefined, opts.sessionId, opts.targetFileId))
+  );
   const hello = await awaitDaemonHello(socket, HANDSHAKE_TIMEOUT_MS);
 
   const client = createLinkClient(shimVersion, opts.elicit);
   const transport = new WsJsonRpcTransport(socket);
   // The daemon may offer a handover as soon as we attach — before the
   // caller has wired a handler — so buffer until one is set.
-  const early: HandoverMessage[] = [];
-  let controlHandler: ((msg: HandoverMessage) => void) | null = null;
+  const early: Array<HandoverMessage | SessionTargetUpdate> = [];
+  let controlHandler: ((msg: HandoverMessage | SessionTargetUpdate) => void) | null = null;
   transport.onControl = (msg) => {
     if (msg.type === "SESSION_LABEL") return; // daemon-bound only
     if (controlHandler) controlHandler(msg);
@@ -139,7 +152,7 @@ export async function connectDaemonLink(
   return {
     client,
     serverVersion: hello.serverVersion,
-    onControl(cb: (msg: HandoverMessage) => void): void {
+    onControl(cb: (msg: HandoverMessage | SessionTargetUpdate) => void): void {
       controlHandler = cb;
       for (const msg of early.splice(0)) cb(msg);
     },

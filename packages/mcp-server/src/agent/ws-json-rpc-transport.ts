@@ -51,7 +51,8 @@ export class WsJsonRpcTransport implements Transport {
         msg?.type === "HANDOVER_OFFER" ||
         msg?.type === "HANDOVER_STATE" ||
         msg?.type === "HANDOVER_DONE" ||
-        msg?.type === "SESSION_LABEL"
+        msg?.type === "SESSION_LABEL" ||
+        msg?.type === "SESSION_TARGET"
       ) {
         this.onControl?.(msg);
       }

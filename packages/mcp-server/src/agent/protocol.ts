@@ -21,6 +21,9 @@ export interface AgentHello {
   /** Stable for the shim's lifetime: re-attaching (relink, handover) with the
    *  same id keeps the session's sticky target. */
   sessionId?: string;
+  /** The shim's last known target for this session (it is the durable owner):
+   *  restored before the first call. Absent = the shim never heard one. */
+  targetFileId?: string | null;
 }
 
 export interface DaemonHello {
@@ -63,9 +66,18 @@ export interface SessionLabelUpdate {
   type: "SESSION_LABEL";
   label: string;
   clientSupportsElicitation: boolean;
+  /** As on AGENT_HELLO: the shim's last known target, newer than any import. */
+  targetFileId?: string | null;
 }
 
-export type ControlMessage = HandoverMessage | SessionLabelUpdate;
+/** Daemon → shim whenever this session's target changes; the shim keeps the
+ *  last value and hands it back on every (re)attach. */
+export interface SessionTargetUpdate {
+  type: "SESSION_TARGET";
+  fileId: string | null;
+}
+
+export type ControlMessage = HandoverMessage | SessionLabelUpdate | SessionTargetUpdate;
 
 export type AgentMessage = AgentHello | DaemonHello | McpFrame | ControlMessage;
 
@@ -75,7 +87,8 @@ export const MAX_SESSION_ID_LENGTH = 128;
 export function createAgentHello(
   shimVersion: string,
   sessionLabel?: string,
-  sessionId?: string
+  sessionId?: string,
+  targetFileId?: string | null
 ): AgentHello {
   const hello: AgentHello = {
     type: "AGENT_HELLO",
@@ -86,7 +99,16 @@ export function createAgentHello(
   };
   if (sessionLabel !== undefined) hello.sessionLabel = sessionLabel;
   if (sessionId !== undefined) hello.sessionId = sessionId;
+  if (targetFileId !== undefined) hello.targetFileId = targetFileId;
   return hello;
+}
+
+export function createSessionTargetUpdate(fileId: string | null): SessionTargetUpdate {
+  return { type: "SESSION_TARGET", fileId };
+}
+
+function isTargetField(x: unknown): boolean {
+  return x === undefined || x === null || (typeof x === "string" && x.length > 0);
 }
 
 export function createSessionLabelUpdate(
@@ -131,6 +153,8 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
     sessions?: unknown;
     label?: unknown;
     clientSupportsElicitation?: unknown;
+    targetFileId?: unknown;
+    fileId?: unknown;
   };
   if (msg.type === "AGENT_HELLO") {
     if (
@@ -142,7 +166,8 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
       (msg.sessionId === undefined ||
         (typeof msg.sessionId === "string" &&
           msg.sessionId.length > 0 &&
-          msg.sessionId.length <= MAX_SESSION_ID_LENGTH))
+          msg.sessionId.length <= MAX_SESSION_ID_LENGTH)) &&
+      isTargetField(msg.targetFileId)
     ) {
       return parsed as AgentHello;
     }
@@ -169,8 +194,20 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
     return null;
   }
   if (msg.type === "SESSION_LABEL") {
-    if (typeof msg.label === "string" && typeof msg.clientSupportsElicitation === "boolean") {
-      return createSessionLabelUpdate(msg.label, msg.clientSupportsElicitation);
+    if (
+      typeof msg.label === "string" &&
+      typeof msg.clientSupportsElicitation === "boolean" &&
+      isTargetField(msg.targetFileId)
+    ) {
+      const update = createSessionLabelUpdate(msg.label, msg.clientSupportsElicitation);
+      if (msg.targetFileId !== undefined) update.targetFileId = msg.targetFileId as string | null;
+      return update;
+    }
+    return null;
+  }
+  if (msg.type === "SESSION_TARGET") {
+    if (msg.fileId === null || (typeof msg.fileId === "string" && msg.fileId.length > 0)) {
+      return createSessionTargetUpdate(msg.fileId as string | null);
     }
     return null;
   }

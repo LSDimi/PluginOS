@@ -16,6 +16,7 @@ export interface Session {
  */
 export class SessionRegistry {
   private sessions = new Map<string, Session>();
+  private targetListeners = new Map<string, Set<(fileId: string | null) => void>>();
 
   /** `id` lets a shim keep its identity across relinks and handovers. */
   create(label: string, id: string = randomUUID()): Session {
@@ -32,9 +33,23 @@ export class SessionRegistry {
     this.sessions.delete(id);
   }
 
+  /** Set (or re-announce) a session's target; listeners hear every call. */
   setTarget(id: string, fileId: string | null): void {
     const s = this.sessions.get(id);
-    if (s) s.targetFileId = fileId;
+    if (!s) return;
+    s.targetFileId = fileId;
+    for (const cb of this.targetListeners.get(id) ?? []) cb(fileId);
+  }
+
+  /** Hear target changes of one session (the daemon tells its shim). */
+  onTargetChange(id: string, cb: (fileId: string | null) => void): () => void {
+    let set = this.targetListeners.get(id);
+    if (!set) this.targetListeners.set(id, (set = new Set()));
+    set.add(cb);
+    return () => {
+      set.delete(cb);
+      if (set.size === 0) this.targetListeners.delete(id);
+    };
   }
 
   /** Labels of the sessions whose sticky target is `fileId`. */

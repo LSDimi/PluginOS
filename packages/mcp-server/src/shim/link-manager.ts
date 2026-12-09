@@ -2,7 +2,12 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { RoleDecision } from "../role.js";
 import type { DaemonHandle } from "../daemon.js";
 import type { DaemonLink } from "./daemon-link.js";
-import type { HandoverMessage, HandoverState, SessionLabelUpdate } from "../agent/protocol.js";
+import type {
+  HandoverMessage,
+  HandoverState,
+  SessionLabelUpdate,
+  SessionTargetUpdate,
+} from "../agent/protocol.js";
 
 export interface LinkManagerDeps {
   decideRole: () => Promise<RoleDecision>;
@@ -55,6 +60,9 @@ export class LinkManager {
   private offeredBy: DaemonLink | null = null;
   private handingOver = false;
   private sessionInfo: SessionLabelUpdate | null = null;
+  /** This session's target as the daemon last announced it; undefined until
+   *  it has. The shim is its durable owner across relinks and daemons. */
+  private target: string | null | undefined = undefined;
 
   constructor(private deps: LinkManagerDeps) {}
 
@@ -149,8 +157,15 @@ export class LinkManager {
     });
   }
 
-  private handleControl(link: DaemonLink, msg: HandoverMessage): void {
-    if (msg.type === "HANDOVER_OFFER") {
+  /** Last target the daemon announced (pass it in the hello on reattach). */
+  knownTarget(): string | null | undefined {
+    return this.target;
+  }
+
+  private handleControl(link: DaemonLink, msg: HandoverMessage | SessionTargetUpdate): void {
+    if (msg.type === "SESSION_TARGET") {
+      if (this.link === link) this.target = msg.fileId;
+    } else if (msg.type === "HANDOVER_OFFER") {
       this.offeredBy = link;
     } else if (msg.type === "HANDOVER_STATE" && this.offeredBy === link) {
       this.offeredBy = null;
@@ -218,10 +233,14 @@ export class LinkManager {
     }
   }
 
+  private withTarget(update: SessionLabelUpdate): SessionLabelUpdate {
+    return this.target === undefined ? update : { ...update, targetFileId: this.target };
+  }
+
   /** Tell the daemon who this session is; re-sent on every new link. */
   setSessionInfo(update: SessionLabelUpdate): void {
     this.sessionInfo = update;
-    this.link?.sendControl?.(update);
+    this.link?.sendControl?.(this.withTarget(update));
   }
 
   private async attach(port: number): Promise<boolean> {
@@ -243,7 +262,7 @@ export class LinkManager {
       }
     });
     link.onControl?.((msg) => this.handleControl(link, msg));
-    if (this.sessionInfo) link.sendControl?.(this.sessionInfo);
+    if (this.sessionInfo) link.sendControl?.(this.withTarget(this.sessionInfo));
     if (this.everLinked) this.deps.onRelink?.();
     this.everLinked = true;
     const waiters = this.linkWaiters;

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { runDaemon } from "./daemon.js";
 import { decideRole } from "./role.js";
-import { connectDaemonLink } from "./shim/daemon-link.js";
+import { connectDaemonLink, ELICIT_SHIM_TIMEOUT_MS } from "./shim/daemon-link.js";
 import { blockedMessage, createShimServer, LINK_WAIT_MS } from "./shim/passthrough-server.js";
 import { LinkManager } from "./shim/link-manager.js";
 import { createSessionLabelUpdate, type HandoverState } from "./agent/protocol.js";
@@ -48,7 +48,8 @@ async function main(): Promise<void> {
     connectLink: (port) =>
       connectDaemonLink(port, version, {
         sessionId,
-        elicit: (params) => shimServer.elicitInput(params),
+        targetFileId: managerRef?.knownTarget(),
+        elicit: (params) => shimServer.elicitInput(params, { timeout: ELICIT_SHIM_TIMEOUT_MS }),
       }),
     startDaemon: async () => {
       const started = await runDaemon({

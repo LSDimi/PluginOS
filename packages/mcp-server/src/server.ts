@@ -11,6 +11,10 @@ import { runLint } from "./lint/index.js";
 import type { Session, SessionRegistry } from "./sessions/session-registry.js";
 import { describeFiles, matchFile, resolveTarget } from "./targeting.js";
 
+/** Daemon hop of a file-choice elicitation. Longer than the shim hop
+ *  (ELICIT_SHIM_TIMEOUT_MS) so the shim's answer always arrives first. */
+export const ELICIT_DAEMON_TIMEOUT_MS = 600_000;
+
 export interface ServerOptions {
   getAgentCount?: () => number;
 }
@@ -56,20 +60,23 @@ export function createPluginOSServer(
       fileId: f.fileId,
     }));
     try {
-      const answer = await server.server.elicitInput({
-        message: `Several Figma files are open. Which one should ${session.label} work in?`,
-        requestedSchema: {
-          type: "object",
-          properties: {
-            file: {
-              type: "string",
-              title: "Figma file",
-              enum: choices.map((c) => c.value),
+      const answer = await server.server.elicitInput(
+        {
+          message: `Several Figma files are open. Which one should ${session.label} work in?`,
+          requestedSchema: {
+            type: "object",
+            properties: {
+              file: {
+                type: "string",
+                title: "Figma file",
+                enum: choices.map((c) => c.value),
+              },
             },
+            required: ["file"],
           },
-          required: ["file"],
         },
-      });
+        { timeout: ELICIT_DAEMON_TIMEOUT_MS }
+      );
       if (answer.action !== "accept") return null;
       const picked = choices.find((c) => c.value === answer.content?.file);
       return picked ? picked.fileId : null;
@@ -84,7 +91,10 @@ export function createPluginOSServer(
     kind: "read" | "write"
   ): Promise<{ fileId: string; note?: string } | { error: ToolText }> => {
     const files = bridge.listFiles();
+    const before = session.targetFileId;
     const r = resolveTarget(files, requested, session, kind);
+    // Steps 1 and 3 bind a target: announce it so the shim keeps it.
+    if (session.targetFileId !== before) registry.setTarget(session.id, session.targetFileId);
     if ("error" in r) return { error: errorResult(r.error) };
     if ("fileId" in r) return r;
     const chosen = await askForFile(r.needsChoice);
