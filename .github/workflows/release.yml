@@ -62,14 +62,14 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
         run: |
-          if out="$(npm view "pluginos@${VERSION}" version 2>&1)"; then
-            if [ -n "$out" ]; then
+          if out="$(npm view "pluginos@${VERSION}" version 2>npm-view.err)"; then
+            if [ "$out" = "$VERSION" ]; then
               echo "pluginos@${VERSION} already published, skipping"
               exit 0
             fi
-          elif ! printf '%s' "$out" | grep -q 'E404'; then
+          elif ! grep -q 'E404' npm-view.err; then
             echo "npm view failed:" >&2
-            echo "$out" >&2
+            cat npm-view.err >&2
             exit 1
           fi
           npm publish -w packages/mcp-server --access public --tag "${DIST_TAG}"
