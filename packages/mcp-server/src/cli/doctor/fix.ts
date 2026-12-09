@@ -1,5 +1,14 @@
 /* eslint-disable no-console -- CLI module prints manual steps */
-import { copyFile, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { listPluginosProcesses, readPs } from "../../diagnose/processes.js";
@@ -32,8 +41,13 @@ const PIN_FILES = new Set(["claude_desktop_config.json", ".claude.json", ".mcp.j
 
 function question(f: Finding, fix: Exclude<FixAction, { kind: "manual" }>): string {
   switch (fix.kind) {
-    case "stop-process":
-      return `${f.message} Stop it? [y/N]`;
+    case "stop-process": {
+      const effect =
+        fix.app === "unknown"
+          ? "The PluginOS tools of the app that started it stop until that app is restarted."
+          : `${fix.app}'s PluginOS tools stop until ${fix.app} is restarted.`;
+      return `${f.message} Stop it? ${effect} [y/N]`;
+    }
     case "remove-file":
       return `${f.message} Remove ${fix.path}? [y/N]`;
     case "remove-dir":
@@ -54,18 +68,25 @@ async function exists(path: string): Promise<boolean> {
 
 // ------------------------------------------------------------ stop-process
 
-async function stopProcess(pid: number, psOutput?: string): Promise<void> {
-  // Re-check right before signalling: the pid must still be a pre-1.0 PluginOS.
-  const proc = (await listPluginosProcesses(psOutput)).find((p) => p.pid === pid);
-  if (!proc) throw new FixError(`pid ${pid} is no longer a PluginOS server`);
-  if (proc.version === null || majorOf(proc.version) >= 1) {
-    throw new FixError(`pid ${pid} is not a pre-1.0 PluginOS server; left alone`);
+async function stopProcesses(pids: number[], psOutput?: string): Promise<void> {
+  // Re-check right before signalling: every pid must still be a pre-1.0
+  // PluginOS. Checked all first, so a refusal signals none of them.
+  const procs = await listPluginosProcesses(psOutput);
+  for (const pid of pids) {
+    const proc = procs.find((p) => p.pid === pid);
+    if (!proc) throw new FixError(`pid ${pid} is no longer a PluginOS server`);
+    if (proc.version === null || majorOf(proc.version) >= 1) {
+      throw new FixError(`pid ${pid} is not a pre-1.0 PluginOS server; left alone`);
+    }
   }
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code ?? "unknown error";
-    throw new FixError(`could not stop pid ${pid} (${code})`);
+  for (const pid of pids) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? "unknown error";
+      if (code === "ESRCH") continue; // already gone with its parent
+      throw new FixError(`could not stop pid ${pid} (${code})`);
+    }
   }
 }
 
@@ -193,7 +214,10 @@ async function rewritePin(
     throw new FixError("not a PluginOS pin");
   }
   const changed = new FixError(`${fix.file} changed since the scan; run doctor again`);
-  const raw = await readFile(fix.file, "utf8");
+  // A dotfile-managed config is often a symlink: edit the file it points to
+  // (temp file, backup and rename all next to it) so the link stays a link.
+  const real = await realpath(fix.file);
+  const raw = await readFile(real, "utf8");
   const json = parseOrRefuse(raw, fix.file);
   let node: unknown = json;
   for (const key of fix.jsonPath) {
@@ -210,23 +234,23 @@ async function rewritePin(
   const next = raw.slice(0, span[0]) + JSON.stringify(fix.to) + raw.slice(span[1]);
 
   // One backup per file per run; never overwrite an existing file.
-  if (!backups.has(fix.file)) {
-    let bak = `${fix.file}.pluginos-doctor-${Date.now()}.bak`;
+  if (!backups.has(real)) {
+    let bak = `${real}.pluginos-doctor-${Date.now()}.bak`;
     for (let n = 1; await exists(bak); n++) {
-      bak = `${fix.file}.pluginos-doctor-${Date.now()}-${n}.bak`;
+      bak = `${real}.pluginos-doctor-${Date.now()}-${n}.bak`;
     }
-    await copyFile(fix.file, bak);
-    backups.set(fix.file, bak);
+    await copyFile(real, bak);
+    backups.set(real, bak);
   }
 
   // Atomic replace: temp file in the same dir, re-check the original, rename.
-  const tmp = `${fix.file}.tmp-${process.pid}`;
+  const tmp = `${real}.tmp-${process.pid}`;
   try {
-    const { mode } = await stat(fix.file);
+    const { mode } = await stat(real);
     await writeFile(tmp, next, { mode });
-    if (beforeCommit) await beforeCommit(fix.file);
-    if ((await readFile(fix.file, "utf8")) !== raw) throw changed;
-    await rename(tmp, fix.file);
+    if (beforeCommit) await beforeCommit(real);
+    if ((await readFile(real, "utf8")) !== raw) throw changed;
+    await rename(tmp, real);
   } finally {
     await rm(tmp, { force: true });
   }
@@ -263,7 +287,7 @@ export async function applyFixes(
     try {
       switch (fix.kind) {
         case "stop-process":
-          await stopProcess(fix.pid, opts.psOutput);
+          await stopProcesses(fix.pids, opts.psOutput);
           break;
         case "remove-file":
           await removeLegacyFile(fix.path, home);

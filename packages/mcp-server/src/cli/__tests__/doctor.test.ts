@@ -1,5 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile, readFile, readdir, access } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir,
+  rm,
+  writeFile,
+  readFile,
+  readdir,
+  access,
+  lstat,
+  readlink,
+  symlink,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
@@ -122,7 +133,49 @@ describe("collectReport", () => {
   it("never offers to stop a 1.x process", async () => {
     const r = await collect("1.0.0");
     const stops = r.findings.filter((f) => f.fix?.kind === "stop-process");
-    expect(stops.map((f) => (f.fix as { pid: number }).pid)).toEqual([21]);
+    expect(stops.map((f) => (f.fix as { pids: number[] }).pids)).toEqual([[21]]);
+  });
+
+  it("groups the processes of one app's 0.x server into one stop prompt", async () => {
+    const pkgJs = join(
+      home,
+      ".npm",
+      "_npx",
+      "abc123",
+      "node_modules",
+      "pluginos",
+      "dist",
+      "index.js"
+    );
+    const ps = `  PID  PPID COMMAND
+   20     1 /Applications/Claude.app/Contents/MacOS/Claude --user-data-dir=/Users/x/Library/Application Support/Steve
+   21    20 /Applications/Claude.app/Contents/Helpers/disclaimer --pgroup -- npx -y pluginos@0.5.0
+   22    21 npm exec pluginos@0.5.0
+   23    22 /usr/local/bin/node ${pkgJs}
+   30     1 /usr/local/bin/node /x/node_modules/.bin/npx -y pluginos@1.2.0
+`;
+    const r = await collect("1.0.0", ps);
+    const stops = r.findings.filter((f) => f.fix?.kind === "stop-process");
+    expect(stops).toHaveLength(1);
+    const fix = stops[0].fix as Extract<FixAction, { kind: "stop-process" }>;
+    expect([...fix.pids].sort()).toEqual([21, 22, 23]);
+    expect(stops[0].message).toContain("Steve");
+
+    const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+    const asked: string[] = [];
+    const results = await applyFixes(
+      stops,
+      async (q) => {
+        asked.push(q);
+        return true;
+      },
+      { home, psOutput: ps }
+    );
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("Steve's PluginOS tools stop until Steve is restarted");
+    expect(asked[0]).not.toMatch(/kill/i);
+    expect(results[0].applied).toBe(true);
+    expect(kill.mock.calls.map((c) => c[0]).sort()).toEqual([21, 22, 23]);
   });
 
   it("reports only pluginos entries: no other servers, no env values", async () => {
@@ -191,6 +244,33 @@ describe("applyFixes", () => {
     expect(baks).toHaveLength(1);
     expect(await readFile(join(dirname(file), baks[0]), "utf8")).toBe(before);
     expect((await siblings(file)).some((n) => n.includes(".tmp-"))).toBe(false);
+  });
+
+  it("rewrites a symlinked config through the link, keeping the link", async () => {
+    const realDir = join(home, "dotfiles");
+    const real = join(realDir, "claude.json");
+    const link = join(home, ".claude.json");
+    const raw =
+      '{\n  "mcpServers": {"p": {"command": "npx", "args": ["-y", "pluginos@0.8.1"]}}\n}\n';
+    await mkdir(realDir, { recursive: true });
+    await writeFile(real, raw);
+    await symlink(real, link);
+    const r = await collect("1.0.0");
+    const finding = r.findings.find((f) => f.fix?.kind === "rewrite-pin" && f.fix.file === link);
+    expect(finding).toBeDefined();
+
+    const [res] = await applyFixes([finding!], async () => true, { home });
+    expect(res.applied).toBe(true);
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect(await readlink(link)).toBe(real);
+    expect(await readFile(real, "utf8")).toBe(raw.replace("pluginos@0.8.1", "pluginos@1.0.0"));
+    const baks = (await readdir(realDir)).filter((n) => n.endsWith(".bak"));
+    expect(baks).toHaveLength(1);
+    expect(await readFile(join(realDir, baks[0]), "utf8")).toBe(raw);
+    expect((await readdir(realDir)).some((n) => n.includes(".tmp-"))).toBe(false);
+    expect((await readdir(home)).some((n) => n.includes(".tmp-") || n.endsWith(".bak"))).toBe(
+      false
+    );
   });
 
   it("leaves the file alone after a no", async () => {
@@ -288,8 +368,18 @@ describe("applyFixes", () => {
   it("sends SIGTERM only to a pre-1.0 process", async () => {
     const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
     const findings: Finding[] = [
-      { id: "a", severity: "warn", message: "old", fix: { kind: "stop-process", pid: 21 } },
-      { id: "b", severity: "warn", message: "new", fix: { kind: "stop-process", pid: 30 } },
+      {
+        id: "a",
+        severity: "warn",
+        message: "old",
+        fix: { kind: "stop-process", pids: [21], app: "Steve" },
+      },
+      {
+        id: "b",
+        severity: "warn",
+        message: "new",
+        fix: { kind: "stop-process", pids: [30], app: "unknown" },
+      },
     ];
     const results = await applyFixes(findings, async () => true, { home, psOutput: PS });
     expect(kill).toHaveBeenCalledTimes(1);

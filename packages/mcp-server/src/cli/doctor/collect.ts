@@ -5,7 +5,8 @@ import { readPs } from "../../diagnose/processes.js";
 import { diagnose, type Diagnosis } from "../../diagnose/scan.js";
 
 export type FixAction =
-  | { kind: "stop-process"; pid: number }
+  /** One app's pre-1.0 server: every process of it (wrapper, npm exec, node). */
+  | { kind: "stop-process"; pids: number[]; app: string }
   | { kind: "remove-file"; path: string }
   | { kind: "rewrite-pin"; file: string; jsonPath: string[]; from: string; to: string }
   | { kind: "remove-dir"; path: string }
@@ -352,13 +353,26 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
   const stale = diagnosis.processes.filter(
     (p) => p.version !== null && majorOf(p.version) < 1 && olderThan(p.version, current)
   );
+  // One finding per app server: group each process under its topmost stale ancestor.
+  const byPid = new Map(stale.map((p) => [p.pid, p]));
+  const groups = new Map<number, typeof stale>();
   for (const p of stale) {
-    const by = p.parentApp === "unknown" ? "" : ` started by ${p.parentApp}`;
+    let root = p;
+    for (let i = 0; i < 10 && byPid.has(root.ppid); i++) root = byPid.get(root.ppid)!;
+    const group = groups.get(root.pid) ?? [];
+    group.push(p);
+    groups.set(root.pid, group);
+  }
+  for (const [rootPid, group] of groups) {
+    const root = byPid.get(rootPid)!;
+    const by = root.parentApp === "unknown" ? "" : ` started by ${root.parentApp}`;
+    const pids = group.map((p) => p.pid);
+    const label = pids.length === 1 ? `pid ${pids[0]}` : `pids ${pids.join(", ")}`;
     findings.push({
-      id: `process:${p.pid}`,
+      id: `process:${rootPid}`,
       severity: "warn",
-      message: `PluginOS ${p.version} (pid ${p.pid})${by} is still running.`,
-      fix: { kind: "stop-process", pid: p.pid },
+      message: `PluginOS ${root.version} (${label})${by} is still running.`,
+      fix: { kind: "stop-process", pids, app: root.parentApp },
     });
   }
 

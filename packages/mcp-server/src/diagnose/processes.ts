@@ -4,6 +4,8 @@ import { detectHostApp } from "../sessions/host-app.js";
 
 export interface PluginosProcess {
   pid: number;
+  /** Parent pid, so the processes of one app's server can be grouped. */
+  ppid: number;
   version: string | null;
   parentApp: string;
   command: string;
@@ -85,6 +87,7 @@ export async function listPluginosProcesses(psOutput?: string): Promise<Pluginos
     }
     result.push({
       pid: row.pid,
+      ppid: row.ppid,
       version: versionOf(row.command),
       parentApp: detectHostApp(ancestry),
       command: row.command,

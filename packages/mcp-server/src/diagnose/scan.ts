@@ -89,6 +89,11 @@ function olderThan(a: string, b: string): boolean {
   return false;
 }
 
+/** Below 1.0: a server the 1.x plugin ignores. Mixed 1.x versions are supported. */
+function isPre1(version: string): boolean {
+  return (Number(version.split(".")[0]) || 0) < 1;
+}
+
 function buildAdvice(legacy: LegacyServer[], procs: PluginosProcess[], current: string): string[] {
   const advice = new Set<string>();
   const sentence = (app: string, version: string): string =>
@@ -96,11 +101,13 @@ function buildAdvice(legacy: LegacyServer[], procs: PluginosProcess[], current: 
       ? `A PluginOS ${version} server from an installed extension is running. Update or remove that extension, then run: ${DOCTOR}`
       : `${app} runs PluginOS ${version} from its installed extension. Update or remove that extension, then run: ${DOCTOR}`;
   for (const p of procs) {
-    if (p.version && olderThan(p.version, current)) advice.add(sentence(p.parentApp, p.version));
+    if (p.version && isPre1(p.version) && olderThan(p.version, current)) {
+      advice.add(sentence(p.parentApp, p.version));
+    }
   }
   for (const s of legacy) {
     const owned = procs.some((p) => p.version === s.serverVersion);
-    if (!owned && olderThan(s.serverVersion, current)) {
+    if (!owned && isPre1(s.serverVersion) && olderThan(s.serverVersion, current)) {
       advice.add(
         `A PluginOS ${s.serverVersion} server is listening on port ${s.port}. Update or remove the extension that launches it, then run: ${DOCTOR}`
       );

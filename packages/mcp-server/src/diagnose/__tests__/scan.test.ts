@@ -63,6 +63,23 @@ describe("diagnose", () => {
     }
   });
 
+  it("advises only about pre-1.0 servers: mixed 1.x versions are supported", async () => {
+    const ps = `  PID  PPID COMMAND
+   10     1 /Applications/Claude.app/Contents/MacOS/Claude
+   11    10 /Applications/Claude.app/Contents/Helpers/disclaimer --pgroup -- npx -y pluginos@1.0.0-beta.1
+   20     1 /Applications/Claude.app/Contents/MacOS/Claude --user-data-dir=/Users/x/Library/Application Support/Steve
+   21    20 /Applications/Claude.app/Contents/Helpers/disclaimer --pgroup -- npx -y pluginos@1.0.0
+`;
+    const d = await diagnose({
+      portRange: [9802, 9802],
+      controlPort: 9803,
+      psOutput: ps,
+      currentVersion: "1.2.0",
+    });
+    expect(d.processes).toHaveLength(2);
+    expect(d.advice).toEqual([]);
+  });
+
   it("ignores non-legacy bodies and caches within the TTL", async () => {
     await fakeLegacy(9801, { hello: "world" });
     let t = 0;
