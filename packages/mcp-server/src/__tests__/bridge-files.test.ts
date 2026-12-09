@@ -124,6 +124,8 @@ describe("bridge files by id", () => {
     const errors = two.msgs.filter((m) => m.type === "error");
     expect(errors).toHaveLength(1);
     expect(String(errors[0].message)).toMatch(/open twice/);
+    expect(String(errors[0].message)).toMatch(/[Cc]lose the duplicate Figma tab/);
+    expect(String(errors[0].message)).not.toMatch(/kill/i);
     expect(bridge.listFiles()).toHaveLength(1);
   });
 

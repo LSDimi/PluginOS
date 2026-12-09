@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { answerPing, startVisibilityReporting } from "../ui/presence";
+import { answerPing, serverErrorText, startVisibilityReporting } from "../ui/presence";
 
 function setVisibility(state: "visible" | "hidden"): void {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
@@ -62,5 +62,18 @@ describe("heartbeat", () => {
       }),
     };
     expect(() => answerPing({ type: "ping", t: 1 }, socket)).not.toThrow();
+  });
+});
+
+describe("server error frames", () => {
+  it("extracts the text of an error frame for the UI", () => {
+    expect(serverErrorText({ type: "error", message: "the same file is open twice" })).toBe(
+      "the same file is open twice"
+    );
+  });
+
+  it("falls back to a generic text and ignores other frames", () => {
+    expect(serverErrorText({ type: "error" })).toBe("Unknown server error");
+    expect(serverErrorText({ type: "ping", t: 1 })).toBeNull();
   });
 });

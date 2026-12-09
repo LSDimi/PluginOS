@@ -103,11 +103,13 @@ describe("handleRestamp", () => {
     expect(reporter.buildStatus(false).fileId).toBe(msgs[0].newId);
   });
 
-  it("sends nothing when the id cannot change (real fileKey)", async () => {
+  it("answers once with an unchanged id and sends no status when the id cannot change", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { post, reporter } = setup(mockFigma({ fileKey: "realkey" }));
     await reporter.handleRestamp();
-    expect(post).not.toHaveBeenCalled();
+    expect(sent(post).map((m) => m.payload)).toEqual([
+      { type: "restamped", oldId: "realkey", newId: "realkey" },
+    ]);
     warn.mockRestore();
   });
 });

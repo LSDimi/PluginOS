@@ -222,7 +222,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
               sameFileErrorSent = true;
               const error: ErrorMessage = {
                 type: "error",
-                message: `This file (${oldId}) is already connected from another tab or app; the same file is open twice, so this copy was not registered.`,
+                message: `This file (${oldId}) is already connected from another tab or app; the same file is open twice, so this copy was not registered. Close the duplicate Figma tab to use this one.`,
               };
               ws.send(JSON.stringify(error));
             }

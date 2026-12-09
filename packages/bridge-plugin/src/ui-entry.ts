@@ -6,7 +6,7 @@ import { isCompatibleProtocol } from "./ui/version-check";
 import { connectWithHello, readHello, type HelloInfo } from "./ui/connect";
 import { copyText } from "./ui/clipboard";
 import { discoverDaemons } from "./discovery";
-import { answerPing, startVisibilityReporting } from "./ui/presence";
+import { answerPing, serverErrorText, startVisibilityReporting } from "./ui/presence";
 import { renderUI, formatElapsed, type AppState } from "./ui/render-ui";
 import { nextReconnectDelay, shouldShowConnecting, BACKOFF_WINDOW_MS } from "./ui/reconnect-policy";
 import {
@@ -373,10 +373,11 @@ function attachSocketHandlers(socket: WebSocket, port: number): void {
       handleHello(socket, port, readHello(msg));
       return;
     }
-    if (msg?.type === "error") {
-      // Protocol error from the server (e.g. a status it could not register).
-      // Show it in the activity log; never forwarded to code.ts.
-      const text = typeof msg.message === "string" ? msg.message : "Unknown server error";
+    const text = serverErrorText(msg);
+    if (text !== null) {
+      // Protocol error from the server (e.g. a status it could not register,
+      // or the same file open twice). Shown in the activity log; never
+      // forwarded to code.ts.
       console.warn("[PluginOS] Server error:", text);
       recordHistory({ op: "server", status: "error", durationMs: 0, params: {}, error: text });
       return;

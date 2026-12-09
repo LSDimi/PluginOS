@@ -47,3 +47,13 @@ export function startVisibilityReporting(target: PostTarget, doc: Document): () 
   post();
   return () => doc.removeEventListener("visibilitychange", post);
 }
+
+/**
+ * Text of a server `{type:"error", message}` frame (e.g. "the same file is
+ * open twice"), for the activity log. Returns null for any other frame.
+ */
+export function serverErrorText(msg: unknown): string | null {
+  const m = msg as { type?: unknown; message?: unknown } | null;
+  if (!m || m.type !== "error") return null;
+  return typeof m.message === "string" && m.message ? m.message : "Unknown server error";
+}

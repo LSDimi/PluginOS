@@ -81,8 +81,11 @@ export function createStatusReporter(figmaApi: PluginAPI, deps: StatusDeps): Sta
     const { oldId, newId } = restampFileId(figmaApi);
     if (newId === oldId) {
       // A real figma.fileKey cannot change (the same file is open twice).
-      // Answering would release the server's restamp latch and loop.
+      // Reply once with the unchanged id and no status: the server treats
+      // that as terminal (no restamp loop) and sends one error frame, which
+      // the UI shows.
       console.warn("[PluginOS] Server reported a duplicate file id that cannot be changed:", oldId);
+      deps.post({ type: "ws-send", payload: { type: "restamped", oldId, newId } });
       return;
     }
     deps.post({ type: "ws-send", payload: { type: "restamped", oldId, newId } });
