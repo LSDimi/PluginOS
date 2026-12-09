@@ -82,23 +82,41 @@ readings.push({
   version: registryJson?.packages?.[0]?.version ?? "(missing)",
 });
 
-// README "Add to Cursor" deeplink must decode to the pinned version.
+// README Cursor block (between the markers only): the JSON snippet and the
+// "Add to Cursor" https link must both pin the current version.
 {
   const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
-  const m = readme.match(
-    /cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?[^)\s]*config=([^)\s&]+)/
-  );
-  let version = "(missing)";
-  if (m) {
-    try {
-      const cfg = JSON.parse(Buffer.from(decodeURIComponent(m[1]), "base64").toString("utf8"));
-      const spec = (cfg.args || []).find((a) => /^pluginos@/.test(a));
-      version = spec ? spec.slice("pluginos@".length) : "(unpinned)";
-    } catch {
-      version = "(undecodable)";
+  const block = readme.match(
+    /<!-- cursor-deeplink:start -->([\s\S]*?)<!-- cursor-deeplink:end -->/
+  )?.[1];
+  const pinOf = (cfg) => {
+    const spec = (cfg?.args || []).find((a) => /^pluginos@/.test(a));
+    return spec ? spec.slice("pluginos@".length) : "(unpinned)";
+  };
+  let linkVersion = "(missing)";
+  let snippetVersion = "(missing)";
+  if (block) {
+    const link = block.match(/https:\/\/cursor\.com\/en\/install-mcp\?[^)\s]*config=([^)\s&]+)/);
+    if (link) {
+      try {
+        linkVersion = pinOf(
+          JSON.parse(Buffer.from(decodeURIComponent(link[1]), "base64").toString("utf8"))
+        );
+      } catch {
+        linkVersion = "(undecodable)";
+      }
+    }
+    const snippet = block.match(/```json\n([\s\S]*?)\n```/);
+    if (snippet) {
+      try {
+        snippetVersion = pinOf(JSON.parse(snippet[1]).mcpServers?.pluginos);
+      } catch {
+        snippetVersion = "(undecodable)";
+      }
     }
   }
-  readings.push({ label: "README.md (Add to Cursor deeplink)", version });
+  readings.push({ label: "README.md (Add to Cursor link)", version: linkVersion });
+  readings.push({ label: "README.md (Cursor JSON snippet)", version: snippetVersion });
 }
 
 const versions = new Set(readings.map((r) => r.version));

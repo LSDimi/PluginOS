@@ -11,14 +11,44 @@ const START = "<!-- cursor-deeplink:start -->";
 const END = "<!-- cursor-deeplink:end -->";
 const BADGE = "https://cursor.com/deeplink/mcp-install-dark.svg";
 
-function cursorDeeplink(version) {
+function configB64(version) {
   const config = JSON.stringify({ command: "npx", args: ["-y", `pluginos@${version}`] });
-  const b64 = Buffer.from(config, "utf8").toString("base64");
-  return `cursor://anysphere.cursor-deeplink/mcp/install?name=pluginos&config=${encodeURIComponent(b64)}`;
+  return Buffer.from(config, "utf8").toString("base64");
+}
+
+/** Raw cursor:// deeplink (GitHub strips this scheme from README links). */
+function cursorDeeplink(version) {
+  return `cursor://anysphere.cursor-deeplink/mcp/install?name=pluginos&config=${encodeURIComponent(configB64(version))}`;
+}
+
+/** https install link on cursor.com; safe to render in a GitHub README. */
+function cursorWebLink(version) {
+  return `https://cursor.com/en/install-mcp?name=pluginos&config=${encodeURIComponent(configB64(version))}`;
 }
 
 function markerBlock(version) {
-  return `${START}\n[![Add to Cursor](${BADGE})](${cursorDeeplink(version)})\n${END}`;
+  // Hand-laid to match prettier's layout (short arrays stay on one line).
+  const snippet = [
+    "{",
+    '  "mcpServers": {',
+    '    "pluginos": {',
+    '      "command": "npx",',
+    `      "args": ["-y", "pluginos@${version}"]`,
+    "    }",
+    "  }",
+    "}",
+  ].join("\n");
+  return [
+    START,
+    "",
+    "```json",
+    snippet,
+    "```",
+    "",
+    `[![Add to Cursor](${BADGE})](${cursorWebLink(version)})`,
+    "",
+    END,
+  ].join("\n");
 }
 
 function readVersion() {
@@ -42,4 +72,4 @@ if (require.main === module) {
   else console.log(cursorDeeplink(readVersion()));
 }
 
-module.exports = { cursorDeeplink, markerBlock, writeReadme, START, END };
+module.exports = { cursorDeeplink, cursorWebLink, markerBlock, writeReadme, START, END };

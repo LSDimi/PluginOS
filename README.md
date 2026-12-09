@@ -40,24 +40,24 @@ Using Cursor or Claude Code CLI? Open the section below for the right config.
 
 **Cursor (`.cursor/mcp.json`):**
 
+<!-- cursor-deeplink:start -->
+
 ```json
 {
   "mcpServers": {
     "pluginos": {
       "command": "npx",
-      "args": ["-y", "pluginos@latest"]
+      "args": ["-y", "pluginos@1.0.0-beta.1"]
     }
   }
 }
 ```
 
-Then paste the Tier 1 rules below into `.cursorrules` so Cursor prefers PluginOS over the generic Figma MCP.
-
-<!-- cursor-deeplink:start -->
-
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuMSJdfQ%3D%3D)
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuMSJdfQ%3D%3D)
 
 <!-- cursor-deeplink:end -->
+
+Then paste the Tier 1 rules below into `.cursorrules` so Cursor prefers PluginOS over the generic Figma MCP.
 
 **Claude Code (CLI — engineers):**
 

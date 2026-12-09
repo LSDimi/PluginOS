@@ -4,8 +4,7 @@
   "version": "1.0.0-beta.1",
   "description": "Token-efficient Figma automation via MCP. Bridges your agent to Figma without burning tokens on raw node dumps.",
   "author": {
-    "name": "LSDimi",
-    "url": "https://github.com/LSDimi/pluginos"
+    "name": "LSDimi"
   },
   "homepage": "https://github.com/LSDimi/pluginos#readme",
   "repository": "https://github.com/LSDimi/pluginos",
