@@ -34,6 +34,8 @@ export interface DoctorReport {
   /** From ~/.claude.json (top level and per project), the cwd's .mcp.json and the plugin cache. */
   claudeCode: Array<{ file: string; spec: string }>;
   npxCopies: Array<{ dir: string; version: string }>;
+  /** PluginOS copies Claude Desktop synced into Cowork sessions from an account. */
+  coworkPlugins: Array<{ app: string; dir: string; version: string | null; spec: string | null }>;
   legacyFiles: string[];
   findings: Finding[];
 }
@@ -305,13 +307,47 @@ async function scanNpx(home: string): Promise<Array<{ dir: string; version: stri
   return out;
 }
 
+/**
+ * PluginOS plugin copies under `<App>/local-agent-mode-sessions/<id>/<id>/rpm/plugin_*`.
+ * Only the plugin name and version and the pluginos arg are read.
+ */
+async function scanCowork(
+  appSupportDir: string
+): Promise<Array<{ app: string; dir: string; version: string | null; spec: string | null }>> {
+  const out: Array<{ app: string; dir: string; version: string | null; spec: string | null }> = [];
+  for (const app of await listDirs(appSupportDir)) {
+    const sessions = join(appSupportDir, app, "local-agent-mode-sessions");
+    for (const a of await listDirs(sessions)) {
+      for (const b of await listDirs(join(sessions, a))) {
+        const rpm = join(sessions, a, b, "rpm");
+        for (const name of await listDirs(rpm)) {
+          if (!name.startsWith("plugin_")) continue;
+          const dir = join(rpm, name);
+          const manifest = await readJson(join(dir, ".claude-plugin", "plugin.json"));
+          if (!isObject(manifest) || manifest.name !== "pluginos") continue;
+          const mcp = await readJson(join(dir, ".mcp.json"));
+          const pins = isObject(mcp) ? pluginosEntries(mcp.mcpServers, []) : [];
+          const pin = pins.find((p) => p.key === "pluginos") ?? pins[0];
+          out.push({
+            app,
+            dir,
+            version: typeof manifest.version === "string" ? manifest.version : null,
+            spec: pin?.spec ?? null,
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- collect
 
 /** Everything doctor knows about PluginOS on this machine. Reads only. */
 export async function collectReport(opts: CollectOptions): Promise<DoctorReport> {
   const current = opts.currentVersion;
   const legacyDir = join(opts.home, ".pluginos");
-  const [diagnosis, desktop, code, npxCopies, psTable] = await Promise.all([
+  const [diagnosis, desktop, code, npxCopies, coworkPlugins, psTable] = await Promise.all([
     diagnose({
       portRange: opts.portRange ?? [9500, 9510],
       controlPort: opts.controlPort ?? controlPortFromEnv(),
@@ -321,6 +357,7 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
     scanDesktop(opts.appSupportDir),
     scanClaudeCode(opts.home, opts.cwd ?? process.cwd()),
     scanNpx(opts.home),
+    scanCowork(opts.appSupportDir),
     opts.psOutput ?? readPs(),
   ]);
 
@@ -449,6 +486,27 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
     });
   }
 
+  // Cowork plugin copies (re-synced from the account: no automatic fix)
+  for (const c of coworkPlugins) {
+    const unpinned = c.spec !== null && isUnpinnedNpmSpec(c.spec);
+    const sev = c.version ? staleness(c.version, current) : null;
+    if (!unpinned && !sev) continue;
+    findings.push({
+      id: `cowork-plugin:${c.app}:${basename(c.dir)}`,
+      severity: sev ?? "warn",
+      message: unpinned
+        ? `${c.app} has an uploaded PluginOS plugin (${c.version ?? "unknown version"}) that runs ${c.spec} with no version; it starts whatever npm's latest PluginOS is, and ${c.app} re-syncs it from your account.`
+        : `${c.app} has an uploaded PluginOS plugin ${c.version}; this is PluginOS ${current}. ${c.app} re-syncs it from your account.`,
+      fix: {
+        kind: "manual",
+        steps: [
+          `In ${c.app}, open Customize > Plugins and remove the uploaded PluginOS plugin.`,
+          `Install PluginOS from the plugin directory instead, then run: ${DOCTOR}`,
+        ],
+      },
+    });
+  }
+
   // Running servers
   const stale = diagnosis.processes.filter(
     (p) => p.version !== null && majorOf(p.version) < 1 && olderThan(p.version, current)
@@ -523,6 +581,7 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
     ),
     claudeCode: code.map(({ file, spec }) => ({ file, spec })),
     npxCopies,
+    coworkPlugins,
     legacyFiles,
     findings,
   };
