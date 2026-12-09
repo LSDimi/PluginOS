@@ -8,6 +8,7 @@ import AdmZip from "adm-zip";
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = join(here, "..", "..");
 const outFile = join(pkgRoot, "dist", "pluginos.dxt");
+const mcpbFile = join(pkgRoot, "dist", "pluginos.mcpb");
 
 describe("build:dxt", () => {
   beforeAll(() => {
@@ -32,5 +33,10 @@ describe("build:dxt", () => {
     const manifest = JSON.parse(zip.getEntry("manifest.json")!.getData().toString("utf8"));
     const pkg = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8"));
     expect(manifest.server.mcp_config.args).toContain(`pluginos@${pkg.version}`);
+  });
+
+  it("produces a pluginos.mcpb byte-identical to pluginos.dxt", () => {
+    expect(existsSync(mcpbFile)).toBe(true);
+    expect(readFileSync(mcpbFile).equals(readFileSync(outFile))).toBe(true);
   });
 });

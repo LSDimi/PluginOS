@@ -19,8 +19,9 @@
     "test:coverage": "vitest run --coverage",
     "prepublishOnly": "npm run build && npm run build:dxt",
     "postversion": "node ../../scripts/bump-lockstep.cjs",
-    "release:patch": "npm version patch && npm publish --access public",
-    "release:minor": "npm version minor && npm publish --access public"
+    "release:patch": "npm version patch",
+    "release:minor": "npm version minor",
+    "release:prerelease": "npm version prerelease --preid beta"
   },
   "keywords": [
     "figma",

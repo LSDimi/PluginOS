@@ -7,21 +7,35 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
-  dxt:
-    name: Build and upload release artifacts
+  release:
+    name: Build, publish and release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Upgrade npm (trusted publishing needs >= 11.5.1)
+        run: npm install -g npm@latest
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Derive release metadata
+        id: meta
+        run: node scripts/release-meta.cjs "${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Check version lockstep
+        run: node scripts/check-version-lockstep.cjs
 
       - name: Build shared
         run: npm run build:shared
@@ -32,16 +46,50 @@ jobs:
       - name: Build mcp-server
         run: npm run build -w packages/mcp-server
 
-      - name: Build DXT artifact
+      - name: Build MCPB/DXT artifacts
         run: npm run build:dxt -w packages/mcp-server
 
       - name: Package bridge plugin zip
         run: npm run package -w packages/bridge-plugin
 
-      - name: Upload release artifacts
+      - name: Test
+        run: npm test
+
+      - name: Publish to npm
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+        run: |
+          if [ -n "$(npm view "pluginos@${VERSION}" version 2>/dev/null)" ]; then
+            echo "pluginos@${VERSION} already published, skipping"
+          else
+            npm publish -w packages/mcp-server --access public --tag "${DIST_TAG}"
+          fi
+
+      - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          make_latest: ${{ steps.meta.outputs.prerelease == 'false' }}
           files: |
+            packages/mcp-server/dist/pluginos.mcpb
             packages/mcp-server/dist/pluginos.dxt
             packages/bridge-plugin/dist/pluginos-bridge-v*.zip
           fail_on_unmatched_files: true
+
+      - name: Install mcp-publisher
+        if: steps.meta.outputs.prerelease == 'false'
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          sudo mv mcp-publisher /usr/local/bin/mcp-publisher
+
+      - name: Publish to MCP Registry
+        if: steps.meta.outputs.prerelease == 'false'
+        working-directory: packages/mcp-server
+        run: |
+          mcp-publisher login github-oidc
+          mcp-publisher publish
+
+      - name: Move release branch
+        if: steps.meta.outputs.prerelease == 'false'
+        run: git push origin HEAD:refs/heads/release

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, mkdirSync, existsSync } from "node:fs";
+import { readFileSync, mkdirSync, existsSync, copyFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import AdmZip from "adm-zip";
@@ -8,7 +8,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = join(here, "..");
 const dxtDir = join(pkgRoot, "dxt");
 const distDir = join(pkgRoot, "dist");
-const outFile = join(distDir, "pluginos.dxt");
+const outFile = join(distDir, "pluginos.mcpb");
+const legacyFile = join(distDir, "pluginos.dxt");
 
 const manifestPath = join(dxtDir, "manifest.json");
 const iconPath = join(dxtDir, "icon.png");
@@ -45,4 +46,6 @@ zip.addLocalFile(manifestPath);
 if (existsSync(iconPath)) zip.addLocalFile(iconPath);
 zip.writeZip(outFile);
 
-console.log(`[build-dxt] wrote ${outFile}`);
+copyFileSync(outFile, legacyFile);
+
+console.log(`[build-dxt] wrote ${outFile} and ${legacyFile}`);
