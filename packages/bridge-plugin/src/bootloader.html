@@ -155,7 +155,7 @@
             (function next(i) {
               if (i >= ranked.length) return;
               var port = ranked[i];
-              fetch('http://localhost:' + port + '/ui.html', { mode: 'cors' })
+              fetch('http://localhost:' + port + '/ui.html?protocol=1', { mode: 'cors' })
                 .then(function (r) { return r.ok ? r.text() : Promise.reject(); })
                 .then(function (html) {
                   document.open(); document.write(html); document.close();

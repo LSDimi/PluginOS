@@ -7,8 +7,8 @@
   "ui": "dist/bootloader.html",
   "documentAccess": "dynamic-page",
   "networkAccess": {
-    "allowedDomains": ["https://api.figma.com"],
-    "devAllowedDomains": [
+    "allowedDomains": [
+      "https://api.figma.com",
       "ws://localhost:9500",
       "ws://localhost:9501",
       "ws://localhost:9502",
@@ -32,7 +32,7 @@
       "http://localhost:9509",
       "http://localhost:9510"
     ],
-    "reasoning": "Connects to local PluginOS MCP server via WebSocket for operations and HTTP for bootloader UI updates. REST comments ops call api.figma.com directly with a user-provided PAT."
+    "reasoning": "Connects only to the PluginOS server running on your own computer (localhost). Optional comment operations call api.figma.com with a token you provide. No other network access."
   },
   "permissions": ["teamlibrary"]
 }

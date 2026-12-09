@@ -124,17 +124,17 @@ describe("runDaemon", () => {
     expect(await isListening(CONTROL)).toBe(false);
   });
 
-  it("serves /ui and /health on the plugin port only, and no /state.json anywhere", async () => {
+  it("serves /ui and /health on the plugin port only, and /state.json (legacy probe) on the plugin port only", async () => {
     handle = (await runDaemon({
       controlPort: CONTROL,
       portRange: RANGE,
       stateDir: stateDirV1(),
       onExpire: () => {},
     })) as DaemonHandle;
-    expect((await fetch(`http://127.0.0.1:${handle.pluginPort}/ui`)).status).toBe(200);
+    expect((await fetch(`http://127.0.0.1:${handle.pluginPort}/ui?protocol=1`)).status).toBe(200);
     expect((await fetch(`http://127.0.0.1:${handle.pluginPort}/health`)).status).toBe(200);
     expect((await fetch(`http://127.0.0.1:${CONTROL}/ui`)).status).toBe(404);
-    expect((await fetch(`http://127.0.0.1:${handle.pluginPort}/state.json`)).status).toBe(404);
+    expect((await fetch(`http://127.0.0.1:${handle.pluginPort}/state.json`)).status).toBe(200);
     expect((await fetch(`http://127.0.0.1:${CONTROL}/state.json`)).status).toBe(404);
   });
 

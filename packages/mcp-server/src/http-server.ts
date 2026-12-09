@@ -1,5 +1,6 @@
 import { createServer, IncomingMessage, ServerResponse, Server } from "http";
 import type { DiscoveryInfo } from "@pluginos/shared";
+import { LEGACY_UPGRADE_HTML } from "./legacy-upgrade-page.js";
 import { extractPathname } from "./agent/upgrade-router.js";
 
 export interface HttpRoutes {
@@ -36,14 +37,24 @@ export function createHttpServer(routes: HttpRoutes): Server {
       return;
     }
 
+    // 0.8.x bootloaders probe /state.json before fetching bare /ui.html.
+    if (routes.ui && path === "/state.json" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ legacy: true }));
+      return;
+    }
+
     if (routes.ui && (path === "/ui" || path === "/ui.html")) {
+      // Only 1.x bootloaders ask for ?protocol=1; anything else is an older
+      // plugin whose code.js cannot run the 1.0 UI, so it gets the upgrade page.
+      const isCurrent = new URL(req.url ?? "/", "http://x").searchParams.get("protocol") === "1";
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         // Prevent Figma's iframe from caching a stale UI across plugin reloads.
         "Cache-Control": "no-store, no-cache, must-revalidate",
         Pragma: "no-cache",
       });
-      res.end(routes.ui());
+      res.end(isCurrent ? routes.ui() : LEGACY_UPGRADE_HTML);
       return;
     }
 
