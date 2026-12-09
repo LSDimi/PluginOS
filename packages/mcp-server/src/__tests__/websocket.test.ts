@@ -33,7 +33,7 @@ describe("WebSocketPluginBridge", () => {
     const parsed = JSON.parse(firstMessage);
     expect(parsed.type).toBe("SERVER_HELLO");
     expect(parsed.protocol).toBe(PLUGINOS_PROTOCOL);
-    expect(parsed.packageVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(parsed.packageVersion).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
     // The pre-1.0 `version` field is gone: only `protocol` gates compatibility.
     expect(parsed).not.toHaveProperty("version");
 

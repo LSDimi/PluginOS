@@ -2,6 +2,16 @@
 
 All notable changes to PluginOS are documented here. Versions are kept in lockstep across `mcp-server`, `shared`, `bridge-plugin`, and `claude-plugin` (see `scripts/check-version-lockstep.cjs`).
 
+## 1.0.0-beta.1 — 2026-12-09
+
+- **One shared server for every session.** One daemon per machine, decided by binding control port 127.0.0.1:9499 (`PLUGINOS_CONTROL_PORT` override). Plugin ports 9500-9510; state in `~/.pluginos/v1/`. The pid/lock singleton is gone.
+- **Sessions share across 1.x versions** by protocol number, not package version. A newer 1.x takes over at an idle moment, draining in-flight calls, without dropping any session.
+- **Per-session file targets.** Pick a file by name with `list_files {use: "<name>"}` or the `file` argument on `run_operation` / `execute_figma`. No Figma URLs needed. A session never writes to a file it didn't choose; with several files open and no target, writes ask (elicitation) or error, and reads use the most recently active file with a note.
+- **Stable file ids**, duplicate-file restamping, heartbeat and presence; files keep working in background Figma tabs. The bridge plugin discovers the daemon by protocol and localhost.
+- **`npx pluginos doctor`** explains stale pins, extensions and legacy servers; `--fix` repairs after a y/n per item (terminal only). `get_status` explains legacy servers when no file is connected.
+- **Claude Code plugin `.mcp.json` is now pinned** to `pluginos@<version>` and kept in lockstep with the package version (`bump-lockstep` and `check-version-lockstep` cover it). Root `typecheck` now includes the bridge plugin. `@modelcontextprotocol/sdk` floor raised to `^1.32.1`.
+- **Migration:** old 0.x servers and Claude Desktop extensions keep running until removed. Update the extension (`pluginos.dxt`) and any config pins to 1.x, then run `npx pluginos doctor`.
+
 ## 0.8.1 — 2026-10-14
 
 - **Dependency security lift (#63):** `@modelcontextprotocol/sdk` 1.29.0 → 1.32.1 (GHSA-6qxp-vccf-f47h), `proxy-addr` 2.0.7 → 2.0.8 (GHSA-jqcg-44mw-7w3h), `fast-uri` → 3.1.8, `hono` → 4.13.13, `ip-address` → 10.7.4, `qs` → 6.16.0. `npm audit --audit-level=high --omit=dev` is clean again on `main`.

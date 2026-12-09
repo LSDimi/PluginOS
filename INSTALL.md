@@ -88,10 +88,23 @@ Bridge plugin and MCP server are on incompatible versions. Click the **Copy** bu
 Manual equivalent: `npx pluginos@latest install` to refresh both halves.
 
 **Port conflict — "All PluginOS ports in use".**
-PluginOS scans ports 9500–9510. If all are in use, free one (`lsof -i :9500` then kill the process).
+PluginOS scans plugin ports 9500–9510 and uses control port 9499 (override with `PLUGINOS_CONTROL_PORT`). Run `npx pluginos doctor` to see what is holding them.
 
 **Multiple Figma files connected.**
-The MCP server tracks files by Figma's `fileKey`. The Bridge plugin in each file shows status only for its own file. If your agent picks the wrong file, run `list_files` to see what's connected and target the right one.
+Each agent session has its own target file. Run `list_files` to see what's connected, then pick one by name: `list_files {use: "<name>"}`, or pass `file` on `run_operation` / `execute_figma`. No Figma URLs needed. A session never writes to a file it didn't choose; with several files open and no target, writes ask (or error) and reads use the most recently active file with a note. Files keep working in background Figma tabs.
+
+**Stale pins, old extensions, or legacy 0.x servers.**
+Run `npx pluginos doctor`. It explains what is out of date, and `npx pluginos doctor --fix` repairs it after a y/n prompt per item (terminal only). `get_status` also explains legacy servers when no file is connected.
+
+---
+
+## One shared server
+
+One daemon per machine serves every session (Claude Code, Claude Desktop apps such as "Claude" and "Steve", Cursor). State lives in `~/.pluginos/v1/`. Sessions on any 1.x version share it; a newer 1.x takes over at an idle moment without dropping sessions.
+
+## Migrating from 0.x
+
+Old 0.x servers and Claude Desktop extensions keep running until you remove them. Update the Claude Desktop extension (`pluginos.dxt`) and any config pins to 1.x, then run `npx pluginos doctor`.
 
 ---
 

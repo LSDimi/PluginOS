@@ -19,6 +19,7 @@ PluginOS takes a fundamentally different approach:
 - **Pre-summarized results.** Operations return structured summaries, not raw node dumps. Agents reason better with less noise.
 - **Extensible by design.** Add custom operations as simple manifest + execute pairs. No server changes needed.
 - **Multi-file support.** Connect multiple Figma files simultaneously. The server tracks active files and routes operations to the right one.
+- **One shared server, many sessions.** A single daemon per machine (decided by binding control port `127.0.0.1:9499`, override with `PLUGINOS_CONTROL_PORT`) serves every agent session; plugin ports are 9500-9510 and state lives in `~/.pluginos/v1/`. Sessions on any 1.x version share it (the protocol number matters, not the package version), and a newer 1.x takes over at an idle moment without dropping any session. Each session has its own sticky target file, chosen by name with `list_files {use: "<name>"}` or the `file` argument on `run_operation` / `execute_figma`. No Figma URLs needed, and a session never writes to a file it did not choose. With several files open and no target, writes ask (or error) and reads use the most recently active file with a note. Files keep working in background Figma tabs. If something looks stale, run `npx pluginos doctor`.
 
 ## Quick Start
 
@@ -211,6 +212,7 @@ packages/
 - **Bootloader pattern** — plugin fetches fresh UI from server on startup
 - **Port scanning** — plugin auto-discovers the server
 - **Multi-file** — multiple Figma files connect simultaneously
+- **Shared daemon** — one server per machine, claimed by binding the control port; sessions attach to it
 
 ## Development
 
