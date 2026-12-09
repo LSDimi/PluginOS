@@ -1,6 +1,6 @@
 # PluginOS 1.0 — design
 
-Status: draft for approval · 2026-12-08 · branch `feat/v1.0`
+Status: approved by Dimi 2026-12-09 · written 2026-12-08 · branch `feat/v1.0`
 Inputs: Dimi's bridge-port note (3 Dec, corrected), research digest `docs/superpowers/research/2026-12-03-next-version-research.md`, three grilling rounds (this doc records the answers).
 
 ## 1. Intent
