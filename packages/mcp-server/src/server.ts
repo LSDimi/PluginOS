@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  isReadOnlyOperation,
   createRunOperationMessage,
   createExecuteMessage,
   CATEGORY_DESCRIPTIONS,
@@ -10,7 +11,13 @@ import { wrapScript, PRELUDE_VERSION } from "./prelude/index.js";
 import { runLint } from "./lint/index.js";
 import type { Session, SessionRegistry } from "./sessions/session-registry.js";
 import type { Diagnosis } from "./diagnose/scan.js";
-import { describeFiles, describeTarget, matchFile, resolveTarget } from "./targeting.js";
+import {
+  describeFiles,
+  describeTarget,
+  matchFile,
+  namesOwnTarget,
+  resolveTarget,
+} from "./targeting.js";
 
 /** Daemon hop of a file-choice elicitation. Longer than the shim hop
  *  (ELICIT_SHIM_TIMEOUT_MS) so the shim's answer always arrives first. */
@@ -21,6 +28,7 @@ export const ELICIT_DAEMON_TIMEOUT_MS = 600_000;
  *  for it before failing the call. */
 export const TARGET_WAIT_MS = 10_000;
 const TARGET_POLL_MS = 100;
+const CANCELLED_TEXT = "Cancelled before it was sent; nothing ran.";
 
 export interface ServerOptions {
   getAgentCount?: () => number;
@@ -155,10 +163,14 @@ export function createPluginOSServer(
   };
 
   /** Poll until `fileId` is connected or `ms` passes; returns the latest listing. */
-  const waitForFile = async (fileId: string, ms: number): Promise<FileInfo[]> => {
+  const waitForFile = async (
+    fileId: string,
+    ms: number,
+    signal?: AbortSignal
+  ): Promise<FileInfo[]> => {
     const deadline = Date.now() + ms;
     let files = bridge.listFiles();
-    while (!files.some((f) => f.fileId === fileId) && Date.now() < deadline) {
+    while (!files.some((f) => f.fileId === fileId) && Date.now() < deadline && !signal?.aborted) {
       await new Promise((r) => setTimeout(r, TARGET_POLL_MS));
       files = bridge.listFiles();
     }
@@ -202,13 +214,16 @@ export function createPluginOSServer(
   /** Resolve this session's file for a call, or an isError result to return. */
   const target = async (
     requested: string | undefined,
-    kind: "read" | "write"
+    kind: "read" | "write",
+    signal?: AbortSignal
   ): Promise<{ fileId: string; note?: string } | { error: ToolText }> => {
     let files = bridge.listFiles();
-    const sticky = requested ? null : session.targetFileId;
-    if (sticky && !files.some((f) => f.fileId === sticky)) {
-      files = await waitForFile(sticky, targetWaitMs);
+    // The sticky target, also when `file` names it: wait while it reconnects.
+    const own = !requested || namesOwnTarget(session, requested) ? session.targetFileId : null;
+    if (own && !files.some((f) => f.fileId === own)) {
+      files = await waitForFile(own, targetWaitMs, signal);
     }
+    if (signal?.aborted) return { error: errorResult(CANCELLED_TEXT) };
     const before = session.targetFileId;
     const r = resolveTarget(files, requested, session, kind, othersOn);
     if ("error" in r) return { error: errorResult(r.error) };
@@ -340,9 +355,12 @@ export function createPluginOSServer(
       file: z.string().optional().describe(FILE_ARG_TEXT),
       file_key: z.string().optional().describe("Deprecated alias for `file`."),
     },
-    async ({ name, params, file, file_key }) => {
-      const t = await target(file ?? file_key, "read");
+    async ({ name, params, file, file_key }, extra) => {
+      // Fail closed: only ops known to be read-only get the read rules.
+      const kind = isReadOnlyOperation(name, params) ? "read" : "write";
+      const t = await target(file ?? file_key, kind, extra.signal);
       if ("error" in t) return t.error;
+      if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
       const msg = createRunOperationMessage(name, params);
 
       try {
@@ -392,9 +410,10 @@ export function createPluginOSServer(
       file: z.string().optional().describe(FILE_ARG_TEXT),
       file_key: z.string().optional().describe("Deprecated alias for `file`."),
     },
-    async ({ code, timeout, file, file_key }) => {
-      const t = await target(file ?? file_key, "write");
+    async ({ code, timeout, file, file_key }, extra) => {
+      const t = await target(file ?? file_key, "write", extra.signal);
       if ("error" in t) return t.error;
+      if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
       const safeTimeout = Math.min(timeout, 30000);
       const lint = runLint(code);
       const { wrapped } = wrapScript(code);

@@ -26,6 +26,14 @@ export function describeFiles(files: FileInfo[]): string {
   return files.map((f) => `"${f.fileName}" (${f.fileId})`).join(", ") || "none";
 }
 
+/** Does `requested` name this session's own target (its id, or its recorded name)? */
+export function namesOwnTarget(session: Session, requested: string): boolean {
+  if (!session.targetFileId) return false;
+  if (requested === session.targetFileId) return true;
+  const name = session.targetFileName;
+  return !!name && name.toLowerCase() === requested.toLowerCase();
+}
+
 /** Exact id, else a unique case-insensitive name match. */
 export function matchFile(files: FileInfo[], requested: string): FileInfo | null {
   const byId = files.find((f) => f.fileId === requested);
@@ -57,8 +65,14 @@ export function resolveTarget(
   if (requested) {
     const hit = matchFile(files, requested);
     if (!hit) {
+      // Own target: it is reconnecting. Otherwise offer only files no other
+      // session works in (another session's target is never suggested).
+      if (namesOwnTarget(session, requested)) {
+        return { error: notConnectedText(describeTarget(session)) };
+      }
+      const free = files.filter((f) => targetedByOthers(f.fileId).length === 0);
       return {
-        error: `File "${requested}" is not connected (or its name is ambiguous). Connected files: ${describeFiles(files)}.`,
+        error: `File "${requested}" is not connected (or its name is ambiguous). Open files no other session uses: ${describeFiles(free)}.`,
       };
     }
     session.targetFileId = hit.fileId;

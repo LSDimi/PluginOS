@@ -203,7 +203,7 @@ describe("I2: lone-file auto-bind never binds a write to another session's file"
     await call(steve.client, "list_files", { use: "id-theirs" });
     const { client, session } = await connect(b.bridge, registry, "Claude");
 
-    const r = await call(client, "run_operation", { name: "get_selection" });
+    const r = await call(client, "run_operation", { name: "lint_styles" });
     expect(r.isError).toBeFalsy();
     expect(json(r)._target_note).toContain("Steve");
     expect(session.targetFileId).toBeNull();
@@ -279,5 +279,135 @@ describe("I5: a duplicate that inherits the target's id is not written to", () =
     const r = await call(client, "execute_figma", { code: "return 1" });
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toContain("Other name");
+  });
+});
+
+describe("explicit `file` naming this session's own target", () => {
+  it("waits for it while it reconnects, like the sticky path", async () => {
+    const b = bridgeWith([MINE, THEIRS]);
+    const registry = new SessionRegistry();
+    const { client } = await connect(b.bridge, registry, "Claude", 2000);
+    await call(client, "list_files", { use: "id-mine" });
+    b.setFiles([THEIRS]);
+    setTimeout(() => b.setFiles([MINE, THEIRS]), 400);
+    for (const file of ["id-mine", "claude's file"]) {
+      if (file === "claude's file") {
+        b.setFiles([THEIRS]);
+        setTimeout(() => b.setFiles([MINE, THEIRS]), 400);
+      }
+      const r = await call(client, "execute_figma", { code: "return 1", file });
+      expect(r.isError).toBeFalsy();
+      expect(vi.mocked(b.bridge.sendAndWait).mock.lastCall![2]).toBe("id-mine");
+    }
+  });
+
+  it("after the wait, the error never offers another session's file", async () => {
+    const b = bridgeWith([MINE, THEIRS]);
+    const registry = new SessionRegistry();
+    const steve = await connect(b.bridge, registry, "Steve");
+    await call(steve.client, "list_files", { use: "id-theirs" });
+    const { client } = await connect(b.bridge, registry, "Claude");
+    await call(client, "list_files", { use: "id-mine" });
+    b.setFiles([THEIRS]);
+    const r = await call(client, "execute_figma", { code: "return 1", file: "Claude's file" });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain("not connected right now");
+    expect(r.content[0].text).not.toContain("Steve's file");
+    expect(r.content[0].text).not.toContain("id-theirs");
+  });
+
+  it("an unknown `file` lists only files no other session targets", async () => {
+    const free = file("id-free", "Free file", 50);
+    const b = bridgeWith([MINE, THEIRS, free]);
+    const registry = new SessionRegistry();
+    const steve = await connect(b.bridge, registry, "Steve");
+    await call(steve.client, "list_files", { use: "id-theirs" });
+    const { client } = await connect(b.bridge, registry, "Claude");
+    const r = await call(client, "execute_figma", { code: "return 1", file: "nope" });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain("Free file");
+    expect(r.content[0].text).toContain("Claude's file");
+    expect(r.content[0].text).not.toContain("Steve's file");
+  });
+});
+
+describe("mutating run_operation follows write rules", () => {
+  it("set_text without `file` on another session's lone file is refused", async () => {
+    const b = bridgeWith([THEIRS]);
+    const registry = new SessionRegistry();
+    const steve = await connect(b.bridge, registry, "Steve");
+    await call(steve.client, "list_files", { use: "id-theirs" });
+    const { client, session } = await connect(b.bridge, registry, "Claude");
+    const r = await call(client, "run_operation", {
+      name: "set_text",
+      params: { node_id: "1:2", text: "hi" },
+    });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain("Steve");
+    expect(session.targetFileId).toBeNull();
+    expect(b.bridge.sendAndWait).not.toHaveBeenCalled();
+  });
+
+  it("several files, no target: a mutating op is refused, a read-only op uses the most recent file", async () => {
+    const b = bridgeWith([MINE, THEIRS]);
+    const registry = new SessionRegistry();
+    const { client } = await connect(b.bridge, registry, "Claude");
+    const w = await call(client, "run_operation", { name: "delete_node", params: {} });
+    expect(w.isError).toBe(true);
+    expect(b.bridge.sendAndWait).not.toHaveBeenCalled();
+    const r = await call(client, "run_operation", { name: "lint_styles", params: {} });
+    expect(r.isError).toBeFalsy();
+  });
+
+  it("remove_hidden is a read in dry-run mode and a write with dry_run: false", async () => {
+    const b = bridgeWith([MINE, THEIRS]);
+    const registry = new SessionRegistry();
+    const { client } = await connect(b.bridge, registry, "Claude");
+    expect((await call(client, "run_operation", { name: "remove_hidden" })).isError).toBeFalsy();
+    const w = await call(client, "run_operation", {
+      name: "remove_hidden",
+      params: { dry_run: false },
+    });
+    expect(w.isError).toBe(true);
+  });
+
+  it("an unknown op is treated as a write", async () => {
+    const b = bridgeWith([MINE, THEIRS]);
+    const registry = new SessionRegistry();
+    const { client } = await connect(b.bridge, registry, "Claude");
+    expect((await call(client, "run_operation", { name: "custom_thing" })).isError).toBe(true);
+  });
+
+  it("I5 duplicate: a mutating op is refused", async () => {
+    const b = bridgeWith([MINE]);
+    const registry = new SessionRegistry();
+    const { client } = await connect(b.bridge, registry, "Claude");
+    await call(client, "list_files", { use: "id-mine" });
+    b.reconnect("id-mine");
+    b.setFiles([file("id-mine", "Claude's file (Copy)")]);
+    const r = await call(client, "run_operation", { name: "set_fills", params: {} });
+    expect(r.isError).toBe(true);
+    expect(b.bridge.sendAndWait).not.toHaveBeenCalled();
+  });
+});
+
+describe("cancellation", () => {
+  it("a write cancelled while waiting for its target is never sent", async () => {
+    const b = bridgeWith([MINE, THEIRS]);
+    const registry = new SessionRegistry();
+    const { client } = await connect(b.bridge, registry, "Claude", 2000);
+    await call(client, "list_files", { use: "id-mine" });
+    b.setFiles([THEIRS]);
+    const ac = new AbortController();
+    const pending = client
+      .callTool({ name: "execute_figma", arguments: { code: "return 1" } }, undefined, {
+        signal: ac.signal,
+      })
+      .catch((e: Error) => e);
+    setTimeout(() => ac.abort(), 150);
+    setTimeout(() => b.setFiles([MINE, THEIRS]), 400);
+    await pending;
+    await new Promise((r) => setTimeout(r, 900));
+    expect(b.bridge.sendAndWait).not.toHaveBeenCalled();
   });
 });

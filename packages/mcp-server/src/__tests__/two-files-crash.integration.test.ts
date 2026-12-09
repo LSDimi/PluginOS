@@ -173,7 +173,7 @@ describe("two sessions, two files, host crash", () => {
     return (JSON.parse(r.content[0].text) as { result: { fileId: string } }).result.fileId;
   }
 
-  it("after SIGKILL of the host, every write lands in its own session's file", async () => {
+  it("after SIGKILL of the host, every write (naming its file) lands in its own session's file", async () => {
     // The host only hosts the daemon; Claude and Steve are the two apps.
     const host = await startSession("host");
     await waitFor(async () => !(await call(host, "get_status")).isError, 15_000, "host up");
@@ -196,8 +196,12 @@ describe("two sessions, two files, host crash", () => {
 
     expect((await call(claude, "list_files", { use: FILE_A.fileName })).isError).toBeFalsy();
     expect((await call(steve, "list_files", { use: FILE_B.fileName })).isError).toBeFalsy();
-    expect(ranIn(await call(claude, "execute_figma", { code: "return 1" }))).toBe(FILE_A.fileId);
-    expect(ranIn(await call(steve, "execute_figma", { code: "return 1" }))).toBe(FILE_B.fileId);
+    expect(
+      ranIn(await call(claude, "execute_figma", { code: "return 1", file: FILE_A.fileName }))
+    ).toBe(FILE_A.fileId);
+    expect(
+      ranIn(await call(steve, "execute_figma", { code: "return 1", file: FILE_B.fileName }))
+    ).toBe(FILE_B.fileId);
 
     // Reverse-order reconnect: B right away, A late (within the target wait).
     b.reconnectDelayMs = 0;
@@ -208,10 +212,12 @@ describe("two sessions, two files, host crash", () => {
     const landed = { Claude: [] as string[], Steve: [] as string[] };
 
     /** Writes from one session until one succeeds (bounded); records everything. */
+    // Writes name their file, as the skill tells agents to (SKILL.md).
+    const own = { Claude: FILE_A.fileName, Steve: FILE_B.fileName };
     async function writeUntilOk(who: "Claude" | "Steve", s: Session): Promise<void> {
       await waitFor(
         async () => {
-          const r = await call(s, "execute_figma", { code: "return 1" });
+          const r = await call(s, "execute_figma", { code: "return 1", file: own[who] });
           if (r.isError) {
             errors.push({ who, text: r.content[0].text });
             return false;
