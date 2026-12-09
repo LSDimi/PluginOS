@@ -10,6 +10,9 @@ import { decideRole } from "../role.js";
 import { stateDirV1 } from "../control/paths.js";
 import { connectDaemonLink } from "../shim/daemon-link.js";
 import { LinkManager } from "../shim/link-manager.js";
+import { createShimServer } from "../shim/passthrough-server.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createAgentHello, parseAgentMessage } from "../agent/protocol.js";
 
 const CONTROL = 9729;
@@ -227,6 +230,26 @@ describe("shim role via LinkManager", () => {
     for (let p = RANGE[0]; p <= RANGE[1]; p++) {
       expect(await isListening(p)).toBe(false);
     }
+
+    // Agents get the port and the doctor pointer, not a retry invitation.
+    const shim = createShimServer(
+      () => m.waitForLink(1000),
+      "1.0.0",
+      () => m.blockedReason()
+    );
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await shim.connect(st);
+    const front = new Client({ name: "agent", version: "1.0.0" });
+    await front.connect(ct);
+    const result = (await front.callTool({ name: "get_status", arguments: {} })) as {
+      content: Array<{ text: string }>;
+      isError?: boolean;
+    };
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe(
+      `PluginOS control port ${CONTROL} is held by a non-PluginOS process; run \`npx pluginos doctor\`.`
+    );
+    await front.close();
   });
 
   it("host stdio close lingers while agents attached", async () => {

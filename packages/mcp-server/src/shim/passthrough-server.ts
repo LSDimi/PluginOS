@@ -6,6 +6,8 @@ import {
   ErrorCode,
   McpError,
 } from "@modelcontextprotocol/sdk/types.js";
+import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
+import type { RoleDecision } from "../role.js";
 
 export const LINK_WAIT_MS = 10_000;
 /** Must exceed wait_for_reconnect's 300s ceiling — the daemon owns real timeouts. */
@@ -15,6 +17,26 @@ const UNAVAILABLE_TEXT =
   "PluginOS daemon restarting — retry this call, or call wait_for_reconnect.";
 
 /**
+ * Remediation text for a shim blocked by its role decision, or null when
+ * the decision does not block. Points at `npx pluginos doctor`; never
+ * suggests stopping another process.
+ */
+export function blockedMessage(reason: RoleDecision | null): string | null {
+  if (reason?.mode === "foreign") {
+    return `PluginOS control port ${reason.port} is held by a non-PluginOS process; run \`npx pluginos doctor\`.`;
+  }
+  if (reason?.mode === "incompatible") {
+    const { info } = reason;
+    return (
+      `PluginOS control port ${info.controlPort} is held by PluginOS ${info.packageVersion} ` +
+      `(protocol ${info.protocol}); this session speaks protocol ${PLUGINOS_PROTOCOL}. ` +
+      "Run `npx pluginos doctor`."
+    );
+  }
+  return null;
+}
+
+/**
  * The session layer: a stdio-facing MCP server that terminates the MCP
  * session locally (so the client never re-initializes) and forwards tool
  * traffic to whatever daemon link is current. Tool definitions are always
@@ -22,8 +44,11 @@ const UNAVAILABLE_TEXT =
  */
 export function createShimServer(
   waitForLink: () => Promise<Client | null>,
-  shimVersion: string
+  shimVersion: string,
+  getBlockedReason: () => RoleDecision | null = () => null
 ): Server {
+  const unavailableText = (): string => blockedMessage(getBlockedReason()) ?? UNAVAILABLE_TEXT;
+
   const server = new Server(
     { name: "pluginos", version: shimVersion },
     { capabilities: { tools: { listChanged: true } } }
@@ -32,7 +57,7 @@ export function createShimServer(
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const link = await waitForLink();
     if (!link) {
-      throw new McpError(ErrorCode.InternalError, UNAVAILABLE_TEXT);
+      throw new McpError(ErrorCode.InternalError, unavailableText());
     }
     return await link.listTools();
   });
@@ -40,7 +65,7 @@ export function createShimServer(
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const link = await waitForLink();
     if (!link) {
-      return { content: [{ type: "text" as const, text: UNAVAILABLE_TEXT }], isError: true };
+      return { content: [{ type: "text" as const, text: unavailableText() }], isError: true };
     }
     try {
       return await link.callTool(

@@ -1,9 +1,8 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { runDaemon } from "./daemon.js";
 import { decideRole } from "./role.js";
 import { connectDaemonLink } from "./shim/daemon-link.js";
-import { createShimServer, LINK_WAIT_MS } from "./shim/passthrough-server.js";
+import { blockedMessage, createShimServer, LINK_WAIT_MS } from "./shim/passthrough-server.js";
 import { LinkManager } from "./shim/link-manager.js";
 import { controlPortFromEnv, stateDirV1 } from "./control/paths.js";
 import { getPackageVersion } from "./version.js";
@@ -32,7 +31,8 @@ async function main(): Promise<void> {
   let managerRef: LinkManager | null = null;
   const shimServer = createShimServer(
     () => (managerRef ? managerRef.waitForLink(LINK_WAIT_MS) : Promise.resolve(null)),
-    version
+    version,
+    () => managerRef?.blockedReason() ?? null
   );
 
   const manager = new LinkManager({
@@ -54,20 +54,9 @@ async function main(): Promise<void> {
     });
   };
   await manager.start();
-  const blocked = manager.blockedReason();
-  if (blocked?.mode === "foreign") {
-    console.error(
-      `PluginOS: control port ${blocked.port} is held by something that is not PluginOS; ` +
-        "free it or set PLUGINOS_CONTROL_PORT. Re-checking every 30 s."
-    );
-    return;
-  }
-  if (blocked?.mode === "incompatible") {
-    console.error(
-      `PluginOS: a PluginOS ${blocked.info.packageVersion} daemon (protocol ${blocked.info.protocol}) ` +
-        `holds the control port; this build speaks protocol ${PLUGINOS_PROTOCOL}. ` +
-        "Pin both sessions to the same major version. Re-checking every 30 s."
-    );
+  const blocked = blockedMessage(manager.blockedReason());
+  if (blocked) {
+    console.error(`${blocked} Re-checking every 30 s.`);
     return;
   }
   console.error(
