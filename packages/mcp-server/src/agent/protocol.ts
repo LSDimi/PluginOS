@@ -31,7 +31,27 @@ export interface McpFrame {
   payload: unknown;
 }
 
-export type AgentMessage = AgentHello | DaemonHello | McpFrame;
+/** Daemon → newest shim, sent only at an idle moment. */
+export interface HandoverOffer {
+  type: "HANDOVER_OFFER";
+}
+
+/** Daemon → offered shim, right after the offer: the state the new daemon
+ *  must carry over (sessions only for now; Task 5 fills it). */
+export interface HandoverState {
+  type: "HANDOVER_STATE";
+  sessions: Array<{ sessionId: string; label: string; targetFileId: string | null }>;
+}
+
+/** Offered shim → daemon: acknowledges HANDOVER_STATE; the old daemon then
+ *  releases its listeners so the shim can bind them. */
+export interface HandoverDone {
+  type: "HANDOVER_DONE";
+}
+
+export type HandoverMessage = HandoverOffer | HandoverState | HandoverDone;
+
+export type AgentMessage = AgentHello | DaemonHello | McpFrame | HandoverMessage;
 
 export function createAgentHello(shimVersion: string, sessionLabel?: string): AgentHello {
   const hello: AgentHello = {
@@ -76,6 +96,7 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
     shimVersion?: unknown;
     serverVersion?: unknown;
     sessionLabel?: unknown;
+    sessions?: unknown;
   };
   if (msg.type === "AGENT_HELLO") {
     if (
@@ -100,8 +121,27 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
     }
     return null;
   }
+  if (msg.type === "HANDOVER_OFFER" || msg.type === "HANDOVER_DONE") {
+    return { type: msg.type };
+  }
+  if (msg.type === "HANDOVER_STATE") {
+    if (Array.isArray(msg.sessions) && msg.sessions.every(isHandoverSession)) {
+      return { type: "HANDOVER_STATE", sessions: msg.sessions as HandoverState["sessions"] };
+    }
+    return null;
+  }
   if (msg.type === "mcp" && msg.payload !== undefined) {
     return parsed as McpFrame;
   }
   return null;
+}
+
+function isHandoverSession(x: unknown): boolean {
+  if (typeof x !== "object" || x === null) return false;
+  const o = x as Record<string, unknown>;
+  return (
+    typeof o.sessionId === "string" &&
+    typeof o.label === "string" &&
+    (o.targetFileId === null || typeof o.targetFileId === "string")
+  );
 }

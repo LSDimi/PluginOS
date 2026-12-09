@@ -2,6 +2,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { RoleDecision } from "../role.js";
 import type { DaemonHandle } from "../daemon.js";
 import type { DaemonLink } from "./daemon-link.js";
+import type { HandoverMessage, HandoverState } from "../agent/protocol.js";
 
 export interface LinkManagerDeps {
   decideRole: () => Promise<RoleDecision>;
@@ -12,14 +13,29 @@ export interface LinkManagerDeps {
   jitterMs?: () => number;
   /** Background re-probe interval while blocked (default 30 s). */
   reprobeMs?: number;
+  /** Receives the sessions carried over by a handover (default: importHandoverSessions). */
+  importState?: (sessions: HandoverState["sessions"]) => void;
+  /** Our hosted daemon handed its role over after stdio closed: nothing is
+   *  left for this process to serve. */
+  onReleased?: () => void;
 }
+
+/**
+ * Seam for the session registry (Task 5 replaces this with
+ * `SessionRegistry.import()`): until then imported sessions are dropped.
+ */
+export function importHandoverSessions(_sessions: HandoverState["sessions"]): void {}
 
 const START_BUDGET_MS = 20_000;
 const BLOCKED_REPROBE_MS = 30_000;
+/** Taking over after HANDOVER_STATE: retry the bind while the old daemon lets go. */
+const HANDOVER_BIND_RETRY_MS = 100;
+const HANDOVER_BIND_ATTEMPTS = 50;
 
 type BlockingDecision = Extract<RoleDecision, { mode: "incompatible" } | { mode: "foreign" }>;
 
-type Attempt = "linked" | "failed" | "blocked";
+/** "retry": lost the control-port race; the winner is up, re-decide at once. */
+type Attempt = "linked" | "failed" | "blocked" | "retry";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -41,6 +57,8 @@ export class LinkManager {
   private starting = false;
   private blocked: BlockingDecision | null = null;
   private reprobeTimer: NodeJS.Timeout | null = null;
+  private offeredBy: DaemonLink | null = null;
+  private handingOver = false;
 
   constructor(private deps: LinkManagerDeps) {}
 
@@ -71,6 +89,14 @@ export class LinkManager {
   private async tryEstablish(): Promise<Attempt> {
     let startedDaemon: DaemonHandle | null = null;
     try {
+      if (this.daemon !== null) {
+        // We already host a daemon in this process (the loopback link just
+        // dropped). Re-attach to it before asking decideRole: a stalled own
+        // daemon could otherwise be judged foreign (blocking us) or absent
+        // (starting a second in-process daemon, whose sibling would hit its
+        // zero-agent grace and exit(0), killing this session's stdio).
+        return (await this.attach(this.daemon.controlPort)) ? "linked" : "failed";
+      }
       const decision = await this.deps.decideRole();
       if (decision.mode === "incompatible" || decision.mode === "foreign") {
         // Terminal until a background re-probe sees the port change hands:
@@ -83,14 +109,6 @@ export class LinkManager {
       if (decision.mode === "attach") {
         return (await this.attach(decision.port)) ? "linked" : "failed";
       }
-      if (this.daemon !== null) {
-        // We already host a daemon in this process (the loopback link just
-        // dropped and our own-daemon probe timed out). Re-attach to it
-        // instead of starting a second in-process daemon: the first one
-        // would eventually hit its zero-agent grace and exit(0), killing
-        // this live session's stdio.
-        return (await this.attach(this.daemon.controlPort)) ? "linked" : "failed";
-      }
       const started = await this.deps.startDaemon();
       if (this.stopped) {
         // stop()/handleStdioClosed() raced the bind: tear down what we just
@@ -100,10 +118,10 @@ export class LinkManager {
       }
       if ("mode" in started) {
         // Lost the control-port race: the next decideRole attaches to the winner.
-        return "failed";
+        return "retry";
       }
       startedDaemon = started;
-      this.daemon = started;
+      this.adoptDaemon(started);
       const linked = await this.attach(started.controlPort); // loopback
       if (!linked) {
         // attach() only returns false when stopped raced us mid-connect —
@@ -121,6 +139,62 @@ export class LinkManager {
         if (this.daemon === startedDaemon) this.daemon = null;
       }
       return "failed";
+    }
+  }
+
+  /** Host `handle`, and forget it again once it hands its role over. */
+  private adoptDaemon(handle: DaemonHandle): void {
+    this.daemon = handle;
+    handle.onHandedOver?.(() => {
+      if (this.daemon !== handle) return;
+      this.daemon = null;
+      if (this.stopped) this.deps.onReleased?.();
+    });
+  }
+
+  private handleControl(link: DaemonLink, msg: HandoverMessage): void {
+    if (msg.type === "HANDOVER_OFFER") {
+      this.offeredBy = link;
+    } else if (msg.type === "HANDOVER_STATE" && this.offeredBy === link) {
+      this.offeredBy = null;
+      void this.acceptHandover(link, msg);
+    }
+  }
+
+  /**
+   * Newer-shim side of a handover: take the state, ack it, then bind the
+   * control port as soon as the old daemon releases it and switch our link
+   * to the loopback. Client stdio is untouched throughout; attach() sends
+   * tools/list_changed via onRelink.
+   */
+  private async acceptHandover(link: DaemonLink, state: HandoverState): Promise<void> {
+    if (this.handingOver || this.daemon || this.stopped || this.link !== link) return;
+    this.handingOver = true;
+    try {
+      (this.deps.importState ?? importHandoverSessions)(state.sessions);
+      link.sendControl?.({ type: "HANDOVER_DONE" });
+      for (let i = 0; i < HANDOVER_BIND_ATTEMPTS && !this.stopped; i++) {
+        const started = await this.deps.startDaemon();
+        if ("mode" in started) {
+          await sleep(HANDOVER_BIND_RETRY_MS);
+          continue;
+        }
+        if (this.stopped) {
+          await started.close().catch(() => {});
+          return;
+        }
+        this.adoptDaemon(started);
+        const previous = this.link;
+        await this.attach(started.controlPort); // loopback
+        if (previous && previous !== this.link) await previous.close().catch(() => {});
+        return;
+      }
+      console.error("[shim] handover: control port never freed; staying attached.");
+    } catch (err) {
+      console.error(`[shim] handover failed: ${(err as Error).message}`);
+    } finally {
+      this.handingOver = false;
+      if (!this.stopped && !this.link) void this.backgroundLoop();
     }
   }
 
@@ -157,11 +231,15 @@ export class LinkManager {
     }
     this.link = link;
     link.onClose(() => {
+      if (this.offeredBy === link) this.offeredBy = null;
       if (this.link === link) {
         this.link = null;
-        if (!this.stopped) void this.backgroundLoop();
+        // Mid-handover the old daemon drops us on purpose; acceptHandover
+        // re-links (or restarts the loop) itself.
+        if (!this.stopped && !this.handingOver) void this.backgroundLoop();
       }
     });
+    link.onControl?.((msg) => this.handleControl(link, msg));
     if (this.everLinked) this.deps.onRelink?.();
     this.everLinked = true;
     const waiters = this.linkWaiters;
@@ -182,6 +260,7 @@ export class LinkManager {
           this.scheduleReprobe();
           return;
         }
+        if (attempt === "retry") continue;
         await sleep(this.deps.retryDelayMs ?? 5000);
       }
     } finally {

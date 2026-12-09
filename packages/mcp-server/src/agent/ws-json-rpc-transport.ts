@@ -1,20 +1,24 @@
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import type { WebSocket } from "ws";
-import { createMcpFrame, parseAgentMessage } from "./protocol.js";
+import { createMcpFrame, parseAgentMessage, type HandoverMessage } from "./protocol.js";
 
 /**
  * MCP Transport over a ws socket carrying {type:"mcp",payload} frames.
  * Symmetric: used by the daemon (server-accepted socket) and the shim
  * (client socket). The attach handshake happens BEFORE this transport is
- * constructed — non-mcp frames arriving afterwards are ignored.
+ * constructed. Afterwards, handover frames go to `onControl`; anything else
+ * that is not an mcp frame is ignored.
  */
 export class WsJsonRpcTransport implements Transport {
   onclose?: () => void;
   onerror?: (error: Error) => void;
   onmessage?: (message: JSONRPCMessage) => void;
+  onControl?: (message: HandoverMessage) => void;
 
   private closed = false;
+  /** Ids of peer requests we have received but not yet answered. */
+  private pendingInbound = new Set<string | number>();
 
   constructor(private socket: WebSocket) {}
 
@@ -28,7 +32,17 @@ export class WsJsonRpcTransport implements Transport {
     this.socket.on("message", (data: Buffer | string) => {
       const msg = parseAgentMessage(data.toString());
       if (msg?.type === "mcp") {
-        this.onmessage?.(msg.payload as JSONRPCMessage);
+        const payload = msg.payload as JSONRPCMessage & { id?: string | number; method?: unknown };
+        if (payload.method !== undefined && payload.id !== undefined) {
+          this.pendingInbound.add(payload.id);
+        }
+        this.onmessage?.(payload);
+      } else if (
+        msg?.type === "HANDOVER_OFFER" ||
+        msg?.type === "HANDOVER_STATE" ||
+        msg?.type === "HANDOVER_DONE"
+      ) {
+        this.onControl?.(msg);
       }
     });
     this.socket.on("close", () => this.fireClose());
@@ -36,7 +50,14 @@ export class WsJsonRpcTransport implements Transport {
   }
 
   async send(message: JSONRPCMessage): Promise<void> {
+    const m = message as { id?: string | number; method?: unknown };
+    if (m.method === undefined && m.id !== undefined) this.pendingInbound.delete(m.id);
     this.socket.send(JSON.stringify(createMcpFrame(message)));
+  }
+
+  /** Requests received from the peer that have not been answered yet. */
+  inFlight(): number {
+    return this.pendingInbound.size;
   }
 
   async close(): Promise<void> {

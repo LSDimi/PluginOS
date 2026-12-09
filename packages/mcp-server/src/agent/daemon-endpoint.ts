@@ -3,6 +3,7 @@ import { PLUGINOS_PROTOCOL, type IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
 import { WsJsonRpcTransport } from "./ws-json-rpc-transport.js";
 import type { UpgradeRouter } from "./upgrade-router.js";
+import { compareVersions } from "../control/handover.js";
 import {
   AGENT_PATH,
   AGENT_PROTOCOL_VERSION,
@@ -10,6 +11,12 @@ import {
   createDaemonHello,
   parseAgentMessage,
 } from "./protocol.js";
+
+export interface AttachedAgent {
+  socket: WebSocket;
+  transport: WsJsonRpcTransport;
+  packageVersion: string;
+}
 
 /**
  * Daemon side of /agent: one McpServer instance per attached shim, all
@@ -20,7 +27,8 @@ export class AgentEndpoint {
   private wss = new WebSocketServer({ noServer: true });
   private count = 0;
   private onChange: ((n: number) => void) | null = null;
-  private sockets = new Set<WebSocket>();
+  private agents = new Map<WebSocket, AttachedAgent>();
+  private onAttachCb: (() => void) | null = null;
 
   constructor(
     private bridge: IPluginBridge,
@@ -41,6 +49,28 @@ export class AgentEndpoint {
     this.onChange = cb;
   }
 
+  /** Fired after each agent attaches (the daemon checks for a handover). */
+  onAttach(cb: () => void): void {
+    this.onAttachCb = cb;
+  }
+
+  /** The attached agent with the highest package version, if any. */
+  newestAgent(): AttachedAgent | null {
+    let best: AttachedAgent | null = null;
+    for (const a of this.agents.values()) {
+      if (!best || compareVersions(a.packageVersion, best.packageVersion) === 1) best = a;
+    }
+    return best;
+  }
+
+  /** No agent request in flight and every agent write queue drained. */
+  isIdle(): boolean {
+    for (const a of this.agents.values()) {
+      if (a.transport.inFlight() > 0 || a.socket.bufferedAmount > 0) return false;
+    }
+    return true;
+  }
+
   private handleConnection(ws: WebSocket): void {
     const timer = setTimeout(() => ws.close(), HANDSHAKE_TIMEOUT_MS);
     ws.once("close", () => clearTimeout(timer));
@@ -59,24 +89,25 @@ export class AgentEndpoint {
       // MUST stay synchronous from here through transport.start(): the
       // shim sends `initialize` as soon as it sees DAEMON_HELLO, and the
       // mcp-frame listener has to be attached before yielding to I/O.
-      this.attachAgent(ws);
+      this.attachAgent(ws, msg.packageVersion);
     });
   }
 
-  private attachAgent(ws: WebSocket): void {
+  private attachAgent(ws: WebSocket, packageVersion: string): void {
     const server = createPluginOSServer(this.bridge, { getAgentCount: () => this.count });
     const transport = new WsJsonRpcTransport(ws);
-    this.sockets.add(ws);
+    this.agents.set(ws, { socket: ws, transport, packageVersion });
     this.count += 1;
     this.onChange?.(this.count);
     ws.on("close", () => {
-      this.sockets.delete(ws);
+      this.agents.delete(ws);
       this.count -= 1;
       this.onChange?.(this.count);
       void server.close();
     });
     // Protocol.connect() reaches transport.start() synchronously.
     void server.connect(transport).catch(() => ws.close());
+    this.onAttachCb?.();
   }
 
   async close(): Promise<void> {

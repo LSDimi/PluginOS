@@ -1,9 +1,9 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { runDaemon } from "./daemon.js";
+import { exportHandoverSessions, runDaemon } from "./daemon.js";
 import { decideRole } from "./role.js";
 import { connectDaemonLink } from "./shim/daemon-link.js";
 import { blockedMessage, createShimServer, LINK_WAIT_MS } from "./shim/passthrough-server.js";
-import { LinkManager } from "./shim/link-manager.js";
+import { importHandoverSessions, LinkManager } from "./shim/link-manager.js";
 import { controlPortFromEnv, stateDirV1 } from "./control/paths.js";
 import { getPackageVersion } from "./version.js";
 
@@ -38,9 +38,15 @@ async function main(): Promise<void> {
   const manager = new LinkManager({
     decideRole: () => decideRole({ controlPort }),
     connectLink: (port) => connectDaemonLink(port, version),
-    startDaemon: () => runDaemon({ controlPort, portRange, stateDir }),
+    startDaemon: () =>
+      runDaemon({ controlPort, portRange, stateDir, exportSessions: exportHandoverSessions }),
+    importState: importHandoverSessions,
     onRelink: () => {
       void shimServer.sendToolListChanged().catch(() => {});
+    },
+    onReleased: () => {
+      console.error("[shim] stdio closed and daemon role handed over; exiting.");
+      process.exit(0);
     },
   });
   managerRef = manager;

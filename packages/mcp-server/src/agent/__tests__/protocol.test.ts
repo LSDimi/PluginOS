@@ -35,6 +35,18 @@ describe("agent protocol", () => {
     });
   });
 
+  it("parses handover messages and rejects malformed state", () => {
+    expect(parseAgentMessage('{"type":"HANDOVER_OFFER"}')).toEqual({ type: "HANDOVER_OFFER" });
+    expect(parseAgentMessage('{"type":"HANDOVER_DONE"}')).toEqual({ type: "HANDOVER_DONE" });
+    const state = {
+      type: "HANDOVER_STATE",
+      sessions: [{ sessionId: "s1", label: "a", targetFileId: null }],
+    };
+    expect(parseAgentMessage(JSON.stringify(state))).toEqual(state);
+    expect(parseAgentMessage('{"type":"HANDOVER_STATE","sessions":[{"sessionId":1}]}')).toBeNull();
+    expect(parseAgentMessage('{"type":"HANDOVER_STATE"}')).toBeNull();
+  });
+
   it("wraps a JSON-RPC payload in an mcp frame", () => {
     const payload = { jsonrpc: "2.0", id: 1, method: "tools/list" };
     expect(createMcpFrame(payload)).toEqual({ type: "mcp", payload });

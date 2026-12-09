@@ -15,6 +15,8 @@ import { AgentEndpoint } from "./agent/daemon-endpoint.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import { DaemonLifetime } from "./lifetime.js";
 import { bindControl } from "./control/control-port.js";
+import { HandoverCoordinator, shouldHandOver } from "./control/handover.js";
+import type { HandoverState } from "./agent/protocol.js";
 import { getPackageVersion } from "./version.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -39,6 +41,16 @@ export interface DaemonOptions {
   stateDir: string;
   graceMs?: number;
   onExpire?: () => void;
+  /** State carried to a newer daemon on handover (default: exportHandoverSessions). */
+  exportSessions?: () => HandoverState["sessions"];
+}
+
+/**
+ * Seam for the session registry (Task 5 replaces this with
+ * `SessionRegistry.export()`): until then a handover carries no sessions.
+ */
+export function exportHandoverSessions(): HandoverState["sessions"] {
+  return [];
 }
 
 export interface DaemonHandle {
@@ -47,7 +59,31 @@ export interface DaemonHandle {
   bridge: IPluginBridge;
   agentEndpoint: AgentEndpoint;
   startedAt: number;
+  /** Fired once this daemon has handed its role to a newer process. The
+   *  hosting process keeps running as a plain session (stdio stays open). */
+  onHandedOver?(cb: () => void): void;
   close(): Promise<void>;
+}
+
+/** Stop accepting without waiting for open (upgraded) sockets to drain. */
+function stopListening(server: Server): void {
+  if (server.listening) server.close();
+}
+
+function relisten(server: Server, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const onError = (): void => {
+      server.removeListener("listening", onListening);
+      resolve(false);
+    };
+    const onListening = (): void => {
+      server.removeListener("error", onError);
+      resolve(true);
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, process.env.PLUGINOS_HOST || "127.0.0.1");
+  });
 }
 
 function closeServer(server: Server): Promise<void> {
@@ -127,14 +163,18 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
   const unregisterShutdownHandlers = registerShutdownHandlers(stateFilePath);
 
   let closed = false;
+  let handedOver = false;
+  const handedOverCbs: Array<() => void> = [];
   const cleanup = async (): Promise<void> => {
     if (closed) return;
     closed = true;
     lifetime.dispose();
     unregisterShutdownHandlers();
     agentEndpoint.onCountChange(() => {});
+    agentEndpoint.onAttach(() => {});
     await teardownServers();
-    await rm(stateFilePath, { force: true }).catch(() => {});
+    // After a handover state.json belongs to the new daemon.
+    if (!handedOver) await rm(stateFilePath, { force: true }).catch(() => {});
   };
 
   const lifetime = new DaemonLifetime({
@@ -150,12 +190,74 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
   // An agent may have attached between bindControl and the wiring above.
   lifetime.update(agentEndpoint.getCount());
 
+  // Release the role: tell the hosting session first (so it re-attaches to
+  // the new daemon instead of its own), then drop every agent and plugin
+  // socket; each shim's link manager reconnects through the decide loop.
+  const finishHandover = async (): Promise<void> => {
+    if (handedOver || closed) return;
+    handedOver = true;
+    console.error("[daemon] Handed over to a newer daemon; continuing as a session.");
+    for (const cb of handedOverCbs.splice(0)) {
+      try {
+        cb();
+      } catch {
+        // a listener's failure must not keep the old role alive
+      }
+    }
+    await cleanup();
+  };
+
+  const coordinator = new HandoverCoordinator({
+    isIdle: () => agentEndpoint.isIdle(),
+    exportState: opts.exportSessions ?? exportHandoverSessions,
+    closeListeners: async () => {
+      stopListening(controlServer);
+      stopListening(pluginServer);
+    },
+    rebind: async () => {
+      if ((await bindControl(opts.controlPort, controlServer)) === "busy") {
+        // Someone else claimed the control port meanwhile: they are the
+        // daemon now, so stand down rather than run a second one.
+        await finishHandover();
+        return;
+      }
+      if (!(await relisten(pluginServer, boundPluginPort))) {
+        console.error(`[daemon] Handover aborted but plugin port ${boundPluginPort} is gone.`);
+      }
+    },
+    controlPort: opts.controlPort,
+  });
+  let handoverRunning = false;
+  const maybeHandOver = (): void => {
+    if (handoverRunning || closed || handedOver) return;
+    const newest = agentEndpoint.newestAgent();
+    if (!newest || !shouldHandOver(packageVersion, newest.packageVersion)) return;
+    handoverRunning = true;
+    console.error(
+      `[daemon] Newer session ${newest.packageVersion} attached; handing over when idle.`
+    );
+    void coordinator
+      .offerTo(newest.socket)
+      .then((result) => (result === "done" ? finishHandover() : undefined))
+      .catch((err: unknown) => console.error(`[daemon] handover failed: ${String(err)}`))
+      .finally(() => {
+        handoverRunning = false;
+      });
+  };
+  agentEndpoint.onAttach(maybeHandOver);
+  // A newer shim may have attached before this wiring existed.
+  maybeHandOver();
+
   return {
     controlPort: opts.controlPort,
     pluginPort: boundPluginPort,
     bridge,
     agentEndpoint,
     startedAt,
+    onHandedOver(cb: () => void): void {
+      if (handedOver) cb();
+      else handedOverCbs.push(cb);
+    },
     close: cleanup,
   };
 }

@@ -7,12 +7,17 @@ import {
   createAgentHello,
   parseAgentMessage,
 } from "../agent/protocol.js";
-import type { DaemonHello } from "../agent/protocol.js";
+import type { DaemonHello, HandoverMessage } from "../agent/protocol.js";
 
 export interface DaemonLink {
   client: Client;
   serverVersion: string;
   onClose(cb: () => void): void;
+  /** Handover frames from the daemon. Frames that arrive before a handler is
+   *  set are buffered and replayed to it. */
+  onControl?(cb: (msg: HandoverMessage) => void): void;
+  /** Send a handover frame to the daemon. */
+  sendControl?(msg: HandoverMessage): void;
   close(): Promise<void>;
 }
 
@@ -83,11 +88,27 @@ export async function connectDaemonLink(port: number, shimVersion: string): Prom
   const hello = await awaitDaemonHello(socket, HANDSHAKE_TIMEOUT_MS);
 
   const client = new Client({ name: "pluginos-shim", version: shimVersion });
-  await client.connect(new WsJsonRpcTransport(socket));
+  const transport = new WsJsonRpcTransport(socket);
+  // The daemon may offer a handover as soon as we attach — before the
+  // caller has wired a handler — so buffer until one is set.
+  const early: HandoverMessage[] = [];
+  let controlHandler: ((msg: HandoverMessage) => void) | null = null;
+  transport.onControl = (msg) => {
+    if (controlHandler) controlHandler(msg);
+    else early.push(msg);
+  };
+  await client.connect(transport);
 
   return {
     client,
     serverVersion: hello.serverVersion,
+    onControl(cb: (msg: HandoverMessage) => void): void {
+      controlHandler = cb;
+      for (const msg of early.splice(0)) cb(msg);
+    },
+    sendControl(msg: HandoverMessage): void {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+    },
     onClose(cb: () => void): void {
       socket.on("close", cb);
     },
