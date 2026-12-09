@@ -81,7 +81,9 @@ describe("wait_for_reconnect tool", () => {
     expect(res.isError).toBeFalsy();
     const payload = JSON.parse(res.content[0].text);
     expect(payload.connected).toBe(true);
-    expect(payload.waitedMs).toBeGreaterThanOrEqual(500);
+    // The 500 ms timer starts before the call does, so the measured wait can
+    // land a little under 500 ms; it only has to show a real wait.
+    expect(payload.waitedMs).toBeGreaterThanOrEqual(400);
     expect(payload.waitedMs).toBeLessThan(1500);
   });
 
