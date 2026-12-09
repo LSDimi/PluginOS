@@ -37,7 +37,8 @@ interface PendingRequest {
   resolve: (value: ResultMessage) => void;
   reject: (reason: Error) => void;
   timer: ReturnType<typeof setTimeout>;
-  fileKey: string;
+  /** The socket the request went out on: only its close rejects it. */
+  ws: WebSocket;
 }
 
 interface WebSocketServerOptions {
@@ -235,9 +236,6 @@ export class WebSocketPluginBridge implements IPluginBridge {
             entry.fileKey = newId;
             this.files.set(newId, entry);
             fileKey = newId;
-            for (const p of this.pending.values()) {
-              if (p.fileKey === oldId) p.fileKey = newId;
-            }
           }
           return;
         }
@@ -267,15 +265,10 @@ export class WebSocketPluginBridge implements IPluginBridge {
           // fileKey mid-connection (e.g. synthetic id -> verified real key
           // once list_comments validates one). If it does, drop the stale
           // entry for the old key on this same socket so we don't end up
-          // double-counting one connection as two files, and re-key any
-          // in-flight pending requests so their close-cleanup still matches.
+          // double-counting one connection as two files. In-flight requests
+          // are tied to the socket, so they need no re-keying.
           if (previousKey && previousKey !== key) {
             this.files.delete(previousKey);
-            for (const p of this.pending.values()) {
-              if (p.fileKey === previousKey) {
-                p.fileKey = key;
-              }
-            }
           }
           fileKey = key;
           this.files.set(key, {
@@ -300,9 +293,10 @@ export class WebSocketPluginBridge implements IPluginBridge {
         if (fileKey && this.files.get(fileKey)?.ws === ws) {
           this.files.delete(fileKey);
         }
-        // Only reject pending requests for THIS file
+        // Only reject requests sent on THIS socket: a reloaded plugin may
+        // already hold the same file id on a new socket.
         for (const [id, p] of this.pending) {
-          if (p.fileKey === fileKey) {
+          if (p.ws === ws) {
             clearTimeout(p.timer);
             this.pending.delete(id);
             p.reject(new Error("Plugin disconnected"));
@@ -398,7 +392,6 @@ export class WebSocketPluginBridge implements IPluginBridge {
         );
         return;
       }
-      const targetKey = file.fileKey;
       if (file.ws.readyState !== WebSocket.OPEN) {
         reject(new Error(`Connection to "${file.fileName}" is not open.`));
         return;
@@ -410,7 +403,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
         reject(new Error(`Operation timed out after ${timeout}ms`));
       }, timeout);
 
-      this.pending.set(requestId, { resolve, reject, timer, fileKey: targetKey });
+      this.pending.set(requestId, { resolve, reject, timer, ws: file.ws });
       file.ws.send(JSON.stringify(message));
     });
   }
@@ -426,13 +419,13 @@ export class WebSocketPluginBridge implements IPluginBridge {
     }
     this.pending.clear();
 
-    for (const f of this.files.values()) {
-      f.ws.close();
-    }
     this.files.clear();
 
     return new Promise((resolve) => {
       if (this.wss) {
+        // Every socket, registered as a file or not (pre-status, mid-restamp,
+        // "open twice"): wss.close() waits for all clients in noServer mode.
+        for (const ws of this.wss.clients) ws.terminate();
         this.wss.close(() => resolve());
       } else {
         resolve();
