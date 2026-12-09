@@ -229,20 +229,22 @@ describe("multi-session integration", () => {
         const info = await probeControl(CONTROL);
         return typeof info === "object" && info?.packageVersion === "1.0.1";
       },
-      10_000,
+      // Handover waits for an idle moment and a port release: ~3 s locally,
+      // over 10 s on a loaded CI runner.
+      25_000,
       "/pluginos to report 1.0.1"
     );
 
     // Every session answers through the new daemon once all three re-linked.
     for (const s of [a, b, c]) {
-      await waitFor(async () => (await agentCount(s.client)) === 3, 10_000, "3 agents");
+      await waitFor(async () => (await agentCount(s.client)) === 3, 15_000, "3 agents");
     }
     for (const s of [a, b]) {
       await waitFor(async () => s.listChanged() > 0, 5_000, "tools/list_changed");
     }
     expect([a.closed(), b.closed(), c.closed()]).toEqual([false, false, false]);
     expect(await listenersInRange()).toHaveLength(1);
-  }, 60_000);
+  }, 90_000);
 
   it("sigkill promotion", async () => {
     const a = await startSession();
