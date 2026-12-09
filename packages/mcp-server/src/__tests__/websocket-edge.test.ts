@@ -215,7 +215,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     client.send(
       JSON.stringify({
         type: "status",
-        fileKey: "syn_abc12345",
+        fileId: "syn_abc12345",
         fileName: "F1",
         currentPage: "P1",
       })
