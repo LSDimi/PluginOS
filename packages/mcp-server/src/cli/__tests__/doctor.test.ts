@@ -297,6 +297,27 @@ describe("doctor fix round (D2-D4)", () => {
     });
   });
 
+  it("only the installed plugin version counts; older cache copies are ignored", async () => {
+    const cacheDir = join(home, ".claude", "plugins", "cache", "pluginos", "pluginos");
+    await writeJson(join(cacheDir, "0.8.1", ".mcp.json"), {
+      mcpServers: { pluginos: { command: "npx", args: ["-y", "pluginos"] } },
+    });
+    await writeJson(join(cacheDir, "1.0.0", ".mcp.json"), {
+      mcpServers: { pluginos: { command: "npx", args: ["-y", "pluginos@1.0.0"] } },
+    });
+    await writeJson(join(home, ".claude", "plugins", "installed_plugins.json"), {
+      version: 2,
+      plugins: {
+        "pluginos@pluginos": [
+          { scope: "user", version: "1.0.0", installPath: join(cacheDir, "1.0.0") },
+        ],
+      },
+    });
+    const r = await collect("1.0.0");
+    expect(r.findings.filter((x) => x.id.startsWith("claude-code-"))).toHaveLength(0);
+    expect(r.claudeCode.map((c) => c.spec)).toEqual(["pluginos@1.0.0"]);
+  });
+
   it("D3: unpinned or @latest in an unmanaged file offers a pin rewrite; local paths are ignored", async () => {
     await writeJson(join(cwd, ".mcp.json"), {
       mcpServers: {

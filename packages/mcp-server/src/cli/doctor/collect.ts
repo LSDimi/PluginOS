@@ -226,6 +226,33 @@ interface CodeEntry extends PinEntry {
   managed: boolean;
 }
 
+/**
+ * The pluginos plugin directories Claude Code actually runs. Claude Code keeps
+ * old versions in its cache after an update, so the installed version comes
+ * from installed_plugins.json; without that file, every cached copy counts.
+ */
+async function pluginInstallDirs(home: string): Promise<string[]> {
+  const plugins = join(home, ".claude", "plugins");
+  const installed = await readJson(join(plugins, "installed_plugins.json"));
+  if (isObject(installed) && isObject(installed.plugins)) {
+    const dirs: string[] = [];
+    for (const [id, entries] of Object.entries(installed.plugins)) {
+      if (!/^pluginos@/i.test(id) || !Array.isArray(entries)) continue;
+      for (const e of entries) {
+        if (isObject(e) && typeof e.installPath === "string") dirs.push(e.installPath);
+      }
+    }
+    return dirs;
+  }
+  const cache = join(plugins, "cache");
+  const dirs: string[] = [];
+  for (const market of await listDirs(cache)) {
+    const pluginDir = join(cache, market, "pluginos");
+    for (const ver of await listDirs(pluginDir)) dirs.push(join(pluginDir, ver));
+  }
+  return dirs;
+}
+
 async function scanClaudeCode(home: string, cwd: string): Promise<CodeEntry[]> {
   const out: CodeEntry[] = [];
   const userFile = join(home, ".claude.json");
@@ -247,15 +274,11 @@ async function scanClaudeCode(home: string, cwd: string): Promise<CodeEntry[]> {
     for (const p of pluginosEntries(project.mcpServers, []))
       out.push({ ...p, file: projectFile, managed: false });
   }
-  const cache = join(home, ".claude", "plugins", "cache");
-  for (const market of await listDirs(cache)) {
-    const pluginDir = join(cache, market, "pluginos");
-    for (const ver of await listDirs(pluginDir)) {
-      const file = join(pluginDir, ver, ".mcp.json");
-      const cfg = await readJson(file);
-      if (!isObject(cfg)) continue;
-      for (const p of pluginosEntries(cfg.mcpServers, [])) out.push({ ...p, file, managed: true });
-    }
+  for (const dir of await pluginInstallDirs(home)) {
+    const file = join(dir, ".mcp.json");
+    const cfg = await readJson(file);
+    if (!isObject(cfg)) continue;
+    for (const p of pluginosEntries(cfg.mcpServers, [])) out.push({ ...p, file, managed: true });
   }
   return out;
 }
