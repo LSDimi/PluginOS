@@ -333,15 +333,17 @@ Needs Dimi at the marked steps; nothing here runs without his OK in chat.
   - On npmjs.com → `pluginos` → Settings → Trusted publishing, add GitHub Actions with repo `LSDimi/PluginOS` and workflow `release.yml`.
   - On GitHub, allow Actions to push `release` (no branch protection blocking `github-actions[bot]`).
 - [ ] **Step 4 (Dimi OK):** After the PR merges:
-  - run `npm run release:prerelease -w packages/mcp-server` on a branch, then PR and merge the bump (`1.0.0-beta.2`);
-  - then `git tag v1.0.0-beta.2 <merge-sha> && git push origin v1.0.0-beta.2`;
-  - then create `release` at that commit: `git push origin <merge-sha>:refs/heads/release` (spec 5.2 pre-launch exception).
+  - right after the merge, push `release` at the merge sha: `git push origin <merge-sha>:refs/heads/release` (spec 5.2 pre-launch exception). It pins beta.1, which marketplace users already get;
+  - then run `npm run release:prerelease -w packages/mcp-server` on a branch, PR and merge the bump (`1.0.0-beta.2`);
+  - **Step 4.5:** Dimi checks the 0.8.1 Figma plugin against the branch build: it shows the upgrade page and its button opens the link;
+  - then `git tag v1.0.0-beta.2 <bump-merge-sha> && git push origin v1.0.0-beta.2`;
+  - then fast-forward `release` to the bump merge sha: `git push origin <bump-merge-sha>:refs/heads/release`.
 - [ ] **Step 5: Verify live state and paste the outputs.**
   - `npm view pluginos dist-tags` → `next: 1.0.0-beta.2`, `latest: 0.8.1`.
   - `gh release view v1.0.0-beta.2 --json isPrerelease,assets` → `isPrerelease: true`, assets `pluginos.mcpb`, `pluginos.dxt` and the bridge zip.
   - `gh release view --json tagName` (latest) is still `v0.8.1`.
   - The workflow log shows the registry and release-branch steps skipped.
-  - `git ls-remote origin release` → the merge sha.
+  - `git ls-remote origin release` → the bump merge sha.
 - [ ] **Step 6:** Hand Dimi `docs/launch/listings.md` for the four submissions. Record the Figma Community id he sends back; Plan 6b uses it.
 
 ---

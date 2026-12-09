@@ -89,6 +89,10 @@ node scripts/bump-lockstep.cjs                 # propagates to all other manifes
 
 Never manually edit version fields — always use the bump script.
 
+### Release model
+
+A `v*` tag pushed on `main` runs `release.yml`: betas go to npm `next` plus a GitHub prerelease; stable goes to `latest`, the MCP Registry, and fast-forwards the `release` branch. Marketplaces (Claude, Cursor) follow the `release` branch. Pushing tags or `release` needs Dimi's OK.
+
 ## CI Checks That Will Fail Your PR
 
 Beyond lint/typecheck/test, CI also enforces:

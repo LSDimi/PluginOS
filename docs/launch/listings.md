@@ -82,12 +82,13 @@ Source: https://help.figma.com/hc/en-us/articles/360042293394-Publish-plugins-to
 - **Checklist for Dimi:**
   1. On the `release` branch run `npm install && npm run build:shared && npm run build -w packages/bridge-plugin`.
   2. In the Figma desktop app: Plugins, Development, Import plugin from manifest, pick `packages/bridge-plugin/manifest.json`. Run it once and check it connects.
-  3. Right-click the plugin under Development, Publish.
-  4. Fill name, tagline, description, category and support contact from above.
-  5. Upload the 128 x 128 icon, the 1920 x 1080 thumbnail and the screenshots.
-  6. Fill the optional security disclosure form from the notes above.
-  7. Submit for review.
-  8. Send back: the Community plugin id and URL (https://www.figma.com/community/plugin/<id>), plus any review feedback.
+  3. Verify a published build reaches localhost: publish privately/unlisted (or Figma's test path), open it with the PluginOS server running, confirm it connects. If Figma refuses localhost in a published plugin, stop and report: the install story changes.
+  4. Right-click the plugin under Development, Publish.
+  5. Fill name, tagline, description, category and support contact from above.
+  6. Upload the 128 x 128 icon, the 1920 x 1080 thumbnail and the screenshots.
+  7. Fill the optional security disclosure form from the notes above.
+  8. Submit for review.
+  9. Send back: the Community plugin id and URL (https://www.figma.com/community/plugin/<id>), plus any review feedback.
 
 ## 3. MCP Registry (no manual submission)
 
