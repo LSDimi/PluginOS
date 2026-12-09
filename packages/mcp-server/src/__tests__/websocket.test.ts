@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import WebSocket from "ws";
+import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { WebSocketPluginBridge } from "../WebSocketPluginBridge.js";
 
 describe("WebSocketPluginBridge", () => {
@@ -15,7 +16,7 @@ describe("WebSocketPluginBridge", () => {
     expect(port).toBe(9550);
   });
 
-  it("emits SERVER_HELLO with version on connect", async () => {
+  it("emits SERVER_HELLO with protocol and packageVersion on connect", async () => {
     server = new WebSocketPluginBridge({ portRange: [9549, 9549] });
     await server.start();
 
@@ -31,8 +32,10 @@ describe("WebSocketPluginBridge", () => {
 
     const parsed = JSON.parse(firstMessage);
     expect(parsed.type).toBe("SERVER_HELLO");
-    expect(typeof parsed.version).toBe("string");
-    expect(parsed.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(parsed.protocol).toBe(PLUGINOS_PROTOCOL);
+    expect(parsed.packageVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    // The pre-1.0 `version` field is gone: only `protocol` gates compatibility.
+    expect(parsed).not.toHaveProperty("version");
 
     client.close();
     await new Promise((r) => setTimeout(r, 50));

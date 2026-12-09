@@ -1,37 +1,49 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
 
 /**
  * Tripwire for the bootloader's server-selection policy.
  *
- * The bootloader fetches ui.html over HTTP from the first responding port.
- * Legacy (pre-0.5.0) servers serve /ui.html but NOT /state.json, so a blind
- * first-200-wins scan loads a month-old UI from a zombie server squatting on
- * port 9500. The bootloader must probe /state.json first and prefer ports
- * that answer it. These are source-level assertions because the bootloader
- * script is inline ES5 with no module surface to unit-test.
+ * The bootloader fetches ui.html over HTTP. Pre-1.0 servers serve /ui.html
+ * too, so a blind first-200-wins scan would load a stale UI from an old
+ * server. The bootloader must probe /pluginos first, apply the same filter as
+ * discovery.ts (product "pluginos", matching protocol), rank daemon before
+ * handover then newest, and only then fetch ui.html. These are source-level
+ * assertions because the bootloader script is inline ES5 with no module
+ * surface to unit-test.
  */
 describe("bootloader discovery policy", () => {
   const source = readFileSync(join(__dirname, "..", "bootloader.html"), "utf8");
 
-  it("probes /state.json as part of server selection", () => {
-    expect(source).toContain("+ '/state.json'");
+  it("probes /pluginos (not the pre-1.0 /state.json) as part of server selection", () => {
+    expect(source).toContain("+ '/pluginos'");
+    expect(source).not.toContain("/state.json");
   });
 
-  it("ranks discovery-capable ports before the ui.html fetch", () => {
-    const stateFetchIdx = source.indexOf("+ '/state.json'");
+  it("applies the same product + protocol filter as discovery.ts", () => {
+    expect(source).toContain("var PROTOCOL = " + PLUGINOS_PROTOCOL + ";");
+    expect(source).toContain("b.product === 'pluginos'");
+    expect(source).toContain("b.protocol === PROTOCOL");
+  });
+
+  it("ranks role:daemon first, then newest startedAt", () => {
+    expect(source).toContain("(a.role === 'daemon' ? 0 : 1) - (b.role === 'daemon' ? 0 : 1)");
+    expect(source).toContain("b.startedAt - a.startedAt");
+  });
+
+  it("probes /pluginos before the ui.html fetch", () => {
+    const probeIdx = source.indexOf("+ '/pluginos'");
     const uiFetchIdx = source.indexOf("+ '/ui.html'");
-    expect(stateFetchIdx).toBeGreaterThan(-1);
+    expect(probeIdx).toBeGreaterThan(-1);
     expect(uiFetchIdx).toBeGreaterThan(-1);
-    expect(stateFetchIdx).toBeLessThan(uiFetchIdx);
+    expect(probeIdx).toBeLessThan(uiFetchIdx);
   });
 
   it("never falls back to fetching ui.html from non-discovery (legacy) servers", () => {
-    // A legacy server would happily serve its stale ui.html, and that stale
-    // UI then "connects" to the legacy server — the user sees a month-old
-    // interface. If no discovery-capable server is up, the bootloader must
-    // keep its own setup screen (which has instructions and a Retry button).
+    // If no 1.x daemon is up, the bootloader keeps its own setup screen
+    // (instructions and a Retry button) instead of loading an old server's UI.
     expect(source).toContain("if (!ranked.length) return;");
   });
 });

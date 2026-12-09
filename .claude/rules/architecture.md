@@ -15,7 +15,7 @@ Agent B ──[MCP stdio]──→ pluginos (session layer) ──[WS /agent]─
                                                                  ▼
                                      daemon role: WS + HTTP (one port, 9500-9510)
                                         │                    │
-                                        │ WebSocket (path /) │ HTTP: /ui.html, /state.json
+                                        │ WebSocket (path /) │ HTTP: /ui.html, /pluginos
                                         ▼                    ▼
                               Figma Bridge Plugin      Bootloader UI fetch
 ```
@@ -43,6 +43,6 @@ Agent B ──[MCP stdio]──→ pluginos (session layer) ──[WS /agent]─
 
 **Serialization** (`bridge-plugin/src/utils/serializer.ts`): Handles circular refs, caps arrays at 200 items, limits object depth to 5 levels. Operations return structured summaries, not raw node dumps.
 
-**Version Handshake**: MCP server sends `SERVER_HELLO { version }` on WebSocket connect. Plugin compares major versions (minor for 0.x) and shows a mismatch UI if incompatible.
+**Discovery and Handshake**: the plugin (and bootloader) probe `GET /pluginos` on 9500-9510 and only connect to a `DiscoveryInfo` with `product: "pluginos"` and the plugin's `protocol` (`role: "daemon"` before `handover`, then newest), so pre-1.0 servers are ignored. The server sends `SERVER_HELLO { protocol, packageVersion }`; only `protocol` decides compatibility (mismatch UI points to `npx pluginos doctor`). The plugin answers `ping` with `pong` in the UI layer, reports tab `visibility` and `lastUserActivityAt` in its status, and re-stamps a fresh `syn_` id when the server sends `restamp` (duplicated file).
 
 **Multi-Session Daemon** (`mcp-server/src/daemon.ts`, `src/shim/`): every `pluginos` process is a stdio session layer; at most one hosts the daemon role (bridge + HTTP + `/agent`). Equal-version processes attach instead of reaping; the daemon exits 30s after its last agent detaches (`state.json.parentAlive` now means "has clients"). Crash of the host promotes a surviving session via the singleton lock.

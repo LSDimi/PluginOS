@@ -10,6 +10,7 @@ import type {
   BridgeStatus,
   FileInfo,
   ServerHello,
+  ErrorMessage,
 } from "@pluginos/shared";
 import { parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { describeFiles, NO_PLUGIN_TEXT } from "./targeting.js";
@@ -176,14 +177,10 @@ export class WebSocketPluginBridge implements IPluginBridge {
       // Emit a hello message so the plugin UI can check version compatibility
       // before treating this connection as usable.
       try {
-        const packageVersion = getPackageVersion();
-        // TEMPORARY: `version` duplicates packageVersion for the 0.8 plugin
-        // UI, which reads it from SERVER_HELLO. Removed in Task 7 (plugin update).
-        const hello: ServerHello & { version: string } = {
+        const hello: ServerHello = {
           type: "SERVER_HELLO",
           protocol: PLUGINOS_PROTOCOL,
-          packageVersion,
-          version: packageVersion,
+          packageVersion: getPackageVersion(),
         };
         ws.send(JSON.stringify(hello));
       } catch {
@@ -199,12 +196,11 @@ export class WebSocketPluginBridge implements IPluginBridge {
           try {
             const o = JSON.parse(raw) as { type?: unknown };
             if (o && o.type === "status") {
-              ws.send(
-                JSON.stringify({
-                  type: "error",
-                  message: "status needs a non-empty fileId; the file was not registered.",
-                })
-              );
+              const error: ErrorMessage = {
+                type: "error",
+                message: "status needs a non-empty fileId; the file was not registered.",
+              };
+              ws.send(JSON.stringify(error));
             }
           } catch {
             // not JSON: ignore

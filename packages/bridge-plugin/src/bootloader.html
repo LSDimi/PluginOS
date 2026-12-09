@@ -118,21 +118,34 @@
           });
         });
 
+        // Keep in step with discovery.ts: GET /pluginos, product "pluginos",
+        // matching protocol, role daemon before handover, then newest.
+        // Pre-1.0 servers 404 /pluginos (they serve /ui.html too, but loading
+        // their stale UI would connect to an old server), so they never count.
+        // Must equal PLUGINOS_PROTOCOL in @pluginos/shared (a test enforces it).
+        var PROTOCOL = 1;
+        function isDaemon(b) {
+          return !!b && b.product === 'pluginos' && b.protocol === PROTOCOL &&
+            (b.role === 'daemon' || b.role === 'handover') && typeof b.startedAt === 'number';
+        }
         function tryFetchUI() {
           var attempts = [];
           for (var p = PORT_MIN; p <= PORT_MAX; p++) attempts.push(p);
-          // Legacy (pre-0.5.0) servers serve /ui.html but not /state.json.
-          // Fetching from one would load a stale UI that then "connects" to
-          // the legacy server — so only discovery-capable ports are eligible.
-          // If none answer, keep this bootloader setup screen (it has the
-          // install instructions and a Retry button).
+          // If no 1.x daemon answers, keep this bootloader setup screen (it
+          // has the install instructions and a Retry button).
           Promise.all(attempts.map(function (port) {
-            return fetch('http://localhost:' + port + '/state.json', { mode: 'cors' })
-              .then(function (r) { return r.ok ? port : null; })
+            return fetch('http://localhost:' + port + '/pluginos', { mode: 'cors' })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (b) { return isDaemon(b) ? { port: port, role: b.role, startedAt: b.startedAt } : null; })
               .catch(function () { return null; });
           })).then(function (probed) {
+            var found = [];
+            for (var i = 0; i < probed.length; i++) if (probed[i] !== null) found.push(probed[i]);
+            found.sort(function (a, b) {
+              return ((a.role === 'daemon' ? 0 : 1) - (b.role === 'daemon' ? 0 : 1)) || (b.startedAt - a.startedAt);
+            });
             var ranked = [];
-            for (var i = 0; i < probed.length; i++) if (probed[i] !== null) ranked.push(probed[i]);
+            for (var j = 0; j < found.length; j++) ranked.push(found[j].port);
             if (!ranked.length) return;
             (function next(i) {
               if (i >= ranked.length) return;

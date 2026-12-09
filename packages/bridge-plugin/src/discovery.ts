@@ -1,41 +1,34 @@
-export interface StateFile {
-  version: 1;
-  pid: number;
-  port: number;
-  serverVersion: string;
-  startedAt: number;
-  parentPid: number;
-  parentAlive: boolean;
-  socketPath: string | null;
-}
+import { isDiscoveryInfo, PLUGINOS_PROTOCOL, type DiscoveryInfo } from "@pluginos/shared";
 
-export const SUPPORTED_VERSION = 1;
+/**
+ * Protocol-based discovery of the 1.x daemon.
+ *
+ * Every port in 9500-9510 is probed with `GET /pluginos`. Only a valid
+ * DiscoveryInfo carrying this plugin's protocol counts; pre-1.0 servers (which
+ * answer /state.json and 404 /pluginos) and other protocols are ignored, so an
+ * old server still running on the machine is never picked.
+ *
+ * Keep bootloader.html's inline probe in step with this file.
+ */
+
 export const FETCH_TIMEOUT_MS = 300;
 
-export interface DiscoveryCandidate {
+export interface DaemonCandidate {
   port: number;
-  state: StateFile;
+  info: DiscoveryInfo;
 }
 
-export async function fetchStateJson(port: number): Promise<StateFile | null> {
+export async function fetchDiscovery(port: number): Promise<DiscoveryInfo | null> {
   try {
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    let res: Response;
     try {
-      res = await fetch(`http://127.0.0.1:${port}/state.json`, {
+      const res = await fetch(`http://127.0.0.1:${port}/pluginos`, {
         signal: controller.signal,
       });
       if (!res.ok) return null;
       const body = (await res.json()) as unknown;
-      if (
-        typeof body === "object" &&
-        body !== null &&
-        typeof (body as { version?: unknown }).version === "number" &&
-        (body as { version: number }).version <= SUPPORTED_VERSION
-      ) {
-        return body as StateFile;
-      }
+      if (isDiscoveryInfo(body) && body.protocol === PLUGINOS_PROTOCOL) return body;
       return null;
     } finally {
       clearTimeout(t);
@@ -45,19 +38,21 @@ export async function fetchStateJson(port: number): Promise<StateFile | null> {
   }
 }
 
-export function rankCandidates(candidates: DiscoveryCandidate[]): DiscoveryCandidate[] {
-  return candidates
-    .filter((c) => c.state.parentAlive !== false)
-    .sort((a, b) => b.state.startedAt - a.state.startedAt);
+/** `role:"daemon"` first (a handover window can show two), then newest. */
+export function rankDaemons(candidates: DaemonCandidate[]): DaemonCandidate[] {
+  return candidates.slice().sort((a, b) => {
+    const role = (a.info.role === "daemon" ? 0 : 1) - (b.info.role === "daemon" ? 0 : 1);
+    if (role !== 0) return role;
+    return b.info.startedAt - a.info.startedAt;
+  });
 }
 
-export async function discoverCandidatePorts(ports: number[]): Promise<DiscoveryCandidate[]> {
+export async function discoverDaemons(ports: number[]): Promise<DaemonCandidate[]> {
   const probed = await Promise.all(
     ports.map(async (port) => {
-      const state = await fetchStateJson(port);
-      return state ? { port, state } : null;
+      const info = await fetchDiscovery(port);
+      return info ? { port, info } : null;
     })
   );
-  const candidates = probed.filter((c): c is DiscoveryCandidate => c !== null);
-  return rankCandidates(candidates);
+  return rankDaemons(probed.filter((c): c is DaemonCandidate => c !== null));
 }

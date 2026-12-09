@@ -71,6 +71,12 @@ export interface RestampMessage {
   reason: "duplicate_id";
 }
 
+/** Protocol error the server reports to a plugin (e.g. a status with an empty fileId). */
+export interface ErrorMessage {
+  type: "error";
+  message: string;
+}
+
 export interface PingMessage {
   type: "ping";
   t: number;
@@ -100,7 +106,8 @@ export type ServerToPluginMessage =
   | ExecuteMessage
   | ServerHello
   | RestampMessage
-  | PingMessage;
+  | PingMessage
+  | ErrorMessage;
 export type PluginToServerMessage = ResultMessage | StatusMessage | RestampedMessage | PongMessage;
 export type ProtocolMessage = ServerToPluginMessage | PluginToServerMessage;
 

@@ -10,6 +10,8 @@ import {
   type RestampedMessage,
   type PingMessage,
   type PongMessage,
+  type ErrorMessage,
+  type ServerToPluginMessage,
 } from "../index.js";
 
 const roundTrip = (m: unknown) => parseMessage(JSON.stringify(m));
@@ -22,6 +24,11 @@ describe("protocol v1 constants", () => {
 });
 
 describe("parseMessage v1", () => {
+  it("round-trips ErrorMessage as a server-to-plugin message", () => {
+    const m: ErrorMessage = { type: "error", message: "status needs a non-empty fileId" };
+    const asServer: ServerToPluginMessage = m;
+    expect(roundTrip(asServer)).toEqual(m);
+  });
   it("round-trips ServerHello", () => {
     const m: ServerHello = { type: "SERVER_HELLO", protocol: 1, packageVersion: "1.0.0" };
     expect(roundTrip(m)).toEqual(m);

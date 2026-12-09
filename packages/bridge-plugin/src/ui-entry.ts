@@ -1,11 +1,12 @@
-import { initAgentPicker, getCurrentAgent } from "./ui/agent-picker";
+import { initAgentPicker } from "./ui/agent-picker";
 import { attachThemeListener, detectInitialTheme, applyTheme } from "./ui/theme";
 import { getLastPort, setLastPort } from "./ui/storage";
 import { ActivityLog, type LogEntry } from "./ui/activity-log";
-import { isCompatible } from "./ui/version-check";
-import { connectWithHello } from "./ui/connect";
+import { isCompatibleProtocol } from "./ui/version-check";
+import { connectWithHello, readHello, type HelloInfo } from "./ui/connect";
 import { copyText } from "./ui/clipboard";
-import { discoverCandidatePorts } from "./discovery";
+import { discoverDaemons } from "./discovery";
+import { answerPing, startVisibilityReporting } from "./ui/presence";
 import { renderUI, formatElapsed, type AppState } from "./ui/render-ui";
 import { nextReconnectDelay, shouldShowConnecting, BACKOFF_WINDOW_MS } from "./ui/reconnect-policy";
 import {
@@ -261,20 +262,17 @@ function recordHistory(entry: LogEntry): void {
   activityLog.render();
 }
 
+const DOCTOR_COMMAND = "npx pluginos doctor";
+
 function showMismatch(serverVersion: string): void {
-  const agent = getCurrentAgent();
-  const cmd =
-    agent === "claude-desktop"
-      ? `Re-download ${DXT_DOWNLOAD_URL}`
-      : agent === "claude-code"
-        ? `/plugin marketplace update LSDimi/pluginos`
-        : `npx pluginos@${VERSION}`;
+  // Only the protocol decides compatibility; doctor reports which versions
+  // are running and which pin to change.
   setState({
     kind: "mismatch",
-    reason: "Reinstall both halves of PluginOS to the same version.",
-    serverVersion: serverVersion ?? "—",
+    reason: `It speaks a different PluginOS protocol. Run ${DOCTOR_COMMAND} to see what is running and which version to pin.`,
+    serverVersion: serverVersion || "unknown",
     pluginVersion: VERSION,
-    command: cmd,
+    command: DOCTOR_COMMAND,
   });
 }
 
@@ -288,25 +286,14 @@ async function scanAndConnect(opts: { quiet?: boolean } = {}): Promise<void> {
     if (lastPort) order.push(lastPort);
     for (let p = PORT_MIN; p <= PORT_MAX; p++) if (p !== lastPort) order.push(p);
 
-    // Phase 1: discovery probe — find live servers via /state.json
-    const ranked = await discoverCandidatePorts(order);
-
-    // Phase 2: try ranked candidates first (parentAlive=true, newest first)
+    // Only ports answering GET /pluginos with this plugin's protocol are
+    // tried (daemon before handover, then newest). Pre-1.0 servers still
+    // running on the machine are never connected to.
+    const ranked = await discoverDaemons(order);
     for (const candidate of ranked) {
       const ok = await tryConnect(candidate.port);
       if (ok) {
         setLastPort(candidate.port);
-        return;
-      }
-    }
-
-    // Phase 3: fallback — try all ports in original order (preserves existing scan behavior)
-    const triedPorts = new Set(ranked.map((c) => c.port));
-    for (const port of order) {
-      if (triedPorts.has(port)) continue;
-      const ok = await tryConnect(port);
-      if (ok) {
-        setLastPort(port);
         return;
       }
     }
@@ -337,13 +324,13 @@ async function tryConnect(port: number): Promise<boolean> {
   }
   activeSocket = socket;
   attachSocketHandlers(socket, port);
-  handleHello(socket, port, result.helloVersion);
+  handleHello(socket, port, result.hello);
   return true;
 }
 
-function handleHello(socket: WebSocket, port: number, serverVersion: string): void {
-  if (!isCompatible(VERSION, serverVersion)) {
-    showMismatch(serverVersion || "unknown");
+function handleHello(socket: WebSocket, port: number, hello: HelloInfo): void {
+  if (hello.protocol === undefined || !isCompatibleProtocol(hello.protocol)) {
+    showMismatch(hello.packageVersion);
     // Stop the relay before tearing down. The close handler still fires and
     // schedules a reconnect, but we push it straight into slow-poll so the
     // mismatch view isn't repeatedly stomped by fast, noisy retries.
@@ -377,10 +364,21 @@ function attachSocketHandlers(socket: WebSocket, port: number): void {
     } catch {
       return;
     }
+    // Heartbeat: answered here on receipt, never via code.ts (background
+    // tabs clamp timers but deliver messages at once).
+    if (answerPing(msg, socket)) return;
     if (msg?.type === "SERVER_HELLO") {
       // First hello is consumed by connectWithHello during tryConnect; this
       // branch handles any re-hello the server sends on an established socket.
-      handleHello(socket, port, msg.version ?? "");
+      handleHello(socket, port, readHello(msg));
+      return;
+    }
+    if (msg?.type === "error") {
+      // Protocol error from the server (e.g. a status it could not register).
+      // Show it in the activity log; never forwarded to code.ts.
+      const text = typeof msg.message === "string" ? msg.message : "Unknown server error";
+      console.warn("[PluginOS] Server error:", text);
+      recordHistory({ op: "server", status: "error", durationMs: 0, params: {}, error: text });
       return;
     }
     if (msg?.type === "OP_START") {
@@ -499,6 +497,7 @@ function bootstrap(): void {
   wireMismatchCopyButtons();
   activityLog = new ActivityLog($("activity-log"));
   activityLog.render();
+  startVisibilityReporting(parent, document);
   void scanAndConnect();
 }
 
