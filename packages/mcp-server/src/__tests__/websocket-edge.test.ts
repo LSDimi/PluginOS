@@ -51,7 +51,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client = new WebSocket("ws://localhost:9545");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "f1", fileName: "F1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "f1", fileName: "F1", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -79,7 +79,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client1 = new WebSocket("ws://localhost:9546");
     await new Promise<void>((r) => client1.on("open", r));
     client1.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "File 1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "File 1", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -87,18 +87,18 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client2 = new WebSocket("ws://localhost:9546");
     await new Promise<void>((r) => client2.on("open", r));
     client2.send(
-      JSON.stringify({ type: "status", fileKey: "file2", fileName: "File 2", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file2", fileName: "File 2", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(server.getActiveFileKey()).toBe("file2");
+    expect(server.getStatus().fileId).toBe("file2");
 
     // Disconnect active file (file2)
     client2.close();
     await new Promise((r) => setTimeout(r, 100));
 
     // Should fall back to file1
-    expect(server.getActiveFileKey()).toBe("file1");
+    expect(server.getStatus().fileId).toBe("file1");
     expect(server.isConnected("file1")).toBe(true);
     expect(server.isConnected("file2")).toBe(false);
 
@@ -106,23 +106,23 @@ describe("WebSocketPluginBridge edge cases", () => {
     await new Promise((r) => setTimeout(r, 50));
   });
 
-  it("sets activeFileKey to null when last file disconnects", async () => {
+  it("reports no file in status when the last file disconnects", async () => {
     server = new WebSocketPluginBridge({ portRange: [9547, 9547] });
     await server.start();
 
     const client = new WebSocket("ws://localhost:9547");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "solo", fileName: "Solo", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "solo", fileName: "Solo", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(server.getActiveFileKey()).toBe("solo");
+    expect(server.getStatus().fileId).toBe("solo");
 
     client.close();
     await new Promise((r) => setTimeout(r, 100));
 
-    expect(server.getActiveFileKey()).toBeNull();
+    expect(server.getStatus().fileId).toBeNull();
     expect(server.isConnected()).toBe(false);
   });
 
@@ -140,7 +140,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     );
   });
 
-  it("falls back to the only connected file for a non-existent fileKey, surfacing a note", async () => {
+  it("rejects a non-existent fileId even when one file is connected (never reroutes)", async () => {
     server = new WebSocketPluginBridge({ portRange: [9536, 9536] });
     await server.start();
 
@@ -148,7 +148,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client = new WebSocket("ws://localhost:9536");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "real", fileName: "Real", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "real", fileName: "Real", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -162,40 +162,44 @@ describe("WebSocketPluginBridge edge cases", () => {
     const { createRunOperationMessage } = await import("@pluginos/shared");
     const msg = createRunOperationMessage("test_op", {});
 
-    const result = await server.sendAndWait(msg, 1000, "ghost");
+    const err = await server.sendAndWait(msg, 1000, "ghost").catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/"ghost" is not connected right now/);
+    // Never offers another file (it may be another session's target).
+    expect((err as Error).message).not.toContain("Real");
+    // Without an id, the lone file is used.
+    const result = await server.sendAndWait(createRunOperationMessage("test_op", {}), 1000);
     expect(result.success).toBe(true);
-    expect((result.result as { _target_note?: string })._target_note).toContain(
-      "only connected file"
-    );
 
     client.close();
     await new Promise((r) => setTimeout(r, 50));
   });
 
-  it("rejects with file-specific message listing connected files when multiple files are connected and none match", async () => {
+  it("rejects with a file-specific message that lists no other file when several are connected and none match", async () => {
     server = new WebSocketPluginBridge({ portRange: [9563, 9563] });
     await server.start();
 
     const client1 = new WebSocket("ws://localhost:9563");
     await new Promise<void>((r) => client1.on("open", r));
     client1.send(
-      JSON.stringify({ type: "status", fileKey: "real1", fileName: "Real 1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "real1", fileName: "Real 1", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
     const client2 = new WebSocket("ws://localhost:9563");
     await new Promise<void>((r) => client2.on("open", r));
     client2.send(
-      JSON.stringify({ type: "status", fileKey: "real2", fileName: "Real 2", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "real2", fileName: "Real 2", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
     const { createRunOperationMessage } = await import("@pluginos/shared");
     const msg = createRunOperationMessage("test_op", {});
 
-    await expect(server.sendAndWait(msg, 1000, "ghost")).rejects.toThrow(
-      /"ghost" not connected.*Real 1.*Real 2/s
+    const err = await server.sendAndWait(msg, 1000, "ghost").catch((e: Error) => e);
+    expect((err as Error).message).toMatch(
+      /"ghost" is not connected right now.*wait_for_reconnect/s
     );
+    expect((err as Error).message).not.toMatch(/Real 1|Real 2/);
 
     client1.close();
     client2.close();
@@ -215,7 +219,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     client.send(
       JSON.stringify({
         type: "status",
-        fileKey: "syn_abc12345",
+        fileId: "syn_abc12345",
         fileName: "F1",
         currentPage: "P1",
       })
@@ -224,13 +228,13 @@ describe("WebSocketPluginBridge edge cases", () => {
 
     // Same socket later reports the verified real key
     client.send(
-      JSON.stringify({ type: "status", fileKey: "KEY123", fileName: "F1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "KEY123", fileName: "F1", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
     const files = server.listFiles();
     expect(files).toHaveLength(1);
-    expect(files[0].fileKey).toBe("KEY123");
+    expect(files[0].fileId).toBe("KEY123");
     expect(server.getStatus().connectedFiles).toBe(1);
 
     client.close();
@@ -256,7 +260,7 @@ describe("WebSocketPluginBridge edge cases", () => {
 
     // Server should still be functioning — send valid status
     client.send(
-      JSON.stringify({ type: "status", fileKey: "ok", fileName: "OK", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "ok", fileName: "OK", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -267,13 +271,13 @@ describe("WebSocketPluginBridge edge cases", () => {
     await new Promise((r) => setTimeout(r, 50));
   });
 
-  // ─── setActiveFile ─────────────────────────────────────────────
+  // ─── unknown file ids ──────────────────────────────────────────
 
-  it("setActiveFile returns false for unknown fileKey", async () => {
+  it("isConnected returns false for an unknown fileId", async () => {
     server = new WebSocketPluginBridge({ portRange: [9538, 9538] });
     await server.start();
 
-    expect(server.setActiveFile("nonexistent")).toBe(false);
+    expect(server.isConnected("nonexistent")).toBe(false);
   });
 
   // ─── getStatus when disconnected ───────────────────────────────
@@ -284,7 +288,7 @@ describe("WebSocketPluginBridge edge cases", () => {
 
     const status = server.getStatus();
     expect(status.connected).toBe(false);
-    expect(status.fileKey).toBeNull();
+    expect(status.fileId).toBeNull();
     expect(status.fileName).toBeNull();
     expect(status.currentPage).toBeNull();
     expect(status.connectedFiles).toBe(0);

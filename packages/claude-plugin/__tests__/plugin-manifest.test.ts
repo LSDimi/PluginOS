@@ -9,7 +9,7 @@ describe("plugin.json", () => {
 
   it("has required fields", () => {
     expect(manifest.name).toBe("pluginos");
-    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
     expect(manifest.description).toBeTruthy();
     expect(manifest.license).toBe("MIT");
   });
@@ -39,9 +39,11 @@ describe(".mcp.json", () => {
     expect(mcp.mcpServers.pluginos).toBeDefined();
   });
 
-  it("spawns pluginos via npx with floating version", () => {
+  it("spawns pluginos via npx pinned to the package version", () => {
+    const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf-8"));
     const server = mcp.mcpServers.pluginos;
     expect(server.command).toBe("npx");
-    expect(server.args).toEqual(["-y", "pluginos"]);
+    expect(server.args[0]).toBe("-y");
+    expect(server.args[1]).toBe("pluginos@" + pkg.version);
   });
 });

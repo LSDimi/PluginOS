@@ -20,9 +20,33 @@ export interface ConnectOptions {
   helloTimeoutMs: number;
 }
 
+export interface HelloInfo {
+  /** Integer protocol; absent (undefined) in a pre-1.0 hello. */
+  protocol: number | undefined;
+  packageVersion: string;
+}
+
 export interface HelloResult {
   socket: SocketLike;
-  helloVersion: string;
+  hello: HelloInfo;
+}
+
+/** Reads protocol and package version from a SERVER_HELLO frame. */
+export function readHello(msg: {
+  protocol?: unknown;
+  packageVersion?: unknown;
+  version?: unknown;
+}): HelloInfo {
+  const protocol = typeof msg.protocol === "number" ? msg.protocol : undefined;
+  // Pre-1.0 servers sent `version` instead of `packageVersion`; it is only
+  // read so the mismatch banner can name what is running.
+  const packageVersion =
+    typeof msg.packageVersion === "string"
+      ? msg.packageVersion
+      : typeof msg.version === "string"
+        ? msg.version
+        : "";
+  return { protocol, packageVersion };
 }
 
 export function connectWithHello(
@@ -68,7 +92,7 @@ export function connectWithHello(
       if (settled) return;
       const data = (e as { data?: unknown })?.data;
       const raw = typeof data === "string" ? data : "";
-      let msg: { type?: string; version?: string };
+      let msg: { type?: string; protocol?: unknown; packageVersion?: unknown; version?: unknown };
       try {
         msg = JSON.parse(raw);
       } catch {
@@ -78,7 +102,7 @@ export function connectWithHello(
       settled = true;
       if (helloTimer != null) window.clearTimeout(helloTimer);
       window.clearTimeout(openTimer);
-      resolve({ socket, helloVersion: msg.version ?? "" });
+      resolve({ socket, hello: readHello(msg) });
     });
   });
 }

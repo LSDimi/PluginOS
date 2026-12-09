@@ -40,6 +40,31 @@ describe("WsJsonRpcTransport", () => {
     expect(received).toEqual([]);
   });
 
+  it("counts inbound requests until answered, and drops cancelled ones", async () => {
+    const { socket, emitter } = fakeSocket();
+    const transport = new WsJsonRpcTransport(socket);
+    await transport.start();
+    const inbound = (payload: unknown): void => {
+      emitter.emit("message", Buffer.from(JSON.stringify(createMcpFrame(payload))));
+    };
+
+    inbound({ jsonrpc: "2.0", id: 1, method: "tools/call" });
+    inbound({ jsonrpc: "2.0", id: 2, method: "tools/call" });
+    inbound({ jsonrpc: "2.0", method: "notifications/initialized" });
+    expect(transport.inFlight()).toBe(2);
+
+    await transport.send({ jsonrpc: "2.0", id: 1, result: {} });
+    expect(transport.inFlight()).toBe(1);
+
+    // The SDK never answers a cancelled request: the cancel itself must clear it.
+    inbound({
+      jsonrpc: "2.0",
+      method: "notifications/cancelled",
+      params: { requestId: 2, reason: "timeout" },
+    });
+    expect(transport.inFlight()).toBe(0);
+  });
+
   it("wraps outbound messages in mcp frames", async () => {
     const { socket, sent } = fakeSocket();
     const transport = new WsJsonRpcTransport(socket);

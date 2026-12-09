@@ -1,10 +1,13 @@
+/** Idle exit: the daemon frees its ports 2 min after the last shim detaches. */
+export const DEFAULT_GRACE_MS = 120_000;
+
 export interface LifetimeOptions {
   graceMs?: number;
   onExpire: () => void;
 }
 
 /**
- * Daemon self-termination policy: exit ORPHAN_GRACE_MS after the last
+ * Daemon self-termination policy: exit graceMs (default 2 min) after the last
  * client detaches. Replaces the parent-PID heartbeat — a daemon whose own
  * session ended keeps serving other attached sessions.
  */
@@ -14,7 +17,7 @@ export class DaemonLifetime {
   private readonly graceMs: number;
 
   constructor(private opts: LifetimeOptions) {
-    this.graceMs = opts.graceMs ?? 30_000;
+    this.graceMs = opts.graceMs ?? DEFAULT_GRACE_MS;
   }
 
   update(agentCount: number): void {

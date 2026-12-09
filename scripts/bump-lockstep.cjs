@@ -3,7 +3,8 @@
  * Postversion hook for packages/mcp-server. When `npm version` bumps the
  * MCP server, propagate the same version string to every file that pins the
  * pluginos version: peer package.json manifests and the DXT manifest (both
- * the top-level `version` and its `server.mcp_config.args` pin).
+ * the top-level `version` and its `server.mcp_config.args` pin) and the Claude
+ * Code plugin `.mcp.json` pin.
  *
  * Note: the Figma plugin UI (`bridge-plugin/src/ui-entry.ts` and
  * `bootloader.html`) reads `mcp-server/package.json#version` at webpack
@@ -43,3 +44,17 @@ if (Array.isArray(dxt?.server?.mcp_config?.args)) {
 }
 fs.writeFileSync(dxtAbs, JSON.stringify(dxt, null, 2) + "\n");
 console.log(`Bumped ${dxtManifestRel} → ${newVersion}`);
+
+// Claude Code plugin MCP config: pin the version spec so sessions cannot drift.
+const mcpRel = "packages/claude-plugin/.mcp.json";
+const mcpAbs = path.join(repoRoot, mcpRel);
+const mcp = JSON.parse(fs.readFileSync(mcpAbs, "utf8"));
+mcp.mcpServers.pluginos.args = ["-y", `pluginos@${newVersion}`];
+fs.writeFileSync(mcpAbs, JSON.stringify(mcp, null, 2) + "\n");
+console.log(`Bumped ${mcpRel} → pluginos@${newVersion}`);
+
+// JSON.stringify output differs from prettier's layout; reformat so format:check stays green.
+require("node:child_process").execFileSync("npx", ["prettier", "--write", mcpRel, dxtManifestRel], {
+  cwd: repoRoot,
+  stdio: "inherit",
+});

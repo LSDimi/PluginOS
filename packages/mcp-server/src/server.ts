@@ -1,23 +1,287 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  isReadOnlyOperation,
   createRunOperationMessage,
   createExecuteMessage,
   CATEGORY_DESCRIPTIONS,
 } from "@pluginos/shared";
-import type { IPluginBridge } from "@pluginos/shared";
+import type { FileInfo, IPluginBridge } from "@pluginos/shared";
 import { wrapScript, PRELUDE_VERSION } from "./prelude/index.js";
 import { runLint } from "./lint/index.js";
+import type { Session, SessionRegistry } from "./sessions/session-registry.js";
+import type { Diagnosis } from "./diagnose/scan.js";
+import {
+  describeFiles,
+  describeTarget,
+  matchFile,
+  namesOwnTarget,
+  resolveTarget,
+} from "./targeting.js";
+
+/** Daemon hop of a file-choice elicitation. Longer than the shim hop
+ *  (ELICIT_SHIM_TIMEOUT_MS) so the shim's answer always arrives first. */
+export const ELICIT_DAEMON_TIMEOUT_MS = 600_000;
+
+/** A sticky target that is missing is usually reconnecting (plugin sockets
+ *  return 1-4 s after a promotion, handover or plugin reload): wait this long
+ *  for it before failing the call. */
+export const TARGET_WAIT_MS = 10_000;
+const TARGET_POLL_MS = 100;
+const CANCELLED_TEXT = "Cancelled before it was sent; nothing ran.";
 
 export interface ServerOptions {
   getAgentCount?: () => number;
+  /** Cached scan for legacy servers and old pins; omitted in tests that do not need it. */
+  diagnose?: () => Promise<Diagnosis>;
+  /** How long a call waits for a reconnecting sticky target (default TARGET_WAIT_MS). */
+  targetWaitMs?: number;
 }
 
-export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions = {}) {
+/** Sessions that already got the one-time `_warning`. */
+const warnedSessions = new WeakSet<Session>();
+
+/** Attach `_warning` to a tool result: into a JSON object payload, else as an extra text item. */
+function withWarning(result: ToolText, warning: string): ToolText {
+  const first = result.content[0];
+  if (first && first.type === "text") {
+    try {
+      const parsed: unknown = JSON.parse(first.text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const text = JSON.stringify({ ...(parsed as object), _warning: warning }, null, 2);
+        return { ...result, content: [{ type: "text", text }, ...result.content.slice(1)] };
+      }
+    } catch {
+      // not JSON: fall through to an extra item
+    }
+  }
+  return {
+    ...result,
+    content: [...result.content, { type: "text", text: `_warning: ${warning}` }],
+  };
+}
+
+type ToolText = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
+
+function errorResult(text: string): ToolText {
+  return { content: [{ type: "text" as const, text }], isError: true };
+}
+
+const FILE_ARG_TEXT =
+  "Target Figma file: id or name (case-insensitive). Sticky for this session once given; " +
+  "see list_files.";
+
+/** Add a targeting note to an object result without disturbing other shapes. */
+function withNote(result: unknown, note: string | undefined): unknown {
+  if (!note || !result || typeof result !== "object" || Array.isArray(result)) return result;
+  return { ...(result as object), _target_note: note };
+}
+
+/**
+ * One MCP server per attached agent session. Every call that reaches Figma
+ * resolves its file through the session's own target (spec 6.3), so two
+ * sessions on one bridge never write to each other's file.
+ */
+export function createPluginOSServer(
+  bridge: IPluginBridge,
+  session: Session,
+  registry: SessionRegistry,
+  opts: ServerOptions = {}
+) {
   const server = new McpServer({
     name: "pluginos",
     version: "0.1.0",
   });
+
+  const safeDiagnose = async (): Promise<Diagnosis | null> => {
+    if (!opts.diagnose) return null;
+    try {
+      return await opts.diagnose();
+    } catch {
+      return null;
+    }
+  };
+
+  // The first result of each session carries the diagnosis warning (once).
+  if (opts.diagnose) {
+    const register = server.tool.bind(server) as (...args: unknown[]) => unknown;
+    (server as unknown as { tool: (...args: unknown[]) => unknown }).tool = (...args) => {
+      const handler = args[args.length - 1] as (...a: unknown[]) => Promise<ToolText>;
+      args[args.length - 1] = async (...a: unknown[]): Promise<ToolText> => {
+        const result = await handler(...a);
+        if (warnedSessions.has(session)) return result;
+        const d = await safeDiagnose();
+        if (!d || d.advice.length === 0) return result;
+        warnedSessions.add(session);
+        return withWarning(result, d.advice.join(" "));
+      };
+      return register(...args);
+    };
+  }
+
+  /** Ask the user to pick a file; resolves to its id, or null if they did not. */
+  const askForFile = async (files: FileInfo[]): Promise<string | null> => {
+    const counts = new Map<string, number>();
+    for (const f of files) counts.set(f.fileName, (counts.get(f.fileName) ?? 0) + 1);
+    const choices = files.map((f) => ({
+      value: (counts.get(f.fileName) ?? 0) > 1 ? `${f.fileName} (${f.fileId})` : f.fileName,
+      fileId: f.fileId,
+    }));
+    try {
+      const answer = await server.server.elicitInput(
+        {
+          message: `Several Figma files are open. Which one should ${session.label} work in?`,
+          requestedSchema: {
+            type: "object",
+            properties: {
+              file: {
+                type: "string",
+                title: "Figma file",
+                enum: choices.map((c) => c.value),
+              },
+            },
+            required: ["file"],
+          },
+        },
+        { timeout: ELICIT_DAEMON_TIMEOUT_MS }
+      );
+      if (answer.action !== "accept") return null;
+      const picked = choices.find((c) => c.value === answer.content?.file);
+      return picked ? picked.fileId : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const targetWaitMs = opts.targetWaitMs ?? TARGET_WAIT_MS;
+  const othersOn = (fileId: string): string[] => registry.targetedByOthers(fileId, session.id);
+  const connOf = (fileId: string): number | null => bridge.connectionId?.(fileId) ?? null;
+
+  /** Bind `file` as this session's target and record who it is (name + connection). */
+  const bind = (file: FileInfo): void => {
+    registry.setTarget(session.id, file.fileId, file.fileName, connOf(file.fileId));
+  };
+
+  /** Poll until `fileId` is connected or `ms` passes; returns the latest listing. */
+  const waitForFile = async (
+    fileId: string,
+    ms: number,
+    signal?: AbortSignal
+  ): Promise<FileInfo[]> => {
+    const deadline = Date.now() + ms;
+    let files = bridge.listFiles();
+    while (!files.some((f) => f.fileId === fileId) && Date.now() < deadline && !signal?.aborted) {
+      await new Promise((r) => setTimeout(r, TARGET_POLL_MS));
+      files = bridge.listFiles();
+    }
+    return files;
+  };
+
+  /**
+   * The sticky target is connected under its id; is it still the file this
+   * session chose? Same plugin connection: yes (a rename there is a rename,
+   * recorded). New connection with another name: maybe a duplicated file that
+   * inherited the id, so writes stop until the target is chosen again.
+   */
+  const checkIdentity = (
+    file: FileInfo,
+    kind: "read" | "write"
+  ): { ok: true; note?: string } | { error: ToolText } => {
+    const conn = connOf(file.fileId);
+    const recorded = session.targetFileName;
+    if (recorded === null || recorded === undefined) {
+      bind(file); // first sight of an unnamed (restored) target
+      return { ok: true };
+    }
+    const sameConnection = conn !== null && conn === session.targetConnId;
+    if (sameConnection || file.fileName === recorded) {
+      if (file.fileName !== recorded) {
+        bind(file); // renamed in place: record and re-announce the new name
+      } else {
+        session.targetConnId = conn;
+      }
+      return { ok: true };
+    }
+    const text =
+      `This session works in "${recorded}" (${file.fileId}), but the file now connected under ` +
+      `that id is named "${file.fileName}". It may be a duplicate of the file or a rename. ` +
+      `Ask the user; if "${file.fileName}" is the right file, pass \`file\` or call ` +
+      `list_files { use: "${file.fileId}" } to confirm it.`;
+    if (kind === "write") return { error: errorResult(`Nothing was sent. ${text}`) };
+    return { ok: true, note: text };
+  };
+
+  /** Resolve this session's file for a call, or an isError result to return. */
+  const target = async (
+    requested: string | undefined,
+    kind: "read" | "write",
+    signal?: AbortSignal
+  ): Promise<{ fileId: string; note?: string } | { error: ToolText }> => {
+    let files = bridge.listFiles();
+    // The sticky target, also when `file` names it: wait while it reconnects.
+    const own = !requested || namesOwnTarget(session, requested) ? session.targetFileId : null;
+    if (own && !files.some((f) => f.fileId === own)) {
+      files = await waitForFile(own, targetWaitMs, signal);
+    }
+    if (signal?.aborted) return { error: errorResult(CANCELLED_TEXT) };
+    const before = session.targetFileId;
+    const r = resolveTarget(files, requested, session, kind, othersOn);
+    if ("error" in r) return { error: errorResult(r.error) };
+    if ("fileId" in r) {
+      const file = files.find((f) => f.fileId === r.fileId);
+      if (requested || session.targetFileId !== before) {
+        // Steps 1 and 3 bind a target: record it and tell the shim.
+        if (file) bind(file);
+        return r;
+      }
+      if (file && session.targetFileId === r.fileId) {
+        const id = checkIdentity(file, kind);
+        if ("error" in id) return id;
+        return id.note ? { fileId: r.fileId, note: id.note } : r;
+      }
+      return r;
+    }
+    const chosen = await askForFile(r.needsChoice);
+    if (!chosen) {
+      return {
+        error: errorResult(
+          `No file chosen, so nothing was sent. Pass \`file\` or call list_files { use } with one of: ${describeFiles(r.needsChoice)}.`
+        ),
+      };
+    }
+    const picked = r.needsChoice.find((f) => f.fileId === chosen);
+    if (picked) bind(picked);
+    else registry.setTarget(session.id, chosen);
+    return { fileId: chosen };
+  };
+
+  /** This session's target and whether it is connected (null: no target). */
+  const targetStatus = (
+    files: FileInfo[]
+  ): { fileId: string; fileName: string | null; connected: boolean } | null => {
+    if (!session.targetFileId) return null;
+    const live = files.find((f) => f.fileId === session.targetFileId);
+    return {
+      fileId: session.targetFileId,
+      fileName: live?.fileName ?? session.targetFileName ?? null,
+      connected: Boolean(live),
+    };
+  };
+
+  /**
+   * The file a bridge-wide status may show for this session: its own target
+   * when connected, else (no target) the most recently active file no other
+   * session targets; otherwise none, so another session's file is never
+   * presented as this one's.
+   */
+  const shownFile = (files: FileInfo[]): FileInfo | null => {
+    if (session.targetFileId) {
+      return files.find((f) => f.fileId === session.targetFileId) ?? null;
+    }
+    const free = files.filter((f) => othersOn(f.fileId).length === 0);
+    if (free.length === 0) return null;
+    return free.reduce((a, b) => (b.lastUserActivityAt > a.lastUserActivityAt ? b : a));
+  };
 
   server.tool(
     "list_operations",
@@ -37,8 +301,15 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
         category: category || null,
       });
 
+      // The operation catalogue is the same in every file: prefer this
+      // session's target, else whichever file the user touched last.
+      const files = bridge.listFiles();
+      const via =
+        files.find((f) => f.fileId === session.targetFileId) ??
+        [...files].sort((a, b) => b.lastUserActivityAt - a.lastUserActivityAt)[0];
+
       try {
-        const result = await bridge.sendAndWait(msg, 5000);
+        const result = await bridge.sendAndWait(msg, 5000, via?.fileId);
         if (result.success) {
           const ops = Array.isArray(result.result) ? result.result : [];
           return {
@@ -81,22 +352,25 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
         .optional()
         .default({})
         .describe("Operation parameters"),
-      file_key: z
-        .string()
-        .optional()
-        .describe("Target a specific connected file by its key. If omitted, uses the active file."),
+      file: z.string().optional().describe(FILE_ARG_TEXT),
+      file_key: z.string().optional().describe("Deprecated alias for `file`."),
     },
-    async ({ name, params, file_key }) => {
+    async ({ name, params, file, file_key }, extra) => {
+      // Fail closed: only ops known to be read-only get the read rules.
+      const kind = isReadOnlyOperation(name, params) ? "read" : "write";
+      const t = await target(file ?? file_key, kind, extra.signal);
+      if ("error" in t) return t.error;
+      if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
       const msg = createRunOperationMessage(name, params);
 
       try {
-        const result = await bridge.sendAndWait(msg, 30000, file_key);
+        const result = await bridge.sendAndWait(msg, 30000, t.fileId);
         if (result.success) {
           return {
             content: [
               {
                 type: "text" as const,
-                text: JSON.stringify(result.result, null, 2),
+                text: JSON.stringify(withNote(result.result, t.note), null, 2),
               },
             ],
           };
@@ -133,9 +407,13 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
     {
       code: z.string().describe("JavaScript code to execute in Figma's Plugin API context"),
       timeout: z.number().optional().default(5000).describe("Timeout in ms (max 30000)"),
-      file_key: z.string().optional().describe("Target a specific connected file by its key."),
+      file: z.string().optional().describe(FILE_ARG_TEXT),
+      file_key: z.string().optional().describe("Deprecated alias for `file`."),
     },
-    async ({ code, timeout, file_key }) => {
+    async ({ code, timeout, file, file_key }, extra) => {
+      const t = await target(file ?? file_key, "write", extra.signal);
+      if ("error" in t) return t.error;
+      if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
       const safeTimeout = Math.min(timeout, 30000);
       const lint = runLint(code);
       const { wrapped } = wrapScript(code);
@@ -143,7 +421,7 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
       const startedAt = Date.now();
 
       try {
-        const result = await bridge.sendAndWait(msg, safeTimeout + 2000, file_key);
+        const result = await bridge.sendAndWait(msg, safeTimeout + 2000, t.fileId);
         const durationMs = Date.now() - startedAt;
         if (result.success) {
           return {
@@ -190,12 +468,24 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
 
   server.tool(
     "get_status",
-    "Check if the PluginOS Bridge plugin is connected and which Figma file is active.",
+    "Check if the PluginOS Bridge plugin is connected, and which Figma file this session targets.",
     {},
     async () => {
+      const files = bridge.listFiles();
+      const shown = shownFile(files);
+      const base = bridge.getStatus(shown ? shown.fileId : null);
+      const d = base.connected ? null : await safeDiagnose();
       const status = {
-        ...bridge.getStatus(),
+        ...base,
+        // File fields describe this session's file only (see shownFile).
+        fileId: shown?.fileId ?? null,
+        fileName: shown?.fileName ?? null,
+        currentPage: shown?.currentPage ?? null,
+        rest: shown && base.fileId === shown.fileId ? base.rest : null,
+        target: targetStatus(files),
+        session: { label: session.label, target: session.targetFileId },
         ...(opts.getAgentCount ? { attachedAgents: opts.getAgentCount() } : {}),
+        ...(d ? { diagnosis: { legacyServers: d.legacyServers, advice: d.advice } } : {}),
       };
       return {
         content: [
@@ -210,20 +500,32 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
 
   server.tool(
     "list_files",
-    "List all Figma files currently connected to PluginOS via the bridge plugin.",
-    {},
-    async () => {
-      const files = bridge.listFiles();
-      const status = bridge.getStatus();
+    "List the Figma files connected to PluginOS, which sessions target each, and this " +
+      "session's target. Pass `use` (file id or name) to make that file this session's " +
+      "sticky target; later calls go there without naming it.",
+    {
+      use: z
+        .string()
+        .optional()
+        .describe("File id or name (case-insensitive) to target from now on in this session."),
+    },
+    async ({ use }) => {
+      const connected = bridge.listFiles();
+      if (use !== undefined) {
+        const hit = matchFile(connected, use);
+        if (!hit) {
+          return errorResult(
+            `File "${use}" is not connected (or its name is ambiguous). Connected files: ${describeFiles(connected)}.`
+          );
+        }
+        bind(hit);
+      }
+      const files = connected.map((f) => ({ ...f, targetedBy: registry.targetsOf(f.fileId) }));
       return {
         content: [
           {
             type: "text" as const,
-            text: JSON.stringify({
-              active_file: status.fileKey,
-              connected_files: files,
-              total: files.length,
-            }),
+            text: JSON.stringify({ files, target: session.targetFileId }),
           },
         ],
       };
@@ -233,7 +535,8 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
   server.tool(
     "wait_for_reconnect",
     "Wait for the PluginOS Bridge plugin to reconnect after a disconnect. " +
-      "Returns when the bridge reports connected, or when timeoutSec elapses. " +
+      "Returns when this session's target file is connected again (any file when it has " +
+      "no target), or when timeoutSec elapses. " +
       "Use this when a prior tool call returned 'No plugin connected' to gracefully " +
       "wait for the user to relaunch the plugin instead of immediately failing back to chat.",
     {
@@ -250,9 +553,43 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
       const startedHrTime = process.hrtime.bigint();
       const timeoutNs = BigInt(timeoutSec) * 1_000_000_000n;
 
+      // A legacy server that reports the plugin on it: waiting here cannot help.
+      // Unknown (null) keeps waiting; its advice is attached to the final result.
+      // (A blocked shim never reaches the daemon; passthrough-server answers that case.)
+      const wanted = session.targetFileId;
+      const isBack = (): boolean => (wanted ? bridge.isConnected(wanted) : bridge.isConnected());
+      let pending: Diagnosis | null = null;
+      if (!isBack()) {
+        const d = await safeDiagnose();
+        pending = d;
+        const holder = d?.legacyServers.find((l) => l.pluginConnected === true);
+        if (d && holder) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify(
+                  {
+                    connected: false,
+                    waitedMs: Date.now() - startedAt,
+                    reason:
+                      `PluginOS ${holder.serverVersion} (port ${holder.port}) is running and ` +
+                      "the plugin is connected to it, so it will not reconnect to this server.",
+                    advice: d.advice.length > 0 ? d.advice : ["Run: npx pluginos doctor"],
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+            isError: true,
+          };
+        }
+      }
+
       while (process.hrtime.bigint() - startedHrTime < timeoutNs) {
-        if (bridge.isConnected()) {
-          const status = bridge.getStatus();
+        if (isBack()) {
+          const shown = shownFile(bridge.listFiles());
           return {
             content: [
               {
@@ -261,8 +598,8 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
                   {
                     connected: true,
                     waitedMs: Date.now() - startedAt,
-                    fileName: status.fileName,
-                    fileKey: status.fileKey,
+                    fileName: shown?.fileName ?? null,
+                    fileId: shown?.fileId ?? null,
                   },
                   null,
                   2
@@ -283,6 +620,12 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
                 connected: false,
                 waitedMs: Date.now() - startedAt,
                 timeoutSec,
+                ...(wanted
+                  ? {
+                      reason: `${describeTarget(session)} did not reconnect in time. Don't switch files unless the user asks.`,
+                    }
+                  : {}),
+                ...(pending && pending.advice.length > 0 ? { advice: pending.advice } : {}),
               },
               null,
               2

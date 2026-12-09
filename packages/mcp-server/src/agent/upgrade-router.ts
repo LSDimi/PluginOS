@@ -1,8 +1,9 @@
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import type { WebSocketServer } from "ws";
+import { AGENT_PATH } from "./protocol.js";
 
-/** Same allowlist the bridge used in its verifyClient callback. */
+/** Plugin route ("/"): the Figma plugin iframe (origin "null" or figma.com). */
 export function isAllowedOrigin(origin: string | undefined): boolean {
   return (
     !origin ||
@@ -11,6 +12,17 @@ export function isAllowedOrigin(origin: string | undefined): boolean {
     origin.startsWith("https://figma.com")
   );
 }
+
+/**
+ * Agent route ("/agent"): only the shim's Node WebSocket client, which sends
+ * no Origin header. Any Origin means a browser page (even a sandboxed iframe
+ * reports "null"), and a page must never reach execute_figma.
+ */
+export function isAllowedAgentOrigin(origin: string | undefined): boolean {
+  return origin === undefined;
+}
+
+export type OriginPolicy = (origin: string | undefined) => boolean;
 
 /** Pathname without URL parsing — new URL() throws on hostile request targets. */
 export function extractPathname(rawUrl: string | undefined): string {
@@ -25,24 +37,30 @@ export function extractPathname(rawUrl: string | undefined): string {
  * socket ("/") and the agent socket ("/agent") on one port.
  */
 export class UpgradeRouter {
-  private routes = new Map<string, WebSocketServer>();
+  private routes = new Map<string, { wss: WebSocketServer; allowOrigin: OriginPolicy }>();
 
   constructor(httpServer: Server) {
     httpServer.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
       const pathname = extractPathname(req.url);
-      const wss = this.routes.get(pathname);
-      if (!wss || !isAllowedOrigin(req.headers.origin)) {
+      const route = this.routes.get(pathname);
+      if (!route || !route.allowOrigin(req.headers.origin)) {
         socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
         socket.destroy();
         return;
       }
+      const { wss } = route;
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit("connection", ws, req);
       });
     });
   }
 
-  register(path: string, wss: WebSocketServer): void {
-    this.routes.set(path, wss);
+  /** The agent path defaults to the no-Origin policy, every other path to the plugin allowlist. */
+  register(
+    path: string,
+    wss: WebSocketServer,
+    allowOrigin: OriginPolicy = path === AGENT_PATH ? isAllowedAgentOrigin : isAllowedOrigin
+  ): void {
+    this.routes.set(path, { wss, allowOrigin });
   }
 }

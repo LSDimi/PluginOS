@@ -28,6 +28,9 @@ export function printUsage(): void {
   console.log("  pluginos install                  install the Figma bridge plugin");
   console.log("  pluginos install --with-agent N   also write MCP config for agent N");
   console.log("                                    (N: cursor | generic)");
+  console.log("  pluginos doctor                   find stale PluginOS installs and servers");
+  console.log("  pluginos doctor --fix             repair them, asking before each change");
+  console.log("  pluginos doctor --json            print the findings as JSON");
   console.log("  pluginos --help                   show this help");
   console.log("  pluginos --version                show the installed version");
 }
@@ -42,6 +45,10 @@ export async function runCli(args: string[]): Promise<number> {
     case "install": {
       const { runInstall } = await import("./install.js");
       return runInstall(args.slice(1));
+    }
+    case "doctor": {
+      const { runDoctor } = await import("./doctor/index.js");
+      return runDoctor(args.slice(1));
     }
     case "--help":
     case "-h":

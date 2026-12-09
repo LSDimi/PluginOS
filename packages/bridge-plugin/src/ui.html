@@ -248,7 +248,7 @@
     <section id="view-mismatch" class="pb" hidden>
       <div class="lead">Update needed</div>
       <div class="lead-sub" id="mismatch-text">
-        The MCP server version doesn't match this plugin.
+        The running PluginOS server speaks a different protocol than this plugin.
       </div>
 
       <div class="divider"></div>
@@ -256,14 +256,14 @@
       <div class="step">
         <div class="step-header">
           <span class="step-num">1</span>
-          <span class="step-label">Update command</span>
+          <span class="step-label">Check what is running</span>
         </div>
         <div class="step-body">
-          <code class="step-code" id="mismatch-cmd">npx pluginos@latest install</code>
+          <code class="step-code" id="mismatch-cmd">npx pluginos doctor</code>
           <button class="btn-secondary" id="btn-copy-update">Copy</button>
         </div>
         <div class="step-hint">
-          Run this in a terminal, then restart your agent.
+          Run this in a terminal. It says which versions are running and which pin to change.
         </div>
       </div>
 
