@@ -3,37 +3,55 @@ import type { Server } from "http";
 import type {
   ServerToPluginMessage,
   ResultMessage,
+  RunOperationMessage,
+  ExecuteMessage,
   StatusMessage,
   IPluginBridge,
   BridgeStatus,
   FileInfo,
+  ServerHello,
+  ErrorMessage,
 } from "@pluginos/shared";
-import { parseMessage } from "@pluginos/shared";
-import { resolveFileTarget } from "./targeting.js";
+import { parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
+import { describeFiles, NO_PLUGIN_TEXT, notConnectedText } from "./targeting.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
-import pkg from "../package.json" with { type: "json" };
-
-const SERVER_VERSION = pkg.version;
+import type { SessionRegistry } from "./sessions/session-registry.js";
+import { getPackageVersion } from "./version.js";
 
 interface ConnectedFile {
   ws: WebSocket;
-  fileKey: string;
+  /** Per-socket identity: a reconnect (new socket) gets a new one. */
+  connId: number;
+  fileId: string;
   fileName: string;
   currentPage: string;
-  lastActivity: number;
+  /** When the user last acted in this file, as the plugin reports it. */
+  lastUserActivityAt: number;
+  /** Connection order, to break lastUserActivityAt ties. */
+  seq: number;
   restConfigured: boolean;
+  editorType: FileInfo["editorType"];
+  /** The Figma tab is hidden: its timers are throttled but it still answers. */
+  background: boolean;
 }
 
 interface PendingRequest {
   resolve: (value: ResultMessage) => void;
   reject: (reason: Error) => void;
   timer: ReturnType<typeof setTimeout>;
-  fileKey: string;
+  /** The socket the request went out on: only its close rejects it. */
+  ws: WebSocket;
 }
 
 interface WebSocketServerOptions {
   portRange?: [number, number];
   httpServer?: Server;
+  /** Server-driven ping cadence. Default 30_000. */
+  heartbeatMs?: number;
+  /** A file silent this long is marked stale (still listed and routable). Default 120_000. */
+  staleAfterMs?: number;
+  /** Source of `targetedBy` labels. */
+  registry?: SessionRegistry;
 }
 
 export class WebSocketPluginBridge implements IPluginBridge {
@@ -41,15 +59,25 @@ export class WebSocketPluginBridge implements IPluginBridge {
   private httpServer: Server | null = null;
   private router: UpgradeRouter | null = null;
   private files = new Map<string, ConnectedFile>();
-  private activeFileKey: string | null = null;
+  private seq = 0;
+  private connCounter = 0;
   private port: number | null = null;
   private pending = new Map<string, PendingRequest>();
   private options: { portRange: [number, number] };
+  private heartbeatMs: number;
+  private staleAfterMs: number;
+  private registry: SessionRegistry | null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  /** Last time each socket said anything (any message counts as alive). */
+  private lastSeen = new Map<WebSocket, number>();
 
   constructor(options?: WebSocketServerOptions) {
     this.options = {
       portRange: options?.portRange ?? [9500, 9510],
     };
+    this.heartbeatMs = options?.heartbeatMs ?? 30_000;
+    this.staleAfterMs = options?.staleAfterMs ?? 120_000;
+    this.registry = options?.registry ?? null;
     this.httpServer = options?.httpServer ?? null;
     if (this.httpServer) {
       this.router = new UpgradeRouter(this.httpServer);
@@ -130,21 +158,91 @@ export class WebSocketPluginBridge implements IPluginBridge {
     });
   }
 
+  private startHeartbeat(): void {
+    if (this.heartbeatTimer || this.heartbeatMs <= 0) return;
+    this.heartbeatTimer = setInterval(() => {
+      const ping = JSON.stringify({ type: "ping", t: Date.now() });
+      for (const ws of this.wss?.clients ?? []) {
+        if (ws.readyState === WebSocket.OPEN) ws.send(ping);
+      }
+    }, this.heartbeatMs);
+    this.heartbeatTimer.unref?.();
+  }
+
   private setupServer(): void {
+    this.startHeartbeat();
     this.wss!.on("connection", (ws) => {
       let fileKey: string | null = null;
+      // Set after we ask this socket to restamp; its duplicate statuses are
+      // ignored until it answers `restamped`.
+      let restamping = false;
+      // Set once we have explained that this file's id cannot change.
+      let sameFileErrorSent = false;
+      const connId = ++this.connCounter;
+      this.lastSeen.set(ws, Date.now());
 
       // Emit a hello message so the plugin UI can check version compatibility
       // before treating this connection as usable.
       try {
-        ws.send(JSON.stringify({ type: "SERVER_HELLO", version: SERVER_VERSION }));
+        const hello: ServerHello = {
+          type: "SERVER_HELLO",
+          protocol: PLUGINOS_PROTOCOL,
+          packageVersion: getPackageVersion(),
+        };
+        ws.send(JSON.stringify(hello));
       } catch {
         // ignore — socket may already be closing
       }
 
       ws.on("message", (data) => {
-        const msg = parseMessage(data.toString());
-        if (!msg) return;
+        this.lastSeen.set(ws, Date.now());
+        const raw = data.toString();
+        const msg = parseMessage(raw);
+        if (!msg) {
+          // parseMessage drops a status without an id; tell the plugin why.
+          try {
+            const o = JSON.parse(raw) as { type?: unknown };
+            if (o && o.type === "status") {
+              const error: ErrorMessage = {
+                type: "error",
+                message: "status needs a non-empty fileId; the file was not registered.",
+              };
+              ws.send(JSON.stringify(error));
+            }
+          } catch {
+            // not JSON: ignore
+          }
+          return;
+        }
+
+        if (msg.type === "pong") return;
+
+        if (msg.type === "restamped") {
+          const { oldId, newId } = msg;
+          if (newId === oldId) {
+            // The id cannot change (a real file key: the same file is open
+            // twice). Terminal: keep the latch so later statuses do not
+            // re-trigger restamp, and say why once.
+            if (!sameFileErrorSent) {
+              sameFileErrorSent = true;
+              const error: ErrorMessage = {
+                type: "error",
+                message: `This file (${oldId}) is already connected from another tab or app; the same file is open twice, so this copy was not registered. Close the duplicate Figma tab to use this one.`,
+              };
+              ws.send(JSON.stringify(error));
+            }
+            return;
+          }
+          restamping = false;
+          const entry = this.files.get(oldId);
+          if (entry && entry.ws === ws && newId && !this.files.has(newId)) {
+            this.files.delete(oldId);
+            entry.fileId = newId;
+            this.files.set(newId, entry);
+            fileKey = newId;
+          }
+          return;
+        }
 
         if (msg.type === "result") {
           const pending = this.pending.get(msg.id);
@@ -155,50 +253,55 @@ export class WebSocketPluginBridge implements IPluginBridge {
           }
         } else if (msg.type === "status") {
           const status = msg as StatusMessage;
-          const key = status.fileKey || "unknown";
+          const key = status.fileId;
+          // Two tabs claiming one id (a duplicated Figma file): the file that
+          // was here first keeps it; the newcomer is told to take a new one.
+          const holder = this.files.get(key);
+          if (holder && holder.ws !== ws && holder.ws.readyState === WebSocket.OPEN) {
+            if (!restamping) {
+              restamping = true;
+              ws.send(JSON.stringify({ type: "restamp", reason: "duplicate_id" }));
+            }
+            return;
+          }
           const previousKey = fileKey;
           // Identity upgrade: the plugin can legitimately change its reported
           // fileKey mid-connection (e.g. synthetic id -> verified real key
           // once list_comments validates one). If it does, drop the stale
           // entry for the old key on this same socket so we don't end up
-          // double-counting one connection as two files, and re-key any
-          // in-flight pending requests so their close-cleanup still matches.
+          // double-counting one connection as two files. In-flight requests
+          // are tied to the socket, so they need no re-keying.
           if (previousKey && previousKey !== key) {
             this.files.delete(previousKey);
-            for (const p of this.pending.values()) {
-              if (p.fileKey === previousKey) {
-                p.fileKey = key;
-              }
-            }
           }
           fileKey = key;
           this.files.set(key, {
             ws,
-            fileKey: key,
+            connId,
+            fileId: key,
             fileName: status.fileName,
             currentPage: status.currentPage,
-            lastActivity: Date.now(),
+            lastUserActivityAt:
+              typeof status.lastUserActivityAt === "number"
+                ? status.lastUserActivityAt
+                : Date.now(),
+            seq: ++this.seq,
             restConfigured: status.rest_configured === true,
+            editorType: status.editorType ?? "figma",
+            background: status.visibility === "hidden",
           });
-          // Always point activeFileKey at the latest reported key for this
-          // connection — this already covers the case where activeFileKey
-          // was pointing at the stale previousKey.
-          this.activeFileKey = key;
         }
       });
 
       ws.on("close", () => {
-        if (fileKey && this.files.has(fileKey)) {
+        this.lastSeen.delete(ws);
+        if (fileKey && this.files.get(fileKey)?.ws === ws) {
           this.files.delete(fileKey);
-          if (this.activeFileKey === fileKey) {
-            const remaining = Array.from(this.files.values());
-            remaining.sort((a, b) => b.lastActivity - a.lastActivity);
-            this.activeFileKey = remaining.length > 0 ? remaining[0].fileKey : null;
-          }
         }
-        // Only reject pending requests for THIS file
+        // Only reject requests sent on THIS socket: a reloaded plugin may
+        // already hold the same file id on a new socket.
         for (const [id, p] of this.pending) {
-          if (p.fileKey === fileKey) {
+          if (p.ws === ws) {
             clearTimeout(p.timer);
             this.pending.delete(id);
             p.reject(new Error("Plugin disconnected"));
@@ -208,34 +311,55 @@ export class WebSocketPluginBridge implements IPluginBridge {
     });
   }
 
-  isConnected(fileKey?: string): boolean {
-    if (fileKey) return this.files.has(fileKey);
+  isConnected(fileId?: string): boolean {
+    if (fileId) return this.files.has(fileId);
     return this.files.size > 0;
   }
 
-  getActiveFileKey(): string | null {
-    return this.activeFileKey;
+  /** The file the user acted in most recently (latest connection on a tie). */
+  private mostRecent(): ConnectedFile | null {
+    let best: ConnectedFile | null = null;
+    for (const f of this.files.values()) {
+      if (
+        !best ||
+        f.lastUserActivityAt > best.lastUserActivityAt ||
+        (f.lastUserActivityAt === best.lastUserActivityAt && f.seq > best.seq)
+      ) {
+        best = f;
+      }
+    }
+    return best;
   }
 
-  setActiveFile(fileKey: string): boolean {
-    if (!this.files.has(fileKey)) return false;
-    this.activeFileKey = fileKey;
-    return true;
+  private isStale(f: ConnectedFile): boolean {
+    const seen = this.lastSeen.get(f.ws) ?? 0;
+    return Date.now() - seen > this.staleAfterMs;
   }
 
   listFiles(): FileInfo[] {
     return Array.from(this.files.values()).map((f) => ({
-      fileKey: f.fileKey,
+      fileId: f.fileId,
       fileName: f.fileName,
       currentPage: f.currentPage,
+      editorType: f.editorType,
+      background: f.background,
+      stale: this.isStale(f),
+      lastUserActivityAt: f.lastUserActivityAt,
+      targetedBy: this.registry?.targetsOf(f.fileId) ?? [],
     }));
   }
 
-  getStatus(): BridgeStatus {
-    const active = this.activeFileKey ? this.files.get(this.activeFileKey) : null;
+  connectionId(fileId: string): number | null {
+    return this.files.get(fileId)?.connId ?? null;
+  }
+
+  getStatus(fileId?: string | null): BridgeStatus {
+    // Informational only: targeting is per session (see targeting.ts).
+    const active =
+      fileId === undefined ? this.mostRecent() : fileId ? (this.files.get(fileId) ?? null) : null;
     return {
       connected: this.files.size > 0,
-      fileKey: active?.fileKey ?? null,
+      fileId: active?.fileId ?? null,
       fileName: active?.fileName ?? null,
       currentPage: active?.currentPage ?? null,
       port: this.port,
@@ -247,56 +371,66 @@ export class WebSocketPluginBridge implements IPluginBridge {
   sendAndWait(
     message: ServerToPluginMessage,
     timeout: number = 30000,
-    fileKey?: string
+    fileId?: string
   ): Promise<ResultMessage> {
     return new Promise((resolve, reject) => {
-      const resolution = resolveFileTarget(this.files, fileKey, this.activeFileKey);
-      if ("error" in resolution) {
-        reject(new Error(resolution.error));
+      // Sessions resolve their target before calling; the bridge never
+      // guesses between files. Without an id only a lone file qualifies.
+      let file: ConnectedFile | undefined;
+      if (fileId) {
+        file = this.files.get(fileId);
+        if (!file) {
+          // Never list the other files here: they may be other sessions'
+          // targets, and this one is most likely reconnecting.
+          reject(new Error(notConnectedText(`File "${fileId}"`)));
+          return;
+        }
+      } else if (this.files.size === 1) {
+        file = this.files.values().next().value as ConnectedFile;
+      } else {
+        reject(
+          new Error(
+            this.files.size === 0
+              ? NO_PLUGIN_TEXT
+              : `Several files are connected; name one. Connected files: ${describeFiles(this.listFiles())}.`
+          )
+        );
         return;
       }
-      const targetKey = resolution.key;
-      const note = resolution.note;
-      const file = this.files.get(targetKey)!;
       if (file.ws.readyState !== WebSocket.OPEN) {
         reject(new Error(`Connection to "${file.fileName}" is not open.`));
         return;
       }
 
-      file.lastActivity = Date.now();
-      this.activeFileKey = targetKey;
-
+      const requestId = (message as RunOperationMessage | ExecuteMessage).id;
       const timer = setTimeout(() => {
-        this.pending.delete(message.id);
+        this.pending.delete(requestId);
         reject(new Error(`Operation timed out after ${timeout}ms`));
       }, timeout);
 
-      const resolveWithNote = (r: ResultMessage) => {
-        if (note && r.result && typeof r.result === "object" && !Array.isArray(r.result)) {
-          r = { ...r, result: { ...(r.result as object), _target_note: note } };
-        }
-        resolve(r);
-      };
-      this.pending.set(message.id, { resolve: resolveWithNote, reject, timer, fileKey: targetKey });
+      this.pending.set(requestId, { resolve, reject, timer, ws: file.ws });
       file.ws.send(JSON.stringify(message));
     });
   }
 
   async close(): Promise<void> {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     for (const [, p] of this.pending) {
       clearTimeout(p.timer);
       p.reject(new Error("Server closing"));
     }
     this.pending.clear();
 
-    for (const f of this.files.values()) {
-      f.ws.close();
-    }
     this.files.clear();
-    this.activeFileKey = null;
 
     return new Promise((resolve) => {
       if (this.wss) {
+        // Every socket, registered as a file or not (pre-status, mid-restamp,
+        // "open twice"): wss.close() waits for all clients in noServer mode.
+        for (const ws of this.wss.clients) ws.terminate();
         this.wss.close(() => resolve());
       } else {
         resolve();

@@ -2,8 +2,8 @@ import { getOperation, listOperations } from "./operations/index";
 import { createOperationContext, resolvePageTarget } from "./operations/context";
 import { safeSerialize } from "./utils/serializer";
 import { handleOpenExternal } from "./handlers/open-external";
-import { resolveFileId } from "./utils/file-identity";
 import { getPat, setPat, clearPat } from "./utils/pat";
+import { createStatusReporter } from "./status";
 
 // Show the UI (which handles WebSocket)
 figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
@@ -21,23 +21,14 @@ function sendFileName(): void {
 sendTheme();
 sendFileName();
 
-// Send file status to MCP server on connection
-async function sendFileStatus(): Promise<void> {
-  const fileKey = resolveFileId(figma);
-  const fileName = figma.root.name;
-  const currentPage = figma.currentPage.name;
-  const restConfigured = (await getPat(figma)) !== null;
+// File status, presence and duplicate-id restamp (see status.ts).
+const status = createStatusReporter(figma, {
+  post: (msg) => figma.ui.postMessage(msg),
+  restConfigured: async () => (await getPat(figma)) !== null,
+});
 
-  figma.ui.postMessage({
-    type: "ws-send",
-    payload: {
-      type: "status",
-      fileKey,
-      fileName,
-      currentPage,
-      rest_configured: restConfigured,
-    },
-  });
+function sendFileStatus(): Promise<void> {
+  return status.sendStatus();
 }
 
 // Handle messages from the UI (which come from the WebSocket)
@@ -84,8 +75,17 @@ figma.ui.onmessage = async (msg: any) => {
     return;
   }
 
+  if (msg.type === "visibility") {
+    await status.setVisibility(msg.visibility === "hidden" ? "hidden" : "visible");
+    return;
+  }
+
   if (msg.type === "ws-message") {
     const data = msg.payload;
+    if (data && data.type === "restamp") {
+      await status.handleRestamp();
+      return;
+    }
     await handleServerMessage(data);
   }
 };
@@ -186,8 +186,11 @@ if (typeof self !== "undefined" && "addEventListener" in self) {
   });
 }
 
-// Update status when page changes
-figma.on("currentpagechange", () => void sendFileStatus());
+// Update status when page changes (also user activity).
+figma.on("currentpagechange", () => void status.onPageChange());
+
+// Selection changes are user activity (status re-send is throttled).
+figma.on("selectionchange", () => void status.onSelectionChange());
 
 // NOTE: figma.on("documentchange", ...) requires figma.loadAllPagesAsync() first
 // when the manifest uses documentAccess: "dynamic-page" (which we do). The filename

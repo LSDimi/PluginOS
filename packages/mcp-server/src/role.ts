@@ -1,58 +1,39 @@
-import { join } from "node:path";
-import { readStateFile } from "./singleton/index.js";
-import type { StateFile } from "./singleton/index.js";
-import { AGENT_PROTOCOL_VERSION } from "./agent/protocol.js";
+import { PLUGINOS_PROTOCOL, type DiscoveryInfo } from "@pluginos/shared";
+import { probeControl } from "./control/control-port.js";
 
-export type RoleDecision = { mode: "attach"; port: number } | { mode: "bind" };
+export type RoleDecision =
+  | { mode: "attach"; port: number; info: DiscoveryInfo }
+  | { mode: "host" }
+  | { mode: "incompatible"; info: DiscoveryInfo }
+  | { mode: "foreign"; port: number };
 
 export interface DecideRoleOptions {
-  stateDir: string;
-  myVersion: string;
-  /** Injectable for tests; defaults to probeStateEndpoint. */
-  probe?: (port: number) => Promise<StateFile | null>;
+  controlPort: number;
+  /** Injectable for tests; defaults to probeControl. */
+  probe?: (port: number, timeoutMs?: number) => Promise<DiscoveryInfo | "foreign" | null>;
 }
 
-/** GET /state.json from a candidate daemon; null on any failure. */
-export async function probeStateEndpoint(port: number, timeoutMs = 300): Promise<StateFile | null> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/state.json`, {
-        signal: controller.signal,
-      });
-      if (!res.ok) return null;
-      const body = (await res.json()) as unknown;
-      if (
-        typeof body === "object" &&
-        body !== null &&
-        (body as { version?: unknown }).version === 1
-      ) {
-        return body as StateFile;
-      }
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    return null;
-  }
-}
+/** Second look before calling a listener foreign: a live daemon whose event
+ *  loop is briefly busy must not be mistaken for an unrelated server. */
+const FOREIGN_RECHECK_TIMEOUT_MS = 1500;
 
 /**
- * B1 policy: attach only to a live daemon with the EXACT same package
- * version and agent protocol. Anything else takes the bind path (where the
- * existing takeover reaps incompatible/stale servers). B2 replaces exact
- * equality with strict-semver ordering + DEMOTE handover.
+ * Who holds the control port decides the role:
+ * - nobody → host (try to bind it; the bind itself is the tie-breaker);
+ * - a PluginOS daemon with the same protocol → attach, whatever the package
+ *   versions;
+ * - a PluginOS daemon with another protocol → incompatible (never start a
+ *   competing daemon);
+ * - anything else → foreign (reported, never worked around).
  */
 export async function decideRole(opts: DecideRoleOptions): Promise<RoleDecision> {
-  const onDisk = await readStateFile(join(opts.stateDir, "state.json"));
-  if (!onDisk) return { mode: "bind" };
-  const probe = opts.probe ?? probeStateEndpoint;
-  const live = await probe(onDisk.port);
-  if (!live) return { mode: "bind" };
-  if (live.serverVersion === opts.myVersion && live.agentProtocol === AGENT_PROTOCOL_VERSION) {
-    return { mode: "attach", port: live.port };
+  const probe = opts.probe ?? probeControl;
+  let live = await probe(opts.controlPort);
+  if (live === "foreign") live = await probe(opts.controlPort, FOREIGN_RECHECK_TIMEOUT_MS);
+  if (live === null) return { mode: "host" };
+  if (live === "foreign") return { mode: "foreign", port: opts.controlPort };
+  if (live.protocol === PLUGINOS_PROTOCOL) {
+    return { mode: "attach", port: opts.controlPort, info: live };
   }
-  return { mode: "bind" };
+  return { mode: "incompatible", info: live };
 }

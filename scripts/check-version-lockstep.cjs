@@ -43,6 +43,25 @@ const readings = targets.map((t) => {
   return { label: t.label, version: json[t.field] };
 });
 
+// Pinned specs: the DXT args and the plugin .mcp.json must pin pluginos@<version>.
+const pinSources = [
+  {
+    label: "packages/mcp-server/dxt/manifest.json (args)",
+    path: "packages/mcp-server/dxt/manifest.json",
+    args: (j) => j?.server?.mcp_config?.args,
+  },
+  {
+    label: "packages/claude-plugin/.mcp.json (args)",
+    path: "packages/claude-plugin/.mcp.json",
+    args: (j) => j?.mcpServers?.pluginos?.args,
+  },
+];
+for (const p of pinSources) {
+  const json = JSON.parse(fs.readFileSync(path.join(repoRoot, p.path), "utf8"));
+  const spec = (p.args(json) || []).find((a) => /^pluginos@/.test(a));
+  readings.push({ label: p.label, version: spec ? spec.slice("pluginos@".length) : "(unpinned)" });
+}
+
 const versions = new Set(readings.map((r) => r.version));
 
 if (versions.size !== 1) {
@@ -51,7 +70,7 @@ if (versions.size !== 1) {
     console.error(`  ${r.version.padEnd(10)} ${r.label}`);
   }
   console.error(
-    "\nBump all four package.json files and plugin.json to the same version before committing."
+    "\nRun `npm version <v> -w packages/mcp-server` then `node scripts/bump-lockstep.cjs`."
   );
   process.exit(1);
 }

@@ -10,12 +10,13 @@ PluginOS is a **token-efficient MCP bridge** between LLM agents and Figma. It ex
 ## Data Flow
 
 ```
-Agent A ──[MCP stdio]──→ pluginos (session layer, hosts daemon role)
-Agent B ──[MCP stdio]──→ pluginos (session layer) ──[WS /agent]──┐
-                                                                 ▼
-                                     daemon role: WS + HTTP (one port, 9500-9510)
+Agent A ──[MCP stdio]──→ pluginos (shim, may host the daemon role)
+Agent B ──[MCP stdio]──→ pluginos (shim) ──[WS /agent, control port 9499]──┐
+                                                                           ▼
+                       daemon role: control port 9499 (/agent, /pluginos)
+                                  + plugin port 9500-9510 (WS /, HTTP /ui.html, /pluginos)
                                         │                    │
-                                        │ WebSocket (path /) │ HTTP: /ui.html, /state.json
+                                        │ WebSocket (path /) │ HTTP
                                         ▼                    ▼
                               Figma Bridge Plugin      Bootloader UI fetch
 ```
@@ -37,12 +38,12 @@ Agent B ──[MCP stdio]──→ pluginos (session layer) ──[WS /agent]─
 
 **Port Auto-Discovery**: Server finds first available port in 9500-9510. Plugin scans the same range to connect. Reconnects with backoff `[1s, 3s, 5s, 10s]` for ~30s, then falls back to a quiet 15s slow poll that never gives up; the version-mismatch view stays sticky while polling continues.
 
-**Multi-File Support**: WebSocket server tracks connected files by `fileKey`. Operations can target a specific file. Falls back to most recently active file.
+**Multi-File Support**: the bridge tracks connected files by stable file id (one socket per file). Each session resolves its own target (`targeting.ts`, spec 6.3): explicit `file`, its sticky target, the lone file if no other session targets it, else elicitation. Writes never fall back to the most recently active file; only untargeted reads do, with a `_target_note`. `execute_figma` is a write; `run_operation` is a read only for ops in `READ_ONLY_OPS` (`shared/src/operation-kinds.ts`, fail closed: unknown ops are writes). A missing sticky target (also when `file` names it) is waited for (10 s), never swapped, and errors never suggest another session's file; a different file name under the target's id on a new connection stops writes.
 
 **Bootloader Pattern**: Plugin UI loads a minimal `bootloader.html` that fetches fresh `ui.html` from the HTTP server, allowing UI updates without plugin rebuild.
 
 **Serialization** (`bridge-plugin/src/utils/serializer.ts`): Handles circular refs, caps arrays at 200 items, limits object depth to 5 levels. Operations return structured summaries, not raw node dumps.
 
-**Version Handshake**: MCP server sends `SERVER_HELLO { version }` on WebSocket connect. Plugin compares major versions (minor for 0.x) and shows a mismatch UI if incompatible.
+**Discovery and Handshake**: the plugin (and bootloader) probe `GET /pluginos` on 9500-9510 and only connect to a `DiscoveryInfo` with `product: "pluginos"` and the plugin's `protocol` (`role: "daemon"` before `handover`, then newest), so pre-1.0 servers are ignored. The server sends `SERVER_HELLO { protocol, packageVersion }`; only `protocol` decides compatibility (mismatch UI points to `npx pluginos doctor`). The plugin answers `ping` with `pong` in the UI layer, reports tab `visibility` and `lastUserActivityAt` in its status, and re-stamps a fresh `syn_` id when the server sends `restamp` (duplicated file).
 
-**Multi-Session Daemon** (`mcp-server/src/daemon.ts`, `src/shim/`): every `pluginos` process is a stdio session layer; at most one hosts the daemon role (bridge + HTTP + `/agent`). Equal-version processes attach instead of reaping; the daemon exits 30s after its last agent detaches (`state.json.parentAlive` now means "has clients"). Crash of the host promotes a surviving session via the singleton lock.
+**Multi-Session Daemon** (`mcp-server/src/daemon.ts`, `src/shim/`): every `pluginos` process is a stdio shim; whoever binds control port 9499 holds the daemon role (bridge + HTTP + `/agent`). No singleton lock or pid file: the TCP bind is the lock, so a crash of the host frees it and a surviving shim promotes. Same protocol attaches whatever the package version; a newer 1.x takes over by handover at an idle moment. Each shim holds its session's sticky target (`SESSION_TARGET`) and hands it back on every re-attach. The daemon exits 120 s after its last shim detaches.

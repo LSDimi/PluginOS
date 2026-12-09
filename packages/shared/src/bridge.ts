@@ -1,14 +1,19 @@
 import type { ServerToPluginMessage, ResultMessage } from "./protocol.js";
 
 export interface FileInfo {
-  fileKey: string;
+  fileId: string;
   fileName: string;
   currentPage: string;
+  editorType: "figma" | "figjam" | "slides" | "buzz" | "dev";
+  background: boolean;
+  stale: boolean;
+  lastUserActivityAt: number;
+  targetedBy: string[];
 }
 
 export interface BridgeStatus {
   connected: boolean;
-  fileKey: string | null;
+  fileId: string | null;
   fileName: string | null;
   currentPage: string | null;
   port: number | null;
@@ -20,12 +25,23 @@ export interface IPluginBridge {
   sendAndWait(
     message: ServerToPluginMessage,
     timeout?: number,
-    fileKey?: string
+    fileId?: string
   ): Promise<ResultMessage>;
 
-  getStatus(): BridgeStatus;
+  /**
+   * Bridge-wide status. The file fields describe `fileId` when given (null
+   * when it is not connected), no file when `null`, and the file the user was
+   * most recently active in when omitted.
+   */
+  getStatus(fileId?: string | null): BridgeStatus;
 
   listFiles(): FileInfo[];
 
-  isConnected(fileKey?: string): boolean;
+  isConnected(fileId?: string): boolean;
+
+  /**
+   * Identity of the plugin socket currently serving `fileId` (changes when
+   * the plugin reconnects), or null when the file is not connected.
+   */
+  connectionId?(fileId: string): number | null;
 }

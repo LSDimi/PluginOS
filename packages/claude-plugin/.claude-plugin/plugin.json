@@ -1,6 +1,6 @@
 {
   "name": "pluginos",
-  "version": "0.8.1",
+  "version": "1.0.0-beta.1",
   "description": "Token-efficient Figma automation via MCP. Bridges Claude to Figma without burning tokens on raw node dumps.",
   "author": {
     "name": "LSDimi",

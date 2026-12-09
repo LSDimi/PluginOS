@@ -76,3 +76,18 @@ describe("DaemonLifetime", () => {
     expect(onExpire).not.toHaveBeenCalled();
   });
 });
+
+describe("DaemonLifetime default grace", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("defaults graceMs to 120_000 (2 min idle exit)", () => {
+    const onExpire = vi.fn();
+    const lt = new DaemonLifetime({ onExpire });
+    lt.update(0);
+    vi.advanceTimersByTime(119_999);
+    expect(onExpire).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+});

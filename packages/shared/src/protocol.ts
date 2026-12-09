@@ -5,7 +5,6 @@ export interface RunOperationMessage {
   type: "run_operation";
   operation: string;
   params: Record<string, unknown>;
-  fileKey?: string;
 }
 
 export interface ExecuteMessage {
@@ -13,7 +12,6 @@ export interface ExecuteMessage {
   type: "execute";
   code: string;
   timeout: number;
-  fileKey?: string;
 }
 
 // --- Message types: Plugin → MCP Server ---
@@ -26,16 +24,89 @@ export interface ResultMessage {
   error?: string;
 }
 
+export type EditorType = "figma" | "figjam" | "slides" | "buzz" | "dev";
+
 export interface StatusMessage {
   type: "status";
-  fileKey: string;
+  fileId: string;
   fileName: string;
   currentPage: string;
+  editorType: EditorType;
+  visibility: "visible" | "hidden";
+  lastUserActivityAt: number;
   rest_configured?: boolean;
 }
 
-export type ServerToPluginMessage = RunOperationMessage | ExecuteMessage;
-export type PluginToServerMessage = ResultMessage | StatusMessage;
+export interface RestampedMessage {
+  type: "restamped";
+  oldId: string;
+  newId: string;
+}
+
+// --- Protocol v1 ---
+
+export const PLUGINOS_PROTOCOL = 1;
+export const PLUGINOS_PRODUCT = "pluginos";
+
+export interface DiscoveryInfo {
+  product: "pluginos";
+  protocol: number;
+  role: "daemon" | "handover";
+  packageVersion: string;
+  startedAt: number;
+  pluginPort: number | null;
+  controlPort: number;
+}
+
+export interface ServerHello {
+  type: "SERVER_HELLO";
+  protocol: number;
+  packageVersion: string;
+}
+
+export interface RestampMessage {
+  type: "restamp";
+  reason: "duplicate_id";
+}
+
+/** Protocol error the server reports to a plugin (e.g. a status with an empty fileId). */
+export interface ErrorMessage {
+  type: "error";
+  message: string;
+}
+
+export interface PingMessage {
+  type: "ping";
+  t: number;
+}
+
+export interface PongMessage {
+  type: "pong";
+  t: number;
+}
+
+export function isDiscoveryInfo(x: unknown): x is DiscoveryInfo {
+  if (typeof x !== "object" || x === null) return false;
+  const o = x as Record<string, unknown>;
+  return (
+    o.product === PLUGINOS_PRODUCT &&
+    typeof o.protocol === "number" &&
+    (o.role === "daemon" || o.role === "handover") &&
+    typeof o.packageVersion === "string" &&
+    typeof o.startedAt === "number" &&
+    (o.pluginPort === null || typeof o.pluginPort === "number") &&
+    typeof o.controlPort === "number"
+  );
+}
+
+export type ServerToPluginMessage =
+  | RunOperationMessage
+  | ExecuteMessage
+  | ServerHello
+  | RestampMessage
+  | PingMessage
+  | ErrorMessage;
+export type PluginToServerMessage = ResultMessage | StatusMessage | RestampedMessage | PongMessage;
 export type ProtocolMessage = ServerToPluginMessage | PluginToServerMessage;
 
 // --- Factories ---
@@ -73,17 +144,33 @@ export function createResultMessage(
 }
 
 export function createStatusMessage(
-  fileKey: string,
+  fileId: string,
   fileName: string,
   currentPage: string,
-  restConfigured?: boolean
+  restConfigured?: boolean,
+  editorType: EditorType = "figma",
+  visibility: "visible" | "hidden" = "visible",
+  lastUserActivityAt: number = 0
 ): StatusMessage {
-  return { type: "status", fileKey, fileName, currentPage, rest_configured: restConfigured };
+  return {
+    type: "status",
+    fileId,
+    fileName,
+    currentPage,
+    editorType,
+    visibility,
+    lastUserActivityAt,
+    rest_configured: restConfigured,
+  };
 }
 
 export function parseMessage(raw: string): ProtocolMessage | null {
   try {
-    return JSON.parse(raw) as ProtocolMessage;
+    const msg = JSON.parse(raw) as ProtocolMessage;
+    if (msg && msg.type === "status" && (typeof msg.fileId !== "string" || msg.fileId === "")) {
+      return null;
+    }
+    return msg;
   } catch {
     return null;
   }

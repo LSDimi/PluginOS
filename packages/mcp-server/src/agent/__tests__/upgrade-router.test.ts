@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
 import WebSocket, { WebSocketServer } from "ws";
-import { UpgradeRouter, isAllowedOrigin, extractPathname } from "../upgrade-router.js";
+import {
+  UpgradeRouter,
+  isAllowedOrigin,
+  isAllowedAgentOrigin,
+  extractPathname,
+} from "../upgrade-router.js";
 
 const PORT = 9711;
 
@@ -12,6 +17,16 @@ describe("isAllowedOrigin", () => {
     expect(isAllowedOrigin("https://www.figma.com")).toBe(true);
     expect(isAllowedOrigin("https://figma.com")).toBe(true);
     expect(isAllowedOrigin("https://evil.example.com")).toBe(false);
+  });
+});
+
+describe("isAllowedAgentOrigin", () => {
+  it("allows only a request without an Origin header (the shim's Node client)", () => {
+    expect(isAllowedAgentOrigin(undefined)).toBe(true);
+    expect(isAllowedAgentOrigin("null")).toBe(false);
+    expect(isAllowedAgentOrigin("https://www.figma.com")).toBe(false);
+    expect(isAllowedAgentOrigin("https://figma.com")).toBe(false);
+    expect(isAllowedAgentOrigin("")).toBe(false);
   });
 });
 
@@ -96,5 +111,29 @@ describe("UpgradeRouter", () => {
       ws.on("error", () => resolve({ ok: false }));
     });
     expect(result.ok).toBe(false);
+  });
+
+  function connectWithOrigin(path: string, origin: string): Promise<{ ok: boolean }> {
+    return new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${PORT}${path}`, { headers: { origin } });
+      ws.on("open", () => {
+        ws.close();
+        resolve({ ok: true });
+      });
+      ws.on("error", () => resolve({ ok: false }));
+    });
+  }
+
+  it("/agent rejects every browser origin, including null and figma.com", async () => {
+    for (const origin of ["null", "https://www.figma.com", "https://figma.com"]) {
+      expect((await connectWithOrigin("/agent", origin)).ok).toBe(false);
+    }
+    expect((await connect("/agent")).ok).toBe(true);
+  });
+
+  it("the plugin route / keeps its allowlist (null and figma.com)", async () => {
+    for (const origin of ["null", "https://www.figma.com", "https://figma.com"]) {
+      expect((await connectWithOrigin("/", origin)).ok).toBe(true);
+    }
   });
 });

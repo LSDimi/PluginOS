@@ -1,8 +1,14 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import type { IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
+import { SessionRegistry } from "../sessions/session-registry.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+function testSession() {
+  const registry = new SessionRegistry();
+  return [registry.create("test"), registry] as const;
+}
 
 function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
   return {
@@ -14,16 +20,25 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
     }),
     getStatus: vi.fn<IPluginBridge["getStatus"]>().mockReturnValue({
       connected: true,
-      fileKey: "mock-file",
+      fileId: "mock-file",
       fileName: "Mock File",
       currentPage: "Page 1",
       port: 9500,
       connectedFiles: 1,
       rest: "not_configured",
     }),
-    listFiles: vi
-      .fn<IPluginBridge["listFiles"]>()
-      .mockReturnValue([{ fileKey: "mock-file", fileName: "Mock File", currentPage: "Page 1" }]),
+    listFiles: vi.fn<IPluginBridge["listFiles"]>().mockReturnValue([
+      {
+        fileId: "mock-file",
+        fileName: "Mock File",
+        currentPage: "Page 1",
+        editorType: "figma" as const,
+        background: false,
+        stale: false,
+        lastUserActivityAt: 0,
+        targetedBy: [],
+      },
+    ]),
     isConnected: vi.fn<IPluginBridge["isConnected"]>().mockReturnValue(true),
     ...overrides,
   };
@@ -32,7 +47,7 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
 describe("createPluginOSServer DIP", () => {
   it("accepts IPluginBridge without knowing the concrete type", () => {
     const bridge = createMockBridge();
-    const server = createPluginOSServer(bridge);
+    const server = createPluginOSServer(bridge, ...testSession());
     expect(server).toBeDefined();
   });
 
@@ -44,7 +59,7 @@ describe("createPluginOSServer DIP", () => {
 
     beforeAll(async () => {
       bridge = createMockBridge();
-      const server = createPluginOSServer(bridge);
+      const server = createPluginOSServer(bridge, ...testSession());
 
       [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
       await server.connect(serverTransport);
@@ -68,7 +83,7 @@ describe("createPluginOSServer DIP", () => {
 
       const parsed = JSON.parse(textContent[0].text);
       expect(parsed.connected).toBe(true);
-      expect(parsed.fileKey).toBe("mock-file");
+      expect(parsed.fileId).toBe("mock-file");
       expect(parsed.connectedFiles).toBe(1);
     });
 
@@ -97,9 +112,9 @@ describe("createPluginOSServer DIP", () => {
 
       const textContent = result.content as Array<{ type: string; text: string }>;
       const parsed = JSON.parse(textContent[0].text);
-      expect(parsed.active_file).toBe("mock-file");
-      expect(parsed.connected_files).toHaveLength(1);
-      expect(parsed.total).toBe(1);
+      // The earlier run_operation made the only file this session's sticky target.
+      expect(parsed.target).toBe("mock-file");
+      expect(parsed.files).toHaveLength(1);
     });
   });
 });

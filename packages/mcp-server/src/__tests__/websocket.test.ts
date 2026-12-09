@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import WebSocket from "ws";
+import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { WebSocketPluginBridge } from "../WebSocketPluginBridge.js";
 
 describe("WebSocketPluginBridge", () => {
@@ -15,7 +16,7 @@ describe("WebSocketPluginBridge", () => {
     expect(port).toBe(9550);
   });
 
-  it("emits SERVER_HELLO with version on connect", async () => {
+  it("emits SERVER_HELLO with protocol and packageVersion on connect", async () => {
     server = new WebSocketPluginBridge({ portRange: [9549, 9549] });
     await server.start();
 
@@ -31,8 +32,10 @@ describe("WebSocketPluginBridge", () => {
 
     const parsed = JSON.parse(firstMessage);
     expect(parsed.type).toBe("SERVER_HELLO");
-    expect(typeof parsed.version).toBe("string");
-    expect(parsed.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(parsed.protocol).toBe(PLUGINOS_PROTOCOL);
+    expect(parsed.packageVersion).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+    // The pre-1.0 `version` field is gone: only `protocol` gates compatibility.
+    expect(parsed).not.toHaveProperty("version");
 
     client.close();
     await new Promise((r) => setTimeout(r, 50));
@@ -48,7 +51,7 @@ describe("WebSocketPluginBridge", () => {
     client.send(
       JSON.stringify({
         type: "status",
-        fileKey: "file1",
+        fileId: "file1",
         fileName: "Test File",
         currentPage: "Page 1",
       })
@@ -64,28 +67,28 @@ describe("WebSocketPluginBridge", () => {
     await new Promise((r) => setTimeout(r, 50));
   });
 
-  it("tracks multiple files and sets active", async () => {
+  it("tracks multiple files and reports the most recent one in status", async () => {
     server = new WebSocketPluginBridge({ portRange: [9552, 9552] });
     await server.start();
 
     const client1 = new WebSocket("ws://localhost:9552");
     await new Promise<void>((r) => client1.on("open", r));
     client1.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "File 1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "File 1", currentPage: "P1" })
     );
 
     const client2 = new WebSocket("ws://localhost:9552");
     await new Promise<void>((r) => client2.on("open", r));
     client2.send(
-      JSON.stringify({ type: "status", fileKey: "file2", fileName: "File 2", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file2", fileName: "File 2", currentPage: "P1" })
     );
 
     await new Promise((r) => setTimeout(r, 50));
 
     expect(server.listFiles()).toHaveLength(2);
-    expect(server.getActiveFileKey()).toBe("file2"); // Most recent
-    expect(server.setActiveFile("file1")).toBe(true);
-    expect(server.getActiveFileKey()).toBe("file1");
+    expect(server.getStatus().fileId).toBe("file2"); // Most recent
+    expect(server.isConnected("file1")).toBe(true);
+    expect(server.isConnected("file2")).toBe(true);
 
     client1.close();
     client2.close();
@@ -99,7 +102,7 @@ describe("WebSocketPluginBridge", () => {
     const client = new WebSocket("ws://localhost:9553");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "F1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "F1", currentPage: "P1" })
     );
 
     client.on("message", (data) => {
@@ -128,7 +131,7 @@ describe("WebSocketPluginBridge", () => {
     const client = new WebSocket("ws://localhost:9554");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "F1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "F1", currentPage: "P1" })
     );
 
     await new Promise((r) => setTimeout(r, 50));
@@ -158,13 +161,13 @@ describe("WebSocketPluginBridge", () => {
     const client1 = new WebSocket("ws://localhost:9557");
     await new Promise<void>((r) => client1.on("open", r));
     client1.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "File 1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "File 1", currentPage: "P1" })
     );
 
     const client2 = new WebSocket("ws://localhost:9557");
     await new Promise<void>((r) => client2.on("open", r));
     client2.send(
-      JSON.stringify({ type: "status", fileKey: "file2", fileName: "File 2", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file2", fileName: "File 2", currentPage: "P1" })
     );
 
     // client2 responds to operations, but only AFTER a delay so file1 can disconnect first
@@ -207,7 +210,7 @@ describe("WebSocketPluginBridge", () => {
     client.send(
       JSON.stringify({
         type: "status",
-        fileKey: "abc123",
+        fileId: "abc123",
         fileName: "My Design",
         currentPage: "Page 1",
       })
@@ -217,7 +220,7 @@ describe("WebSocketPluginBridge", () => {
 
     const status = server.getStatus();
     expect(status.connected).toBe(true);
-    expect(status.fileKey).toBe("abc123");
+    expect(status.fileId).toBe("abc123");
     expect(status.fileName).toBe("My Design");
     client.close();
   });

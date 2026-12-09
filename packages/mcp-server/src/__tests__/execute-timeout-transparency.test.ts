@@ -1,8 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
 import type { IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
+import { SessionRegistry } from "../sessions/session-registry.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+function testSession() {
+  const registry = new SessionRegistry();
+  return [registry.create("test"), registry] as const;
+}
 
 type ToolResult = { content: Array<{ type: string; text: string }>; isError?: boolean };
 
@@ -16,23 +22,32 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
     }),
     getStatus: vi.fn<IPluginBridge["getStatus"]>().mockReturnValue({
       connected: true,
-      fileKey: "mock-file",
+      fileId: "mock-file",
       fileName: "Mock File",
       currentPage: "Page 1",
       port: 9500,
       connectedFiles: 1,
       rest: "not_configured",
     }),
-    listFiles: vi
-      .fn<IPluginBridge["listFiles"]>()
-      .mockReturnValue([{ fileKey: "mock-file", fileName: "Mock File", currentPage: "Page 1" }]),
+    listFiles: vi.fn<IPluginBridge["listFiles"]>().mockReturnValue([
+      {
+        fileId: "mock-file",
+        fileName: "Mock File",
+        currentPage: "Page 1",
+        editorType: "figma" as const,
+        background: false,
+        stale: false,
+        lastUserActivityAt: 0,
+        targetedBy: [],
+      },
+    ]),
     isConnected: vi.fn<IPluginBridge["isConnected"]>().mockReturnValue(true),
     ...overrides,
   };
 }
 
 async function setupClientServer(bridge: IPluginBridge) {
-  const server = createPluginOSServer(bridge);
+  const server = createPluginOSServer(bridge, ...testSession());
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: "test-client", version: "1.0.0" });

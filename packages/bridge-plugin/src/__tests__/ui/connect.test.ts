@@ -28,14 +28,14 @@ class FakeSocket implements SocketLike {
 const OPTS = { openTimeoutMs: 50, helloTimeoutMs: 50 };
 
 describe("connectWithHello", () => {
-  it("resolves with socket and version when server sends SERVER_HELLO after open", async () => {
+  it("resolves with socket and protocol/packageVersion from SERVER_HELLO after open", async () => {
     const sock = new FakeSocket();
     const promise = connectWithHello("ws://localhost:9502", OPTS, () => sock);
     sock.emit("open");
-    sock.emitMessage({ type: "SERVER_HELLO", version: "0.5.0" });
+    sock.emitMessage({ type: "SERVER_HELLO", protocol: 1, packageVersion: "1.0.0" });
     const result = await promise;
     expect(result).not.toBeNull();
-    expect(result!.helloVersion).toBe("0.5.0");
+    expect(result!.hello).toEqual({ protocol: 1, packageVersion: "1.0.0" });
     expect(result!.socket).toBe(sock);
     expect(sock.closed).toBe(false);
   });
@@ -76,9 +76,9 @@ describe("connectWithHello", () => {
     const promise = connectWithHello("ws://localhost:9502", OPTS, () => sock);
     sock.emit("open");
     sock.emitMessage({ type: "SOMETHING_ELSE" });
-    sock.emitMessage({ type: "SERVER_HELLO", version: "0.5.0" });
+    sock.emitMessage({ type: "SERVER_HELLO", protocol: 1, packageVersion: "1.0.0" });
     const result = await promise;
-    expect(result!.helloVersion).toBe("0.5.0");
+    expect(result!.hello.packageVersion).toBe("1.0.0");
   });
 
   it("ignores unparseable messages without crashing", async () => {
@@ -86,9 +86,9 @@ describe("connectWithHello", () => {
     const promise = connectWithHello("ws://localhost:9502", OPTS, () => sock);
     sock.emit("open");
     sock.emit("message", { data: "{ not json" });
-    sock.emitMessage({ type: "SERVER_HELLO", version: "0.5.0" });
+    sock.emitMessage({ type: "SERVER_HELLO", protocol: 1, packageVersion: "1.0.0" });
     const result = await promise;
-    expect(result!.helloVersion).toBe("0.5.0");
+    expect(result!.hello.packageVersion).toBe("1.0.0");
   });
 
   it("does not resolve twice when hello arrives after the deadline already fired", async () => {
@@ -100,7 +100,7 @@ describe("connectWithHello", () => {
       vi.advanceTimersByTime(60);
       const result = await promise;
       expect(result).toBeNull();
-      sock.emitMessage({ type: "SERVER_HELLO", version: "0.5.0" });
+      sock.emitMessage({ type: "SERVER_HELLO", protocol: 1, packageVersion: "1.0.0" });
       expect(sock.closed).toBe(true);
     } finally {
       vi.useRealTimers();
