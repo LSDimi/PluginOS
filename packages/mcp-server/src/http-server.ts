@@ -1,6 +1,7 @@
 import { createServer, IncomingMessage, ServerResponse, Server } from "http";
 import type { DiscoveryInfo } from "@pluginos/shared";
-import { LEGACY_UPGRADE_HTML } from "./legacy-upgrade-page.js";
+import { legacyUpgradeHtml } from "./legacy-upgrade-page.js";
+import { getPackageVersion } from "./version.js";
 import { extractPathname } from "./agent/upgrade-router.js";
 
 export interface HttpRoutes {
@@ -54,7 +55,7 @@ export function createHttpServer(routes: HttpRoutes): Server {
         "Cache-Control": "no-store, no-cache, must-revalidate",
         Pragma: "no-cache",
       });
-      res.end(isCurrent ? routes.ui() : LEGACY_UPGRADE_HTML);
+      res.end(isCurrent ? routes.ui() : legacyUpgradeHtml(getPackageVersion()));
       return;
     }
 

@@ -2,6 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import http from "http";
 import type { DiscoveryInfo } from "@pluginos/shared";
 import { createHttpServer } from "../http-server.js";
+import { legacyUpgradeHtml } from "../legacy-upgrade-page.js";
+import { getPackageVersion } from "../version.js";
 
 const DISCOVERY: DiscoveryInfo = {
   product: "pluginos",
@@ -64,8 +66,17 @@ describe("createHttpServer", () => {
       expect(res.headers["content-type"]).toContain("text/html");
       expect(res.body).toContain("PluginOS 1.0 needs the updated Figma plugin");
       expect(res.body).not.toBe(UI_CONTENT);
+      expect(res.body).toContain(`pluginos@${getPackageVersion()}`);
+      expect(res.body).toContain(`npx -y pluginos@${getPackageVersion()} install`);
+      expect(res.body).toContain("~/.pluginos/bridge/manifest.json");
       expect(res.headers["cache-control"]).toContain("no-store");
     }
+  });
+
+  it("legacyUpgradeHtml escapes the version", () => {
+    const html = legacyUpgradeHtml('1.0.0"><script>alert(1)</script>');
+    expect(html).not.toContain("<script>alert");
+    expect(html).toContain("&#60;script&#62;alert(1)&#60;/script&#62;");
   });
 
   it("GET /state.json answers the 0.8.x bootloader probe with {legacy:true}", async () => {
