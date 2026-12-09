@@ -128,4 +128,20 @@ describe("createHttpServer", () => {
       await new Promise<void>((resolve) => control.close(() => resolve()));
     }
   });
+
+  it("the control server sends no CORS headers (browsers cannot read it)", async () => {
+    const control = createHttpServer({ discovery: () => DISCOVERY });
+    const CPORT = 9573;
+    await new Promise<void>((resolve) => control.listen(CPORT, "127.0.0.1", resolve));
+    try {
+      for (const path of ["/pluginos", "/nope"]) {
+        const res = await request(CPORT, "GET", path);
+        expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+      }
+      const pre = await request(CPORT, "OPTIONS", "/pluginos");
+      expect(pre.headers["access-control-allow-origin"]).toBeUndefined();
+    } finally {
+      await new Promise<void>((resolve) => control.close(() => resolve()));
+    }
+  });
 });

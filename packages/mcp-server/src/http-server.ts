@@ -14,10 +14,13 @@ export interface HttpRoutes {
 
 export function createHttpServer(routes: HttpRoutes): Server {
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    // CORS for Figma plugin iframe
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    // CORS for the Figma plugin iframe, on the plugin port only: the
+    // control port serves shims (Node, no CORS) and stays unreadable to pages.
+    if (routes.ui) {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    }
 
     if (req.method === "OPTIONS") {
       res.writeHead(204);

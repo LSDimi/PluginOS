@@ -3,7 +3,7 @@ import { PLUGINOS_PROTOCOL, type IPluginBridge } from "@pluginos/shared";
 import type { Diagnosis } from "../diagnose/scan.js";
 import { createPluginOSServer } from "../server.js";
 import { WsJsonRpcTransport } from "./ws-json-rpc-transport.js";
-import type { UpgradeRouter } from "./upgrade-router.js";
+import { isAllowedAgentOrigin, type UpgradeRouter } from "./upgrade-router.js";
 import { compareVersions } from "../control/handover.js";
 import { SessionRegistry, type Session } from "../sessions/session-registry.js";
 import {
@@ -51,7 +51,7 @@ export class AgentEndpoint {
   }
 
   register(router: UpgradeRouter): void {
-    router.register(AGENT_PATH, this.wss);
+    router.register(AGENT_PATH, this.wss, isAllowedAgentOrigin);
   }
 
   getCount(): number {
