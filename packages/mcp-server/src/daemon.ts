@@ -128,11 +128,15 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
   const controlServer = createHttpServer({ discovery });
   const controlRouter = new UpgradeRouter(controlServer);
   const pluginServer = createHttpServer({ discovery, ui: loadUiContent });
-  const bridge = new WebSocketPluginBridge({ httpServer: pluginServer, portRange: opts.portRange });
-  // Register /agent before binding so a shim that sees our /pluginos answer
-  // can attach immediately.
   const sessions = new SessionRegistry();
   sessions.import(opts.importSessions ?? []);
+  const bridge = new WebSocketPluginBridge({
+    httpServer: pluginServer,
+    portRange: opts.portRange,
+    registry: sessions,
+  });
+  // Register /agent before binding so a shim that sees our /pluginos answer
+  // can attach immediately.
   const agentEndpoint = new AgentEndpoint(bridge, packageVersion, sessions);
   agentEndpoint.register(controlRouter);
 

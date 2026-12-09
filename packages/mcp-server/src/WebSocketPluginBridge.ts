@@ -14,6 +14,7 @@ import type {
 import { parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { describeFiles, NO_PLUGIN_TEXT } from "./targeting.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
+import type { SessionRegistry } from "./sessions/session-registry.js";
 import { getPackageVersion } from "./version.js";
 
 interface ConnectedFile {
@@ -26,6 +27,9 @@ interface ConnectedFile {
   /** Connection order, to break lastUserActivityAt ties. */
   seq: number;
   restConfigured: boolean;
+  editorType: FileInfo["editorType"];
+  /** The Figma tab is hidden: its timers are throttled but it still answers. */
+  background: boolean;
 }
 
 interface PendingRequest {
@@ -38,6 +42,12 @@ interface PendingRequest {
 interface WebSocketServerOptions {
   portRange?: [number, number];
   httpServer?: Server;
+  /** Server-driven ping cadence. Default 30_000. */
+  heartbeatMs?: number;
+  /** A file silent this long is marked stale (still listed and routable). Default 120_000. */
+  staleAfterMs?: number;
+  /** Source of `targetedBy` labels. */
+  registry?: SessionRegistry;
 }
 
 export class WebSocketPluginBridge implements IPluginBridge {
@@ -49,11 +59,20 @@ export class WebSocketPluginBridge implements IPluginBridge {
   private port: number | null = null;
   private pending = new Map<string, PendingRequest>();
   private options: { portRange: [number, number] };
+  private heartbeatMs: number;
+  private staleAfterMs: number;
+  private registry: SessionRegistry | null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  /** Last time each socket said anything (any message counts as alive). */
+  private lastSeen = new Map<WebSocket, number>();
 
   constructor(options?: WebSocketServerOptions) {
     this.options = {
       portRange: options?.portRange ?? [9500, 9510],
     };
+    this.heartbeatMs = options?.heartbeatMs ?? 30_000;
+    this.staleAfterMs = options?.staleAfterMs ?? 120_000;
+    this.registry = options?.registry ?? null;
     this.httpServer = options?.httpServer ?? null;
     if (this.httpServer) {
       this.router = new UpgradeRouter(this.httpServer);
@@ -134,9 +153,25 @@ export class WebSocketPluginBridge implements IPluginBridge {
     });
   }
 
+  private startHeartbeat(): void {
+    if (this.heartbeatTimer || this.heartbeatMs <= 0) return;
+    this.heartbeatTimer = setInterval(() => {
+      const ping = JSON.stringify({ type: "ping", t: Date.now() });
+      for (const ws of this.wss?.clients ?? []) {
+        if (ws.readyState === WebSocket.OPEN) ws.send(ping);
+      }
+    }, this.heartbeatMs);
+    this.heartbeatTimer.unref?.();
+  }
+
   private setupServer(): void {
+    this.startHeartbeat();
     this.wss!.on("connection", (ws) => {
       let fileKey: string | null = null;
+      // Set after we ask this socket to restamp; its duplicate statuses are
+      // ignored until it answers `restamped`.
+      let restamping = false;
+      this.lastSeen.set(ws, Date.now());
 
       // Emit a hello message so the plugin UI can check version compatibility
       // before treating this connection as usable.
@@ -156,8 +191,44 @@ export class WebSocketPluginBridge implements IPluginBridge {
       }
 
       ws.on("message", (data) => {
-        const msg = parseMessage(data.toString());
-        if (!msg) return;
+        this.lastSeen.set(ws, Date.now());
+        const raw = data.toString();
+        const msg = parseMessage(raw);
+        if (!msg) {
+          // parseMessage drops a status without an id; tell the plugin why.
+          try {
+            const o = JSON.parse(raw) as { type?: unknown };
+            if (o && o.type === "status") {
+              ws.send(
+                JSON.stringify({
+                  type: "error",
+                  message: "status needs a non-empty fileId; the file was not registered.",
+                })
+              );
+            }
+          } catch {
+            // not JSON: ignore
+          }
+          return;
+        }
+
+        if (msg.type === "pong") return;
+
+        if (msg.type === "restamped") {
+          restamping = false;
+          const { oldId, newId } = msg;
+          const entry = this.files.get(oldId);
+          if (entry && entry.ws === ws && newId && !this.files.has(newId)) {
+            this.files.delete(oldId);
+            entry.fileKey = newId;
+            this.files.set(newId, entry);
+            fileKey = newId;
+            for (const p of this.pending.values()) {
+              if (p.fileKey === oldId) p.fileKey = newId;
+            }
+          }
+          return;
+        }
 
         if (msg.type === "result") {
           const pending = this.pending.get(msg.id);
@@ -168,9 +239,17 @@ export class WebSocketPluginBridge implements IPluginBridge {
           }
         } else if (msg.type === "status") {
           const status = msg as StatusMessage;
-          // An empty id is a protocol error (spec 6.3): never file it under a placeholder.
-          if (!status.fileId) return;
           const key = status.fileId;
+          // Two tabs claiming one id (a duplicated Figma file): the file that
+          // was here first keeps it; the newcomer is told to take a new one.
+          const holder = this.files.get(key);
+          if (holder && holder.ws !== ws && holder.ws.readyState === WebSocket.OPEN) {
+            if (!restamping) {
+              restamping = true;
+              ws.send(JSON.stringify({ type: "restamp", reason: "duplicate_id" }));
+            }
+            return;
+          }
           const previousKey = fileKey;
           // Identity upgrade: the plugin can legitimately change its reported
           // fileKey mid-connection (e.g. synthetic id -> verified real key
@@ -198,11 +277,14 @@ export class WebSocketPluginBridge implements IPluginBridge {
                 : Date.now(),
             seq: ++this.seq,
             restConfigured: status.rest_configured === true,
+            editorType: status.editorType ?? "figma",
+            background: status.visibility === "hidden",
           });
         }
       });
 
       ws.on("close", () => {
+        this.lastSeen.delete(ws);
         if (fileKey && this.files.get(fileKey)?.ws === ws) {
           this.files.delete(fileKey);
         }
@@ -238,16 +320,21 @@ export class WebSocketPluginBridge implements IPluginBridge {
     return best;
   }
 
+  private isStale(f: ConnectedFile): boolean {
+    const seen = this.lastSeen.get(f.ws) ?? 0;
+    return Date.now() - seen > this.staleAfterMs;
+  }
+
   listFiles(): FileInfo[] {
     return Array.from(this.files.values()).map((f) => ({
       fileId: f.fileKey,
       fileName: f.fileName,
       currentPage: f.currentPage,
-      editorType: "figma" as const,
-      background: false,
-      stale: false,
+      editorType: f.editorType,
+      background: f.background,
+      stale: this.isStale(f),
       lastUserActivityAt: f.lastUserActivityAt,
-      targetedBy: [],
+      targetedBy: this.registry?.targetsOf(f.fileKey) ?? [],
     }));
   }
 
@@ -288,7 +375,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
           return;
         }
       } else if (this.files.size === 1) {
-        file = this.files.values().next().value;
+        file = this.files.values().next().value as ConnectedFile;
       } else {
         reject(
           new Error(
@@ -297,10 +384,6 @@ export class WebSocketPluginBridge implements IPluginBridge {
               : `Several files are connected; name one. Connected files: ${describeFiles(this.listFiles())}.`
           )
         );
-        return;
-      }
-      if (!file) {
-        reject(new Error(NO_PLUGIN_TEXT));
         return;
       }
       const targetKey = file.fileKey;
@@ -321,6 +404,10 @@ export class WebSocketPluginBridge implements IPluginBridge {
   }
 
   async close(): Promise<void> {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     for (const [, p] of this.pending) {
       clearTimeout(p.timer);
       p.reject(new Error("Server closing"));
