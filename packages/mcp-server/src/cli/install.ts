@@ -6,8 +6,14 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { runCursorAgent } from "./agents/cursor.js";
 import { runGenericAgent } from "./agents/generic.js";
+import { getPackageVersion } from "../version.js";
 
 const SUPPORTED_AGENTS = new Set(["cursor", "generic"]);
+
+/** Global-install hint, pinned to the running package version (never @latest). */
+export function npmInstallHint(): string {
+  return `npm install -g pluginos@${getPackageVersion()}`;
+}
 
 export interface RunInstallOptions {
   skipBridge?: boolean;
@@ -144,7 +150,7 @@ export async function runInstall(args: string[], opts: RunInstallOptions = {}): 
     const result = await installBridge();
     if (!result.ok) {
       console.error(`✗ ${result.error}`);
-      console.error("Try: npm install -g pluginos@latest");
+      console.error(`Try: ${npmInstallHint()}`);
       return 1;
     }
 

@@ -2,6 +2,7 @@
 import { readFile, writeFile, rename, mkdir, access } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
+import { getPackageVersion } from "../../version.js";
 
 export interface CursorOptions {
   configPath?: string;
@@ -13,10 +14,12 @@ export interface CursorResult {
   error?: string;
 }
 
-const PLUGINOS_ENTRY = {
-  command: "npx",
-  args: ["-y", "pluginos@latest"],
-} as const;
+function pluginosEntry(): { command: string; args: string[] } {
+  return {
+    command: "npx",
+    args: ["-y", `pluginos@${getPackageVersion()}`],
+  };
+}
 
 function defaultConfigPath(): string {
   return join(homedir(), ".cursor", "mcp.json");
@@ -66,7 +69,7 @@ export async function writeCursorMcpConfig(opts: CursorOptions = {}): Promise<Cu
   }
 
   const mcpServers = (parsed.mcpServers as Record<string, unknown> | undefined) ?? {};
-  mcpServers.pluginos = PLUGINOS_ENTRY;
+  mcpServers.pluginos = pluginosEntry();
   parsed.mcpServers = mcpServers;
 
   await writeAtomically(configPath, JSON.stringify(parsed, null, 2) + "\n");

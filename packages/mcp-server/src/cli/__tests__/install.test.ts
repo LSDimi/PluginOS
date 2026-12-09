@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm, writeFile, readFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installBridge, runInstall, type InstallOptions } from "../install.js";
+import { installBridge, npmInstallHint, runInstall, type InstallOptions } from "../install.js";
 
 const FIXTURE_FILES = {
   "manifest.json": '{"name":"PluginOS Bridge","version":"0.4.4"}',
@@ -152,5 +152,21 @@ describe("runInstall --with-agent", () => {
     expect(code).toBe(0);
     const logOutput = log.mock.calls.map((c: unknown[]) => c.join(" ")).join("\n");
     expect(logOutput).toContain("mcpServers");
+  });
+});
+
+describe("npm install hint", () => {
+  const savedOverride = process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE;
+
+  afterEach(() => {
+    if (savedOverride === undefined) delete process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE;
+    else process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE = savedOverride;
+  });
+
+  it("pins the global install command to the running package version and never @latest", () => {
+    process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE = "9.8.7";
+    const hint = npmInstallHint();
+    expect(hint).toBe("npm install -g pluginos@9.8.7");
+    expect(hint).not.toContain("@latest");
   });
 });
