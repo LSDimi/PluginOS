@@ -172,6 +172,8 @@ export class WebSocketPluginBridge implements IPluginBridge {
       // Set after we ask this socket to restamp; its duplicate statuses are
       // ignored until it answers `restamped`.
       let restamping = false;
+      // Set once we have explained that this file's id cannot change.
+      let sameFileErrorSent = false;
       this.lastSeen.set(ws, Date.now());
 
       // Emit a hello message so the plugin UI can check version compatibility
@@ -211,8 +213,22 @@ export class WebSocketPluginBridge implements IPluginBridge {
         if (msg.type === "pong") return;
 
         if (msg.type === "restamped") {
-          restamping = false;
           const { oldId, newId } = msg;
+          if (newId === oldId) {
+            // The id cannot change (a real file key: the same file is open
+            // twice). Terminal: keep the latch so later statuses do not
+            // re-trigger restamp, and say why once.
+            if (!sameFileErrorSent) {
+              sameFileErrorSent = true;
+              const error: ErrorMessage = {
+                type: "error",
+                message: `This file (${oldId}) is already connected from another tab or app; the same file is open twice, so this copy was not registered.`,
+              };
+              ws.send(JSON.stringify(error));
+            }
+            return;
+          }
+          restamping = false;
           const entry = this.files.get(oldId);
           if (entry && entry.ws === ws && newId && !this.files.has(newId)) {
             this.files.delete(oldId);

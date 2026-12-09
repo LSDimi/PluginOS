@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
+import { FETCH_TIMEOUT_MS } from "../discovery";
 
 /**
  * Tripwire for the bootloader's server-selection policy.
@@ -26,6 +27,12 @@ describe("bootloader discovery policy", () => {
     expect(source).toContain("var PROTOCOL = " + PLUGINOS_PROTOCOL + ";");
     expect(source).toContain("b.product === 'pluginos'");
     expect(source).toContain("b.protocol === PROTOCOL");
+  });
+
+  it("gives each /pluginos probe the same 300 ms timeout as discovery.ts", () => {
+    expect(FETCH_TIMEOUT_MS).toBe(300);
+    expect(source).toContain("var PROBE_TIMEOUT_MS = " + FETCH_TIMEOUT_MS + ";");
+    expect(source).toContain("ctl.abort()");
   });
 
   it("ranks role:daemon first, then newest startedAt", () => {

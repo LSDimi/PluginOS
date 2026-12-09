@@ -124,6 +124,8 @@
         // their stale UI would connect to an old server), so they never count.
         // Must equal PLUGINOS_PROTOCOL in @pluginos/shared (a test enforces it).
         var PROTOCOL = 1;
+        // Same per-probe timeout as discovery.ts FETCH_TIMEOUT_MS (a test enforces it).
+        var PROBE_TIMEOUT_MS = 300;
         function isDaemon(b) {
           return !!b && b.product === 'pluginos' && b.protocol === PROTOCOL &&
             (b.role === 'daemon' || b.role === 'handover') && typeof b.startedAt === 'number';
@@ -134,10 +136,13 @@
           // If no 1.x daemon answers, keep this bootloader setup screen (it
           // has the install instructions and a Retry button).
           Promise.all(attempts.map(function (port) {
-            return fetch('http://localhost:' + port + '/pluginos', { mode: 'cors' })
+            var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timer = ctl ? setTimeout(function () { ctl.abort(); }, PROBE_TIMEOUT_MS) : null;
+            return fetch('http://localhost:' + port + '/pluginos', { mode: 'cors', signal: ctl ? ctl.signal : undefined })
               .then(function (r) { return r.ok ? r.json() : null; })
               .then(function (b) { return isDaemon(b) ? { port: port, role: b.role, startedAt: b.startedAt } : null; })
-              .catch(function () { return null; });
+              .catch(function () { return null; })
+              .then(function (found) { if (timer) clearTimeout(timer); return found; });
           })).then(function (probed) {
             var found = [];
             for (var i = 0; i < probed.length; i++) if (probed[i] !== null) found.push(probed[i]);

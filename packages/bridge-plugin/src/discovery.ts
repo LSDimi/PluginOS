@@ -23,7 +23,7 @@ export async function fetchDiscovery(port: number): Promise<DiscoveryInfo | null
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/pluginos`, {
+      const res = await fetch(`http://localhost:${port}/pluginos`, {
         signal: controller.signal,
       });
       if (!res.ok) return null;

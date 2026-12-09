@@ -2,9 +2,8 @@ import { getOperation, listOperations } from "./operations/index";
 import { createOperationContext, resolvePageTarget } from "./operations/context";
 import { safeSerialize } from "./utils/serializer";
 import { handleOpenExternal } from "./handlers/open-external";
-import { resolveFileId, restampFileId } from "./utils/file-identity";
 import { getPat, setPat, clearPat } from "./utils/pat";
-import type { EditorType, StatusMessage } from "@pluginos/shared";
+import { createStatusReporter } from "./status";
 
 // Show the UI (which handles WebSocket)
 figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
@@ -22,58 +21,14 @@ function sendFileName(): void {
 sendTheme();
 sendFileName();
 
-// --- Presence ---------------------------------------------------------------
-// Opening the plugin counts as user activity.
-let lastUserActivityAt = Date.now();
-// Reported by the UI from document.visibilityState.
-let visibility: "visible" | "hidden" = "visible";
-// Set only if a restamp could not be persisted (read-only file), so this
-// session keeps reporting the id the server agreed to.
-let fileIdOverride: string | null = null;
-// Selection changes are frequent; re-send status at most this often for them.
-const ACTIVITY_STATUS_MIN_INTERVAL_MS = 2000;
-let lastActivityStatusAt = 0;
+// File status, presence and duplicate-id restamp (see status.ts).
+const status = createStatusReporter(figma, {
+  post: (msg) => figma.ui.postMessage(msg),
+  restConfigured: async () => (await getPat(figma)) !== null,
+});
 
-function currentFileId(): string {
-  return fileIdOverride ?? resolveFileId(figma);
-}
-
-export function buildStatus(restConfigured: boolean): StatusMessage {
-  return {
-    type: "status",
-    fileId: currentFileId(),
-    fileName: figma.root.name,
-    currentPage: figma.currentPage.name,
-    editorType: figma.editorType as EditorType,
-    visibility,
-    lastUserActivityAt,
-    rest_configured: restConfigured,
-  };
-}
-
-// Send file status to MCP server on connection and whenever presence changes.
-async function sendFileStatus(): Promise<void> {
-  const restConfigured = (await getPat(figma)) !== null;
-  figma.ui.postMessage({ type: "ws-send", payload: buildStatus(restConfigured) });
-}
-
-function markUserActivity(): void {
-  lastUserActivityAt = Date.now();
-}
-
-// Duplicate id (a duplicated Figma file carries the original's stamp): take a
-// fresh id, tell the server, then register again under the new id.
-async function handleRestamp(): Promise<void> {
-  const { oldId, newId } = restampFileId(figma);
-  if (newId === oldId) {
-    // A real figma.fileKey cannot be changed; re-registering would only loop.
-    console.warn("[PluginOS] Server reported a duplicate file id that cannot be changed:", oldId);
-    figma.ui.postMessage({ type: "ws-send", payload: { type: "restamped", oldId, newId } });
-    return;
-  }
-  fileIdOverride = resolveFileId(figma) === newId ? null : newId;
-  figma.ui.postMessage({ type: "ws-send", payload: { type: "restamped", oldId, newId } });
-  await sendFileStatus();
+function sendFileStatus(): Promise<void> {
+  return status.sendStatus();
 }
 
 // Handle messages from the UI (which come from the WebSocket)
@@ -121,18 +76,14 @@ figma.ui.onmessage = async (msg: any) => {
   }
 
   if (msg.type === "visibility") {
-    const next = msg.visibility === "hidden" ? "hidden" : "visible";
-    if (next !== visibility) {
-      visibility = next;
-      await sendFileStatus();
-    }
+    await status.setVisibility(msg.visibility === "hidden" ? "hidden" : "visible");
     return;
   }
 
   if (msg.type === "ws-message") {
     const data = msg.payload;
     if (data && data.type === "restamp") {
-      await handleRestamp();
+      await status.handleRestamp();
       return;
     }
     await handleServerMessage(data);
@@ -236,21 +187,10 @@ if (typeof self !== "undefined" && "addEventListener" in self) {
 }
 
 // Update status when page changes (also user activity).
-figma.on("currentpagechange", () => {
-  markUserActivity();
-  lastActivityStatusAt = Date.now();
-  void sendFileStatus();
-});
+figma.on("currentpagechange", () => void status.onPageChange());
 
-// Selection changes are user activity; throttled by timestamp, not a timer
-// (timers are clamped in background tabs).
-figma.on("selectionchange", () => {
-  markUserActivity();
-  if (lastUserActivityAt - lastActivityStatusAt >= ACTIVITY_STATUS_MIN_INTERVAL_MS) {
-    lastActivityStatusAt = lastUserActivityAt;
-    void sendFileStatus();
-  }
-});
+// Selection changes are user activity (status re-send is throttled).
+figma.on("selectionchange", () => void status.onSelectionChange());
 
 // NOTE: figma.on("documentchange", ...) requires figma.loadAllPagesAsync() first
 // when the manifest uses documentAccess: "dynamic-page" (which we do). The filename

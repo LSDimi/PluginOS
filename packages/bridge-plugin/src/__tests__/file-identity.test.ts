@@ -86,3 +86,36 @@ describe("restampFileId (duplicate id)", () => {
     expect(f._store[STAMPED_NAME_PLUGINDATA]).toBe("Design file");
   });
 });
+
+describe("read-only files keep one id per plugin run", () => {
+  function readOnly(f: any) {
+    f.root.setPluginData = () => {
+      throw new Error("read-only file");
+    };
+    return f;
+  }
+
+  it("returns the same synthetic id on every call when it cannot be persisted", () => {
+    const f = readOnly(mockFigma(undefined));
+    const first = resolveFileId(f);
+    expect(first).toMatch(/^syn_[a-z0-9]{8}$/);
+    expect(resolveFileId(f)).toBe(first);
+    expect(resolveFileId(f)).toBe(first);
+  });
+
+  it("restamp on a read-only file reports the cached id as old and keeps the new one", () => {
+    const f = mockFigma(undefined);
+    f.root.setPluginData(SYNTHETIC_ID_PLUGINDATA, "syn_copied1");
+    readOnly(f);
+    const { oldId, newId } = restampFileId(f);
+    expect(oldId).toBe("syn_copied1");
+    expect(newId).not.toBe(oldId);
+    expect(resolveFileId(f)).toBe(newId);
+    expect(resolveFileId(f)).toBe(newId);
+  });
+
+  it("restamp leaves a real fileKey alone", () => {
+    const f = mockFigma("realkey123");
+    expect(restampFileId(f)).toEqual({ oldId: "realkey123", newId: "realkey123" });
+  });
+});

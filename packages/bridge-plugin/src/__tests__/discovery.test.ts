@@ -42,7 +42,7 @@ describe("fetchDiscovery", () => {
     const fetchMock = fetch as unknown as FetchMock;
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => body });
     expect(await fetchDiscovery(9502)).toEqual(body);
-    expect(String(fetchMock.mock.calls[0][0])).toBe("http://127.0.0.1:9502/pluginos");
+    expect(String(fetchMock.mock.calls[0][0])).toBe("http://localhost:9502/pluginos");
   });
 
   it("returns null on a non-200 response", async () => {

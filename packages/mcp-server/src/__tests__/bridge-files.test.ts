@@ -104,6 +104,29 @@ describe("bridge files by id", () => {
     expect(one.msgs.some((m) => m.id === "r1")).toBe(true);
   });
 
+  it("restamped with an unchanged id is terminal: latch kept, one error frame", async () => {
+    bridge = new WebSocketPluginBridge({ portRange: [9796, 9796] });
+    const port = await bridge.start();
+    const one = await open(port);
+    const two = await open(port);
+    one.ws.send(status("realkey"));
+    await until(() => bridge.listFiles().length === 1);
+    two.ws.send(status("realkey"));
+    await until(() => two.msgs.some((m) => m.type === "restamp"));
+    two.ws.send(JSON.stringify({ type: "restamped", oldId: "realkey", newId: "realkey" }));
+    await until(() => two.msgs.some((m) => m.type === "error"));
+    // Later statuses must neither re-trigger restamp nor repeat the error.
+    two.ws.send(status("realkey"));
+    two.ws.send(JSON.stringify({ type: "restamped", oldId: "realkey", newId: "realkey" }));
+    two.ws.send(status("realkey"));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(two.msgs.filter((m) => m.type === "restamp")).toHaveLength(1);
+    const errors = two.msgs.filter((m) => m.type === "error");
+    expect(errors).toHaveLength(1);
+    expect(String(errors[0].message)).toMatch(/open twice/);
+    expect(bridge.listFiles()).toHaveLength(1);
+  });
+
   it("an empty fileId gets an error frame and is never listed", async () => {
     bridge = new WebSocketPluginBridge({ portRange: [9792, 9792] });
     const port = await bridge.start();
