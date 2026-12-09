@@ -64,6 +64,7 @@ describe("createHttpServer", () => {
       expect(res.headers["content-type"]).toContain("text/html");
       expect(res.body).toContain("PluginOS 1.0 needs the updated Figma plugin");
       expect(res.body).not.toBe(UI_CONTENT);
+      expect(res.headers["cache-control"]).toContain("no-store");
     }
   });
 
@@ -71,6 +72,7 @@ describe("createHttpServer", () => {
     const res = await request(PORT, "GET", "/state.json");
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ legacy: true });
+    expect(res.headers["access-control-allow-origin"]).toBe("*");
   });
 
   it("GET /health returns JSON status ok", async () => {
