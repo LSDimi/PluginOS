@@ -30,6 +30,7 @@ const targets = [
     path: "packages/claude-plugin/.claude-plugin/plugin.json",
     field: "version",
   },
+  { label: ".cursor-plugin/plugin.json", path: ".cursor-plugin/plugin.json", field: "version" },
   {
     label: "packages/mcp-server/dxt/manifest.json",
     path: "packages/mcp-server/dxt/manifest.json",
@@ -60,6 +61,11 @@ const pinSources = [
     path: "packages/claude-plugin/.mcp.json",
     args: (j) => j?.mcpServers?.pluginos?.args,
   },
+  {
+    label: ".cursor-plugin/mcp.json (args)",
+    path: ".cursor-plugin/mcp.json",
+    args: (j) => j?.mcpServers?.pluginos?.args,
+  },
 ];
 for (const p of pinSources) {
   const json = JSON.parse(fs.readFileSync(path.join(repoRoot, p.path), "utf8"));
@@ -75,6 +81,25 @@ readings.push({
   label: "packages/mcp-server/server.json (packages[0])",
   version: registryJson?.packages?.[0]?.version ?? "(missing)",
 });
+
+// README "Add to Cursor" deeplink must decode to the pinned version.
+{
+  const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
+  const m = readme.match(
+    /cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?[^)\s]*config=([^)\s&]+)/
+  );
+  let version = "(missing)";
+  if (m) {
+    try {
+      const cfg = JSON.parse(Buffer.from(decodeURIComponent(m[1]), "base64").toString("utf8"));
+      const spec = (cfg.args || []).find((a) => /^pluginos@/.test(a));
+      version = spec ? spec.slice("pluginos@".length) : "(unpinned)";
+    } catch {
+      version = "(undecodable)";
+    }
+  }
+  readings.push({ label: "README.md (Add to Cursor deeplink)", version });
+}
 
 const versions = new Set(readings.map((r) => r.version));
 

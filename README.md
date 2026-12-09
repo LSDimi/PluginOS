@@ -53,6 +53,12 @@ Using Cursor or Claude Code CLI? Open the section below for the right config.
 
 Then paste the Tier 1 rules below into `.cursorrules` so Cursor prefers PluginOS over the generic Figma MCP.
 
+<!-- cursor-deeplink:start -->
+
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](cursor://anysphere.cursor-deeplink/mcp/install?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuMSJdfQ%3D%3D)
+
+<!-- cursor-deeplink:end -->
+
 **Claude Code (CLI — engineers):**
 
 ```bash

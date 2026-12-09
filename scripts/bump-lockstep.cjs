@@ -4,7 +4,8 @@
  * MCP server, propagate the same version string to every file that pins the
  * pluginos version: peer package.json manifests and the DXT manifest (both
  * the top-level `version` and its `server.mcp_config.args` pin) and the Claude
- * Code plugin `.mcp.json` pin.
+ * Code plugin `.mcp.json` pin, the Cursor plugin manifest/MCP pin and the README
+ * "Add to Cursor" deeplink.
  *
  * Note: the Figma plugin UI (`bridge-plugin/src/ui-entry.ts` and
  * `bootloader.html`) reads `mcp-server/package.json#version` at webpack
@@ -20,6 +21,7 @@ const newVersion = require(path.join(repoRoot, "packages/mcp-server/package.json
 const packageTargets = [
   "packages/claude-plugin/package.json",
   "packages/claude-plugin/.claude-plugin/plugin.json",
+  ".cursor-plugin/plugin.json",
   "packages/shared/package.json",
   "packages/bridge-plugin/package.json",
 ];
@@ -64,10 +66,30 @@ if (Array.isArray(serverJson.packages) && serverJson.packages[0]) {
 fs.writeFileSync(serverJsonAbs, JSON.stringify(serverJson, null, 2) + "\n");
 console.log(`Bumped ${serverJsonRel} → ${newVersion}`);
 
+// Cursor plugin MCP config: same exact pin as the Claude plugin.
+const cursorMcpRel = ".cursor-plugin/mcp.json";
+const cursorMcpAbs = path.join(repoRoot, cursorMcpRel);
+const cursorMcp = JSON.parse(fs.readFileSync(cursorMcpAbs, "utf8"));
+cursorMcp.mcpServers.pluginos.args = ["-y", `pluginos@${newVersion}`];
+fs.writeFileSync(cursorMcpAbs, JSON.stringify(cursorMcp, null, 2) + "\n");
+console.log(`Bumped ${cursorMcpRel} → pluginos@${newVersion}`);
+
+// README "Add to Cursor" deeplink (marker block).
+require("./cursor-deeplink.cjs").writeReadme(newVersion);
+
 // JSON.stringify output differs from prettier's layout; reformat so format:check stays green.
 require("node:child_process").execFileSync(
   "npx",
-  ["prettier", "--write", mcpRel, dxtManifestRel, serverJsonRel],
+  [
+    "prettier",
+    "--write",
+    mcpRel,
+    dxtManifestRel,
+    serverJsonRel,
+    cursorMcpRel,
+    ".cursor-plugin/plugin.json",
+    "README.md",
+  ],
   {
     cwd: repoRoot,
     stdio: "inherit",
