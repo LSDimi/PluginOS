@@ -91,7 +91,7 @@ Manual equivalent: `npx pluginos@latest install` to refresh both halves.
 PluginOS scans plugin ports 9500–9510 and uses control port 9499 (override with `PLUGINOS_CONTROL_PORT`). Run `npx pluginos doctor` to see what is holding them.
 
 **Multiple Figma files connected.**
-Each agent session has its own target file. Run `list_files` to see what's connected, then pick one by name: `list_files {use: "<name>"}`, or pass `file` on `run_operation` / `execute_figma`. No Figma URLs needed. A session never writes to a file it didn't choose; with several files open and no target, writes ask (or error) and reads use the most recently active file with a note. Files keep working in background Figma tabs.
+Each agent session has its own target file. Run `list_files` to see what's connected, then pick one by name: `list_files {use: "<name>"}`, or pass `file` on `run_operation` / `execute_figma`. No Figma URLs needed. A session never writes to another session's file unless it names that file: it writes only to the file it chose, or to the only open file when no other session targets it. A target that is reconnecting is waited for, never swapped, and if a different file turns up under the target's id (a duplicated file) writes stop until it is chosen again. With several files open and no target, writes ask (or error) and reads use the most recently active file with a note. Files keep working in background Figma tabs.
 
 **Stale pins, old extensions, or legacy 0.x servers.**
 Run `npx pluginos doctor`. It explains what is out of date, and `npx pluginos doctor --fix` repairs it after a y/n prompt per item (terminal only). `get_status` also explains legacy servers when no file is connected.

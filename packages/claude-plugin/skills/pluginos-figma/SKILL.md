@@ -33,6 +33,7 @@ Then prefer `pluginos.*`:
 Before calling any PluginOS op, decide scope:
 
 - **Which file?** Never needs a URL. Call `list_files`, then pick by name: `list_files {use: "<name>"}` (sticky for this session) or `file: "<name>"` on `run_operation`/`execute_figma`. With several files open and no target, writes ask or error; reads use the most recently active file and say so. Never write to a file the user did not choose.
+- Always pass `file` on writes; if the user pastes a Figma URL, match the file by name via `list_files`.
 - **User has a selection in Figma + scoped prompt** ("check contrast on this frame"): call with `scope: "selection"`.
 - **User has a selection + generic prompt** ("audit the design"): ASK — "Check just your current selection, or the full page?"
 - **No selection + scoped prompt to page** ("audit the whole page"): call with `scope: "page"`. Expect `requires_confirm` for large pages (see Response handling).
