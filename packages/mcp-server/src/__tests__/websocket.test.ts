@@ -48,7 +48,7 @@ describe("WebSocketPluginBridge", () => {
     client.send(
       JSON.stringify({
         type: "status",
-        fileKey: "file1",
+        fileId: "file1",
         fileName: "Test File",
         currentPage: "Page 1",
       })
@@ -71,13 +71,13 @@ describe("WebSocketPluginBridge", () => {
     const client1 = new WebSocket("ws://localhost:9552");
     await new Promise<void>((r) => client1.on("open", r));
     client1.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "File 1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "File 1", currentPage: "P1" })
     );
 
     const client2 = new WebSocket("ws://localhost:9552");
     await new Promise<void>((r) => client2.on("open", r));
     client2.send(
-      JSON.stringify({ type: "status", fileKey: "file2", fileName: "File 2", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file2", fileName: "File 2", currentPage: "P1" })
     );
 
     await new Promise((r) => setTimeout(r, 50));
@@ -99,7 +99,7 @@ describe("WebSocketPluginBridge", () => {
     const client = new WebSocket("ws://localhost:9553");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "F1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "F1", currentPage: "P1" })
     );
 
     client.on("message", (data) => {
@@ -128,7 +128,7 @@ describe("WebSocketPluginBridge", () => {
     const client = new WebSocket("ws://localhost:9554");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "F1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "F1", currentPage: "P1" })
     );
 
     await new Promise((r) => setTimeout(r, 50));
@@ -158,13 +158,13 @@ describe("WebSocketPluginBridge", () => {
     const client1 = new WebSocket("ws://localhost:9557");
     await new Promise<void>((r) => client1.on("open", r));
     client1.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "File 1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "File 1", currentPage: "P1" })
     );
 
     const client2 = new WebSocket("ws://localhost:9557");
     await new Promise<void>((r) => client2.on("open", r));
     client2.send(
-      JSON.stringify({ type: "status", fileKey: "file2", fileName: "File 2", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file2", fileName: "File 2", currentPage: "P1" })
     );
 
     // client2 responds to operations, but only AFTER a delay so file1 can disconnect first
@@ -207,7 +207,7 @@ describe("WebSocketPluginBridge", () => {
     client.send(
       JSON.stringify({
         type: "status",
-        fileKey: "abc123",
+        fileId: "abc123",
         fileName: "My Design",
         currentPage: "Page 1",
       })

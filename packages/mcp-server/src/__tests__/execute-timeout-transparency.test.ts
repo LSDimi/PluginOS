@@ -23,9 +23,18 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
       connectedFiles: 1,
       rest: "not_configured",
     }),
-    listFiles: vi
-      .fn<IPluginBridge["listFiles"]>()
-      .mockReturnValue([{ fileKey: "mock-file", fileName: "Mock File", currentPage: "Page 1" }]),
+    listFiles: vi.fn<IPluginBridge["listFiles"]>().mockReturnValue([
+      {
+        fileId: "mock-file",
+        fileName: "Mock File",
+        currentPage: "Page 1",
+        editorType: "figma" as const,
+        background: false,
+        stale: false,
+        lastUserActivityAt: 0,
+        targetedBy: [],
+      },
+    ]),
     isConnected: vi.fn<IPluginBridge["isConnected"]>().mockReturnValue(true),
     ...overrides,
   };

@@ -1,9 +1,14 @@
 import type { ServerToPluginMessage, ResultMessage } from "./protocol.js";
 
 export interface FileInfo {
-  fileKey: string;
+  fileId: string;
   fileName: string;
   currentPage: string;
+  editorType: "figma" | "figjam" | "slides" | "buzz" | "dev";
+  background: boolean;
+  stale: boolean;
+  lastUserActivityAt: number;
+  targetedBy: string[];
 }
 
 export interface BridgeStatus {
@@ -20,12 +25,12 @@ export interface IPluginBridge {
   sendAndWait(
     message: ServerToPluginMessage,
     timeout?: number,
-    fileKey?: string
+    fileId?: string
   ): Promise<ResultMessage>;
 
   getStatus(): BridgeStatus;
 
   listFiles(): FileInfo[];
 
-  isConnected(fileKey?: string): boolean;
+  isConnected(fileId?: string): boolean;
 }

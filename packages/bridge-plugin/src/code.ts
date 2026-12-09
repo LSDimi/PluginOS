@@ -32,7 +32,10 @@ async function sendFileStatus(): Promise<void> {
     type: "ws-send",
     payload: {
       type: "status",
-      fileKey,
+      fileId: fileKey,
+      editorType: figma.editorType,
+      visibility: "visible",
+      lastUserActivityAt: Date.now(),
       fileName,
       currentPage,
       rest_configured: restConfigured,

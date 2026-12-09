@@ -23,9 +23,18 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
       connectedFiles: 1,
       rest: "not_configured",
     }),
-    listFiles: vi
-      .fn<IPluginBridge["listFiles"]>()
-      .mockReturnValue([{ fileKey: "mock-file", fileName: "Mock File", currentPage: "Page 1" }]),
+    listFiles: vi.fn<IPluginBridge["listFiles"]>().mockReturnValue([
+      {
+        fileId: "mock-file",
+        fileName: "Mock File",
+        currentPage: "Page 1",
+        editorType: "figma" as const,
+        background: false,
+        stale: false,
+        lastUserActivityAt: 0,
+        targetedBy: [],
+      },
+    ]),
     isConnected: vi.fn<IPluginBridge["isConnected"]>().mockReturnValue(true),
     ...overrides,
   };
@@ -540,9 +549,36 @@ describe("list_files tool", () => {
 
   it("returns multiple files with correct total", async () => {
     const files = [
-      { fileKey: "file-a", fileName: "File A", currentPage: "Page 1" },
-      { fileKey: "file-b", fileName: "File B", currentPage: "Page 2" },
-      { fileKey: "file-c", fileName: "File C", currentPage: "Page 1" },
+      {
+        fileId: "file-a",
+        fileName: "File A",
+        currentPage: "Page 1",
+        editorType: "figma" as const,
+        background: false,
+        stale: false,
+        lastUserActivityAt: 0,
+        targetedBy: [],
+      },
+      {
+        fileId: "file-b",
+        fileName: "File B",
+        currentPage: "Page 2",
+        editorType: "figma" as const,
+        background: false,
+        stale: false,
+        lastUserActivityAt: 0,
+        targetedBy: [],
+      },
+      {
+        fileId: "file-c",
+        fileName: "File C",
+        currentPage: "Page 1",
+        editorType: "figma" as const,
+        background: false,
+        stale: false,
+        lastUserActivityAt: 0,
+        targetedBy: [],
+      },
     ];
     const bridge = createMockBridge({
       listFiles: vi.fn().mockReturnValue(files),

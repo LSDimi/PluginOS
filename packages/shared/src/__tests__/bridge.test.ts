@@ -19,8 +19,13 @@ describe("IPluginBridge types", () => {
   });
 
   it("FileInfo has the expected shape", () => {
-    expectTypeOf<FileInfo>().toHaveProperty("fileKey");
+    expectTypeOf<FileInfo>().toHaveProperty("fileId");
     expectTypeOf<FileInfo>().toHaveProperty("fileName");
     expectTypeOf<FileInfo>().toHaveProperty("currentPage");
+    expectTypeOf<FileInfo>().toHaveProperty("editorType");
+    expectTypeOf<FileInfo>().toHaveProperty("background");
+    expectTypeOf<FileInfo>().toHaveProperty("stale");
+    expectTypeOf<FileInfo>().toHaveProperty("lastUserActivityAt");
+    expectTypeOf<FileInfo>().toHaveProperty("targetedBy");
   });
 });

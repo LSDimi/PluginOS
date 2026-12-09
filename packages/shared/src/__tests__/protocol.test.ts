@@ -40,7 +40,7 @@ describe("protocol", () => {
   it("creates a status message", () => {
     const msg = createStatusMessage("abc123", "My File", "Page 1");
     expect(msg.type).toBe("status");
-    expect(msg.fileKey).toBe("abc123");
+    expect(msg.fileId).toBe("abc123");
   });
 
   it("parses a valid JSON message", () => {

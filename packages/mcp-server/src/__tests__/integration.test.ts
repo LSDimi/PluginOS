@@ -17,7 +17,7 @@ describe("MCP Server ↔ Plugin integration", () => {
     mockPlugin.send(
       JSON.stringify({
         type: "status",
-        fileKey: "test123",
+        fileId: "test123",
         fileName: "Test File",
         currentPage: "Page 1",
       })
@@ -110,7 +110,7 @@ describe("MCP Server ↔ Plugin integration", () => {
   it("lists connected files", () => {
     const files = server.listFiles();
     expect(files).toHaveLength(1);
-    expect(files[0].fileKey).toBe("test123");
+    expect(files[0].fileId).toBe("test123");
     expect(files[0].fileName).toBe("Test File");
   });
 

@@ -3,6 +3,8 @@ import type { Server } from "http";
 import type {
   ServerToPluginMessage,
   ResultMessage,
+  RunOperationMessage,
+  ExecuteMessage,
   StatusMessage,
   IPluginBridge,
   BridgeStatus,
@@ -155,7 +157,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
           }
         } else if (msg.type === "status") {
           const status = msg as StatusMessage;
-          const key = status.fileKey || "unknown";
+          const key = status.fileId || "unknown";
           const previousKey = fileKey;
           // Identity upgrade: the plugin can legitimately change its reported
           // fileKey mid-connection (e.g. synthetic id -> verified real key
@@ -225,9 +227,14 @@ export class WebSocketPluginBridge implements IPluginBridge {
 
   listFiles(): FileInfo[] {
     return Array.from(this.files.values()).map((f) => ({
-      fileKey: f.fileKey,
+      fileId: f.fileKey,
       fileName: f.fileName,
       currentPage: f.currentPage,
+      editorType: "figma" as const,
+      background: false,
+      stale: false,
+      lastUserActivityAt: f.lastActivity,
+      targetedBy: [],
     }));
   }
 
@@ -266,8 +273,9 @@ export class WebSocketPluginBridge implements IPluginBridge {
       file.lastActivity = Date.now();
       this.activeFileKey = targetKey;
 
+      const requestId = (message as RunOperationMessage | ExecuteMessage).id;
       const timer = setTimeout(() => {
-        this.pending.delete(message.id);
+        this.pending.delete(requestId);
         reject(new Error(`Operation timed out after ${timeout}ms`));
       }, timeout);
 
@@ -277,7 +285,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
         }
         resolve(r);
       };
-      this.pending.set(message.id, { resolve: resolveWithNote, reject, timer, fileKey: targetKey });
+      this.pending.set(requestId, { resolve: resolveWithNote, reject, timer, fileKey: targetKey });
       file.ws.send(JSON.stringify(message));
     });
   }

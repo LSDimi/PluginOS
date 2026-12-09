@@ -51,7 +51,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client = new WebSocket("ws://localhost:9545");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "f1", fileName: "F1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "f1", fileName: "F1", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -79,7 +79,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client1 = new WebSocket("ws://localhost:9546");
     await new Promise<void>((r) => client1.on("open", r));
     client1.send(
-      JSON.stringify({ type: "status", fileKey: "file1", fileName: "File 1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file1", fileName: "File 1", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -87,7 +87,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client2 = new WebSocket("ws://localhost:9546");
     await new Promise<void>((r) => client2.on("open", r));
     client2.send(
-      JSON.stringify({ type: "status", fileKey: "file2", fileName: "File 2", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "file2", fileName: "File 2", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -113,7 +113,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client = new WebSocket("ws://localhost:9547");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "solo", fileName: "Solo", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "solo", fileName: "Solo", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -148,7 +148,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client = new WebSocket("ws://localhost:9536");
     await new Promise<void>((r) => client.on("open", r));
     client.send(
-      JSON.stringify({ type: "status", fileKey: "real", fileName: "Real", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "real", fileName: "Real", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -179,14 +179,14 @@ describe("WebSocketPluginBridge edge cases", () => {
     const client1 = new WebSocket("ws://localhost:9563");
     await new Promise<void>((r) => client1.on("open", r));
     client1.send(
-      JSON.stringify({ type: "status", fileKey: "real1", fileName: "Real 1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "real1", fileName: "Real 1", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
     const client2 = new WebSocket("ws://localhost:9563");
     await new Promise<void>((r) => client2.on("open", r));
     client2.send(
-      JSON.stringify({ type: "status", fileKey: "real2", fileName: "Real 2", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "real2", fileName: "Real 2", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
@@ -224,13 +224,13 @@ describe("WebSocketPluginBridge edge cases", () => {
 
     // Same socket later reports the verified real key
     client.send(
-      JSON.stringify({ type: "status", fileKey: "KEY123", fileName: "F1", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "KEY123", fileName: "F1", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
     const files = server.listFiles();
     expect(files).toHaveLength(1);
-    expect(files[0].fileKey).toBe("KEY123");
+    expect(files[0].fileId).toBe("KEY123");
     expect(server.getStatus().connectedFiles).toBe(1);
 
     client.close();
@@ -256,7 +256,7 @@ describe("WebSocketPluginBridge edge cases", () => {
 
     // Server should still be functioning — send valid status
     client.send(
-      JSON.stringify({ type: "status", fileKey: "ok", fileName: "OK", currentPage: "P1" })
+      JSON.stringify({ type: "status", fileId: "ok", fileName: "OK", currentPage: "P1" })
     );
     await new Promise((r) => setTimeout(r, 50));
 
