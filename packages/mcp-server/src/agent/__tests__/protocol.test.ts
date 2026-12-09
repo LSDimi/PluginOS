@@ -10,14 +10,16 @@ import {
 
 describe("agent protocol", () => {
   it("exposes protocol constants", () => {
-    expect(AGENT_PROTOCOL_VERSION).toBe(1);
+    expect(AGENT_PROTOCOL_VERSION).toBe(2);
     expect(AGENT_PATH).toBe("/agent");
   });
 
   it("creates an AGENT_HELLO with the current protocol version", () => {
     expect(createAgentHello("0.6.0")).toEqual({
       type: "AGENT_HELLO",
-      agentProtocol: 1,
+      agentProtocol: 2,
+      protocol: 1,
+      packageVersion: "0.6.0",
       shimVersion: "0.6.0",
     });
     expect(createAgentHello("0.6.0", "session-a").sessionLabel).toBe("session-a");
@@ -26,7 +28,9 @@ describe("agent protocol", () => {
   it("creates a DAEMON_HELLO", () => {
     expect(createDaemonHello("0.6.0")).toEqual({
       type: "DAEMON_HELLO",
-      agentProtocol: 1,
+      agentProtocol: 2,
+      protocol: 1,
+      packageVersion: "0.6.0",
       serverVersion: "0.6.0",
     });
   });
@@ -61,6 +65,13 @@ describe("agent protocol", () => {
       )
     ).toBeNull();
     expect(parseAgentMessage('{"type":"DAEMON_HELLO"}')).toBeNull();
+    // v2: protocol and packageVersion are required on both hellos.
+    expect(
+      parseAgentMessage('{"type":"AGENT_HELLO","agentProtocol":2,"shimVersion":"1.0.0"}')
+    ).toBeNull();
+    expect(
+      parseAgentMessage('{"type":"DAEMON_HELLO","agentProtocol":2,"serverVersion":"1.0.0"}')
+    ).toBeNull();
     expect(
       parseAgentMessage('{"type":"DAEMON_HELLO","agentProtocol":"1","serverVersion":"0.7.0"}')
     ).toBeNull();

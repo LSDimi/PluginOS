@@ -6,13 +6,20 @@ import type { DaemonLink } from "./daemon-link.js";
 export interface LinkManagerDeps {
   decideRole: () => Promise<RoleDecision>;
   connectLink: (port: number) => Promise<DaemonLink>;
-  startDaemon: () => Promise<DaemonHandle | { attachInsteadPort: number } | null>;
+  startDaemon: () => Promise<DaemonHandle | { mode: "busy" }>;
   onRelink?: () => void;
   retryDelayMs?: number;
   jitterMs?: () => number;
+  /** Background re-probe interval while blocked (default 30 s). */
+  reprobeMs?: number;
 }
 
 const START_BUDGET_MS = 20_000;
+const BLOCKED_REPROBE_MS = 30_000;
+
+type BlockingDecision = Extract<RoleDecision, { mode: "incompatible" } | { mode: "foreign" }>;
+
+type Attempt = "linked" | "failed" | "blocked";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -32,6 +39,8 @@ export class LinkManager {
   private stopped = false;
   private looping = false;
   private starting = false;
+  private blocked: BlockingDecision | null = null;
+  private reprobeTimer: NodeJS.Timeout | null = null;
 
   constructor(private deps: LinkManagerDeps) {}
 
@@ -41,7 +50,12 @@ export class LinkManager {
     try {
       const deadline = Date.now() + START_BUDGET_MS;
       while (!this.stopped && Date.now() < deadline) {
-        if (await this.tryEstablish()) return;
+        const attempt = await this.tryEstablish();
+        if (attempt === "linked") return;
+        if (attempt === "blocked") {
+          this.scheduleReprobe();
+          return;
+        }
         await sleep(this.jitter());
       }
       if (!this.stopped) void this.backgroundLoop();
@@ -54,12 +68,20 @@ export class LinkManager {
     return this.deps.jitterMs ? this.deps.jitterMs() : 100 + Math.random() * 250;
   }
 
-  private async tryEstablish(): Promise<boolean> {
+  private async tryEstablish(): Promise<Attempt> {
     let startedDaemon: DaemonHandle | null = null;
     try {
       const decision = await this.deps.decideRole();
+      if (decision.mode === "incompatible" || decision.mode === "foreign") {
+        // Terminal until a background re-probe sees the port change hands:
+        // never start a competing daemon, never guess another port.
+        this.blocked = decision;
+        this.flushWaiters();
+        return "blocked";
+      }
+      this.blocked = null;
       if (decision.mode === "attach") {
-        return await this.attach(decision.port);
+        return (await this.attach(decision.port)) ? "linked" : "failed";
       }
       if (this.daemon !== null) {
         // We already host a daemon in this process (the loopback link just
@@ -67,40 +89,61 @@ export class LinkManager {
         // instead of starting a second in-process daemon: the first one
         // would eventually hit its zero-agent grace and exit(0), killing
         // this live session's stdio.
-        return await this.attach(this.daemon.port);
+        return (await this.attach(this.daemon.controlPort)) ? "linked" : "failed";
       }
       const started = await this.deps.startDaemon();
       if (this.stopped) {
         // stop()/handleStdioClosed() raced the bind: tear down what we just
         // started before anyone can observe it.
-        if (started && !("attachInsteadPort" in started)) {
-          await started.close().catch(() => {});
-        }
-        return false;
+        if (!("mode" in started)) await started.close().catch(() => {});
+        return "failed";
       }
-      if (started === null) return false;
-      if ("attachInsteadPort" in started) {
-        return await this.attach(started.attachInsteadPort);
+      if ("mode" in started) {
+        // Lost the control-port race: the next decideRole attaches to the winner.
+        return "failed";
       }
       startedDaemon = started;
       this.daemon = started;
-      const linked = await this.attach(started.port); // loopback
+      const linked = await this.attach(started.controlPort); // loopback
       if (!linked) {
         // attach() only returns false when stopped raced us mid-connect —
         // the daemon we just bound must not outlive the refusal.
         await started.close().catch(() => {});
         if (this.daemon === started) this.daemon = null;
       }
-      return linked;
+      return linked ? "linked" : "failed";
     } catch (err) {
       console.error(`[shim] link attempt failed: ${(err as Error).message}`);
       if (startedDaemon) {
         // The loopback connect failed AFTER we bound a daemon: close it so a
-        // retry doesn't orphan a live, linkless daemon (port + singleton state).
+        // retry doesn't orphan a live, linkless daemon (control + plugin port).
         await startedDaemon.close().catch(() => {});
         if (this.daemon === startedDaemon) this.daemon = null;
       }
-      return false;
+      return "failed";
+    }
+  }
+
+  /** While blocked, re-probe every reprobeMs; resume linking once the control
+   *  port is free or held by a compatible daemon. */
+  private scheduleReprobe(): void {
+    if (this.stopped || this.reprobeTimer) return;
+    this.reprobeTimer = setTimeout(() => {
+      this.reprobeTimer = null;
+      if (this.stopped) return;
+      void this.tryEstablish().then((attempt) => {
+        if (this.stopped || attempt === "linked") return;
+        if (attempt === "blocked") this.scheduleReprobe();
+        else void this.backgroundLoop();
+      });
+    }, this.deps.reprobeMs ?? BLOCKED_REPROBE_MS);
+    this.reprobeTimer.unref?.();
+  }
+
+  private clearReprobe(): void {
+    if (this.reprobeTimer) {
+      clearTimeout(this.reprobeTimer);
+      this.reprobeTimer = null;
     }
   }
 
@@ -133,7 +176,12 @@ export class LinkManager {
     try {
       while (!this.stopped && !this.link) {
         await sleep(this.jitter());
-        if (await this.tryEstablish()) return;
+        const attempt = await this.tryEstablish();
+        if (attempt === "linked") return;
+        if (attempt === "blocked") {
+          this.scheduleReprobe();
+          return;
+        }
         await sleep(this.deps.retryDelayMs ?? 5000);
       }
     } finally {
@@ -143,6 +191,7 @@ export class LinkManager {
 
   waitForLink(timeoutMs: number): Promise<Client | null> {
     if (this.link) return Promise.resolve(this.link.client);
+    if (this.blocked) return Promise.resolve(null);
     return new Promise((resolve) => {
       const waiter = (c: Client | null): void => {
         clearTimeout(timer);
@@ -154,6 +203,11 @@ export class LinkManager {
       }, timeoutMs);
       this.linkWaiters.push(waiter);
     });
+  }
+
+  /** The incompatible/foreign decision that blocks this shim, else null. */
+  blockedReason(): RoleDecision | null {
+    return this.blocked;
   }
 
   isHosting(): boolean {
@@ -178,6 +232,7 @@ export class LinkManager {
 
   async handleStdioClosed(): Promise<"exit" | "linger"> {
     this.stopped = true;
+    this.clearReprobe();
     this.flushWaiters();
     if (!this.daemon) {
       await this.link?.close().catch(() => {});
@@ -193,6 +248,7 @@ export class LinkManager {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.clearReprobe();
     this.flushWaiters();
     await this.link?.close().catch(() => {});
     this.link = null;

@@ -9,13 +9,12 @@ import type {
   IPluginBridge,
   BridgeStatus,
   FileInfo,
+  ServerHello,
 } from "@pluginos/shared";
-import { parseMessage } from "@pluginos/shared";
+import { parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { resolveFileTarget } from "./targeting.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
-import pkg from "../package.json" with { type: "json" };
-
-const SERVER_VERSION = pkg.version;
+import { getPackageVersion } from "./version.js";
 
 interface ConnectedFile {
   ws: WebSocket;
@@ -139,7 +138,16 @@ export class WebSocketPluginBridge implements IPluginBridge {
       // Emit a hello message so the plugin UI can check version compatibility
       // before treating this connection as usable.
       try {
-        ws.send(JSON.stringify({ type: "SERVER_HELLO", version: SERVER_VERSION }));
+        const packageVersion = getPackageVersion();
+        // TEMPORARY: `version` duplicates packageVersion for the 0.8 plugin
+        // UI, which reads it from SERVER_HELLO. Removed in Task 7 (plugin update).
+        const hello: ServerHello & { version: string } = {
+          type: "SERVER_HELLO",
+          protocol: PLUGINOS_PROTOCOL,
+          packageVersion,
+          version: packageVersion,
+        };
+        ws.send(JSON.stringify(hello));
       } catch {
         // ignore — socket may already be closing
       }

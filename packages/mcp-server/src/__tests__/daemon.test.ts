@@ -1,14 +1,46 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, readFile, access } from "node:fs/promises";
-import { createServer } from "node:http";
+import { mkdtemp, rm, access, readFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { runDaemon, buildRecheckAttachable, type DaemonHandle } from "../daemon.js";
-import { probeStateEndpoint } from "../role.js";
+import { runDaemon, type DaemonHandle } from "../daemon.js";
+import { decideRole } from "../role.js";
+import { stateDirV1 } from "../control/paths.js";
+import { connectDaemonLink } from "../shim/daemon-link.js";
+import { LinkManager } from "../shim/link-manager.js";
 import { createAgentHello, parseAgentMessage } from "../agent/protocol.js";
-import { buildStateFile, writeStateFile } from "../singleton/index.js";
-import type { StateFile } from "../singleton/index.js";
+
+const CONTROL = 9729;
+const RANGE: [number, number] = [9730, 9733];
+
+async function getJson(port: number, path: string): Promise<Record<string, unknown>> {
+  const res = await fetch(`http://127.0.0.1:${port}${path}`);
+  expect(res.status).toBe(200);
+  return (await res.json()) as Record<string, unknown>;
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** True when something accepts TCP connections on 127.0.0.1:port. */
+function isListening(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const sock = createConnection({ host: "127.0.0.1", port });
+    sock.once("connect", () => {
+      sock.destroy();
+      resolve(true);
+    });
+    sock.once("error", () => resolve(false));
+  });
+}
 
 /** Client-side /agent handshake, mirroring daemon-endpoint.test.ts. */
 async function openAgentSocket(port: number): Promise<WebSocket> {
@@ -20,19 +52,14 @@ async function openAgentSocket(port: number): Promise<WebSocket> {
   const helloReply = new Promise<void>((resolve, reject) => {
     ws.once("message", (data) => {
       const msg = parseAgentMessage(data.toString());
-      if (msg?.type === "DAEMON_HELLO") {
-        resolve();
-      } else {
-        reject(new Error(`bad reply: ${String(data)}`));
-      }
+      if (msg?.type === "DAEMON_HELLO") resolve();
+      else reject(new Error(`bad reply: ${String(data)}`));
     });
   });
-  ws.send(JSON.stringify(createAgentHello("0.8.0")));
+  ws.send(JSON.stringify(createAgentHello("1.0.0")));
   await helloReply;
   return ws;
 }
-
-const RANGE: [number, number] = [9720, 9722];
 
 describe("runDaemon", () => {
   let dir: string;
@@ -40,98 +67,88 @@ describe("runDaemon", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "pluginos-daemon-"));
+    vi.stubEnv("PLUGINOS_STATE_DIR", dir);
   });
   afterEach(async () => {
     if (handle) await handle.close();
     handle = null;
+    vi.unstubAllEnvs();
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("binds, writes state.json with agent fields, and serves /state.json", async () => {
+  it("serves /pluginos on the control and plugin ports, refuses a second daemon, and writes only v1 state", async () => {
     const result = await runDaemon({
-      stateDir: dir,
+      controlPort: CONTROL,
       portRange: RANGE,
-      version: "0.7.0",
-      parentPid: process.ppid,
+      stateDir: stateDirV1(),
+      onExpire: () => {},
     });
-    expect(result).not.toBeNull();
-    expect(result).not.toHaveProperty("attachInsteadPort");
+    expect(result).not.toHaveProperty("mode");
     handle = result as DaemonHandle;
+    expect(handle.controlPort).toBe(CONTROL);
+    expect(handle.pluginPort).toBeGreaterThanOrEqual(RANGE[0]);
+    expect(handle.pluginPort).toBeLessThanOrEqual(RANGE[1]);
 
-    const onDisk = JSON.parse(await readFile(join(dir, "state.json"), "utf8"));
-    expect(onDisk.port).toBe(handle.port);
-    expect(onDisk.agentProtocol).toBe(1);
-    expect(onDisk.attachedAgents).toBe(0);
-    expect(onDisk.serverVersion).toBe("0.7.0");
-
-    const probed = await probeStateEndpoint(handle.port);
-    expect(probed?.pid).toBe(process.pid);
-  });
-
-  it("returns attachInsteadPort when an equal-version daemon is already up", async () => {
-    handle = (await runDaemon({
-      stateDir: dir,
-      portRange: RANGE,
-      version: "0.7.0",
-      parentPid: process.ppid,
-    })) as DaemonHandle;
+    const expected = { product: "pluginos", protocol: 1, role: "daemon" };
+    const fromControl = await getJson(CONTROL, "/pluginos");
+    const fromPlugin = await getJson(handle.pluginPort, "/pluginos");
+    expect(fromControl).toMatchObject(expected);
+    expect(fromPlugin).toMatchObject(expected);
+    expect(fromControl).toMatchObject({ controlPort: CONTROL, pluginPort: handle.pluginPort });
+    expect(fromPlugin).toEqual(fromControl);
 
     const second = await runDaemon({
-      stateDir: dir,
+      controlPort: CONTROL,
       portRange: RANGE,
-      version: "0.7.0",
-      parentPid: process.ppid,
+      stateDir: stateDirV1(),
+      onExpire: () => {},
     });
-    expect(second).toEqual({ attachInsteadPort: handle.port });
+    expect(second).toEqual({ mode: "busy" });
+
+    expect(await exists(join(dir, "v1", "state.json"))).toBe(true);
+    const onDisk = JSON.parse(await readFile(join(dir, "v1", "state.json"), "utf8"));
+    expect(onDisk).toMatchObject({
+      ...expected,
+      controlPort: CONTROL,
+      pluginPort: handle.pluginPort,
+    });
+    expect(await exists(join(dir, "server.pid"))).toBe(false);
+    expect(await exists(join(dir, "state.json"))).toBe(false);
+
+    await handle.close();
+    handle = null;
+    expect(await exists(join(dir, "v1", "state.json"))).toBe(false);
+    expect(await isListening(CONTROL)).toBe(false);
   });
 
-  it("updates state.json when the agent count changes", async () => {
+  it("serves /ui and /health on the plugin port only, and no /state.json anywhere", async () => {
     handle = (await runDaemon({
-      stateDir: dir,
+      controlPort: CONTROL,
       portRange: RANGE,
-      version: "0.7.0",
-      parentPid: process.ppid,
-      graceMs: 60_000,
+      stateDir: stateDirV1(),
       onExpire: () => {},
     })) as DaemonHandle;
-
-    // Simulate an attach/detach through the endpoint's public counter hook.
-    // (Full socket-level attach is covered by daemon-endpoint tests; here we
-    // only verify the state.json plumbing.)
-    const endpointAny = handle.agentEndpoint as unknown as {
-      count: number;
-      onChange: ((n: number) => void) | null;
-    };
-    endpointAny.count = 2;
-    endpointAny.onChange?.(2);
-    await new Promise((r) => setTimeout(r, 100));
-    const onDisk = JSON.parse(await readFile(join(dir, "state.json"), "utf8"));
-    expect(onDisk.attachedAgents).toBe(2);
-    expect(onDisk.parentAlive).toBe(true);
+    expect((await fetch(`http://127.0.0.1:${handle.pluginPort}/ui`)).status).toBe(200);
+    expect((await fetch(`http://127.0.0.1:${handle.pluginPort}/health`)).status).toBe(200);
+    expect((await fetch(`http://127.0.0.1:${CONTROL}/ui`)).status).toBe(404);
+    expect((await fetch(`http://127.0.0.1:${handle.pluginPort}/state.json`)).status).toBe(404);
+    expect((await fetch(`http://127.0.0.1:${CONTROL}/state.json`)).status).toBe(404);
   });
 
-  it("releases the lock and cleans up when no port is available", async () => {
+  it("releases the control port when no plugin port is free", async () => {
     const blocker = createServer();
-    await new Promise<void>((r) => blocker.listen(9723, "127.0.0.1", () => r()));
+    await new Promise<void>((r) => blocker.listen(9733, "127.0.0.1", () => r()));
     try {
       await expect(
         runDaemon({
-          stateDir: dir,
-          portRange: [9723, 9723],
-          version: "0.8.0",
-          parentPid: process.ppid,
+          controlPort: CONTROL,
+          portRange: [9733, 9733],
+          stateDir: stateDirV1(),
+          onExpire: () => {},
         })
       ).rejects.toThrow(/No available port/);
-      // Lock must not be leaked.
-      await expect(access(join(dir, "server.pid.lock"))).rejects.toThrow();
-      // A fresh daemon on a free range must bind.
-      handle = (await runDaemon({
-        stateDir: dir,
-        portRange: [9724, 9726],
-        version: "0.8.0",
-        parentPid: process.ppid,
-      })) as DaemonHandle;
-      expect(handle.port).toBe(9724);
+      expect(await isListening(CONTROL)).toBe(false);
+      expect(await exists(join(dir, "v1", "state.json"))).toBe(false);
     } finally {
       await new Promise<void>((r) => blocker.close(() => r()));
     }
@@ -139,106 +156,105 @@ describe("runDaemon", () => {
 
   it("does not resurrect state.json when an agent is still attached at close", async () => {
     handle = (await runDaemon({
-      stateDir: dir,
+      controlPort: CONTROL,
       portRange: RANGE,
-      version: "0.8.0",
-      parentPid: process.ppid,
-      onExpire: () => {}, // a mis-armed grace timer must not exit the test process
+      stateDir: stateDirV1(),
+      onExpire: () => {},
     })) as DaemonHandle;
-
-    const ws = await openAgentSocket(handle.port);
+    const ws = await openAgentSocket(CONTROL);
     await vi.waitFor(() => expect(handle!.agentEndpoint.getCount()).toBe(1));
-
-    // Closing with the agent still attached fires the count-change callback
-    // during teardown; a stale writeStateFile after clearSingletonState would
-    // resurrect state.json.
     await handle.close();
     handle = null;
     await new Promise((r) => setTimeout(r, 150));
-    await expect(access(join(dir, "state.json"))).rejects.toThrow();
+    expect(await exists(join(dir, "v1", "state.json"))).toBe(false);
     ws.close();
   });
 });
 
-describe("buildRecheckAttachable", () => {
+describe("shim role via LinkManager", () => {
   let dir: string;
+  const managers: LinkManager[] = [];
+  let foreign: Server | null = null;
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "pluginos-recheck-"));
+    dir = await mkdtemp(join(tmpdir(), "pluginos-role-"));
+    vi.stubEnv("PLUGINOS_STATE_DIR", dir);
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   });
   afterEach(async () => {
+    for (const m of managers.splice(0)) await m.stop();
+    if (foreign) await new Promise<void>((r) => foreign!.close(() => r()));
+    foreign = null;
+    consoleErrorSpy.mockRestore();
+    vi.unstubAllEnvs();
     await rm(dir, { recursive: true, force: true });
   });
 
-  async function writeDisk(overrides: Partial<StateFile>): Promise<StateFile> {
-    const state = {
-      ...buildStateFile({
-        pid: process.pid,
-        port: 9800,
-        serverVersion: "0.8.0",
-        parentPid: process.ppid,
-        parentAlive: true,
-        agentProtocol: 1,
-        attachedAgents: 1,
-      }),
-      ...overrides,
-    };
-    await writeStateFile(join(dir, "state.json"), state);
-    return state;
+  function manager(opts: { graceMs?: number; onExpire?: () => void } = {}): LinkManager {
+    const m = new LinkManager({
+      decideRole: () => decideRole({ controlPort: CONTROL }),
+      connectLink: (port) => connectDaemonLink(port, "1.0.0"),
+      startDaemon: () =>
+        runDaemon({
+          controlPort: CONTROL,
+          portRange: RANGE,
+          stateDir: stateDirV1(),
+          graceMs: opts.graceMs,
+          onExpire: opts.onExpire ?? (() => {}),
+        }),
+      jitterMs: () => 1,
+      retryDelayMs: 10,
+    });
+    managers.push(m);
+    return m;
   }
 
-  it("attaches instead of reaping when the disk state shows a live equal-version daemon that answers a slow probe", async () => {
-    const onDisk = await writeDisk({ port: 9800, serverVersion: "0.8.0", agentProtocol: 1 });
-    const probe = vi.fn(async (port: number, timeoutMs?: number) => {
-      expect(port).toBe(9800);
-      return timeoutMs === 1500 ? onDisk : null;
+  it("control port held by foreign server", async () => {
+    foreign = createServer((_req, res) => {
+      res.writeHead(404);
+      res.end("Not found");
     });
-    const isAlive = vi.fn(() => true);
-    const recheck = buildRecheckAttachable({ stateDir: dir, version: "0.8.0", probe, isAlive });
+    await new Promise<void>((r) => foreign!.listen(CONTROL, "127.0.0.1", () => r()));
 
-    const result = await recheck();
+    const m = manager();
+    await m.start();
 
-    expect(result).toEqual({ port: 9800 });
-    expect(probe).toHaveBeenCalledTimes(2);
-    expect(probe).toHaveBeenNthCalledWith(2, 9800, 1500);
+    expect(m.blockedReason()).toEqual({ mode: "foreign", port: CONTROL });
+    expect(m.isHosting()).toBe(false);
+    expect(m.isLinked()).toBe(false);
+    expect(await m.waitForLink(50)).toBeNull();
+    for (let p = RANGE[0]; p <= RANGE[1]; p++) {
+      expect(await isListening(p)).toBe(false);
+    }
   });
 
-  it("reaps a wedged same-version daemon when the slow re-probe also fails", async () => {
-    await writeDisk({ port: 9801, serverVersion: "0.8.0", agentProtocol: 1 });
-    const probe = vi.fn(async () => null);
-    const isAlive = vi.fn(() => true);
-    const recheck = buildRecheckAttachable({ stateDir: dir, version: "0.8.0", probe, isAlive });
+  it("host stdio close lingers while agents attached", async () => {
+    const onExpire = vi.fn();
+    const host = manager({ graceMs: 200, onExpire });
+    await host.start();
+    expect(host.isHosting()).toBe(true);
 
-    const result = await recheck();
+    const agent = manager();
+    await agent.start();
+    expect(agent.isHosting()).toBe(false);
+    const client = await agent.waitForLink(1000);
+    expect(client).not.toBeNull();
 
-    expect(result).toBeNull();
-    expect(probe).toHaveBeenCalledTimes(2);
-    expect(probe).toHaveBeenNthCalledWith(2, 9801, 1500);
-  });
+    expect(await host.handleStdioClosed()).toBe("linger");
 
-  it("skips the slow re-probe when the on-disk version differs", async () => {
-    await writeDisk({ port: 9802, serverVersion: "0.7.0", agentProtocol: 1 });
-    const probe = vi.fn(async () => null);
-    const isAlive = vi.fn(() => true);
-    const recheck = buildRecheckAttachable({ stateDir: dir, version: "0.8.0", probe, isAlive });
+    // The host's loopback detach lands on the daemon asynchronously; the
+    // attached agent keeps getting answers throughout.
+    await vi.waitFor(async () => {
+      const res = (await client!.callTool({ name: "get_status", arguments: {} })) as {
+        content: Array<{ text: string }>;
+      };
+      expect(JSON.parse(res.content[0].text).attachedAgents).toBe(1);
+    });
+    expect(onExpire).not.toHaveBeenCalled();
 
-    const result = await recheck();
-
-    expect(result).toBeNull();
-    expect(probe).toHaveBeenCalledTimes(1);
-    expect(probe).not.toHaveBeenCalledWith(expect.anything(), 1500);
-  });
-
-  it("skips the slow re-probe when the on-disk pid is not alive", async () => {
-    await writeDisk({ port: 9803, serverVersion: "0.8.0", agentProtocol: 1, pid: 999999 });
-    const probe = vi.fn(async () => null);
-    const isAlive = vi.fn(() => false);
-    const recheck = buildRecheckAttachable({ stateDir: dir, version: "0.8.0", probe, isAlive });
-
-    const result = await recheck();
-
-    expect(result).toBeNull();
-    expect(probe).toHaveBeenCalledTimes(1);
-    expect(probe).not.toHaveBeenCalledWith(expect.anything(), 1500);
+    await agent.stop();
+    managers.splice(managers.indexOf(agent), 1);
+    await vi.waitFor(() => expect(onExpire).toHaveBeenCalledTimes(1), { timeout: 2000 });
   });
 });

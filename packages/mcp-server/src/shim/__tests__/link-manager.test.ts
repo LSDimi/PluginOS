@@ -18,18 +18,30 @@ function fakeLink(): DaemonLink & { emitClose: () => void } {
   };
 }
 
-function fakeHandle(port: number, count = 1): DaemonHandle {
+function fakeHandle(controlPort: number, count = 1): DaemonHandle {
   return {
-    port,
+    controlPort,
+    pluginPort: 9500,
+    startedAt: 1,
     bridge: {} as never,
     agentEndpoint: { getCount: () => count } as never,
     close: vi.fn(async () => {}),
   } as unknown as DaemonHandle;
 }
 
+const DAEMON_INFO = {
+  product: "pluginos" as const,
+  protocol: 1,
+  role: "daemon" as const,
+  packageVersion: "1.0.0",
+  startedAt: 1,
+  pluginPort: 9500,
+  controlPort: 9500,
+};
+
 function deps(overrides: Partial<LinkManagerDeps>): LinkManagerDeps {
   return {
-    decideRole: vi.fn(async () => ({ mode: "bind" as const })),
+    decideRole: vi.fn(async () => ({ mode: "host" as const })),
     connectLink: vi.fn(async () => fakeLink()),
     startDaemon: vi.fn(async () => fakeHandle(9500)),
     retryDelayMs: 10,
@@ -52,7 +64,7 @@ describe("LinkManager", () => {
   it("attaches when decideRole says attach", async () => {
     const link = fakeLink();
     const d = deps({
-      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500 })),
+      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500, info: DAEMON_INFO })),
       connectLink: vi.fn(async () => link),
     });
     const mgr = new LinkManager(d);
@@ -66,7 +78,7 @@ describe("LinkManager", () => {
   it("promotes (bind + loopback) when no daemon exists", async () => {
     const link = fakeLink();
     const d = deps({
-      decideRole: vi.fn(async () => ({ mode: "bind" as const })),
+      decideRole: vi.fn(async () => ({ mode: "host" as const })),
       startDaemon: vi.fn(async () => fakeHandle(9501)),
       connectLink: vi.fn(async (port: number) => {
         expect(port).toBe(9501); // loopback to own daemon
@@ -80,11 +92,24 @@ describe("LinkManager", () => {
     await mgr.stop();
   });
 
-  it("attaches to the race winner when startDaemon reports attachInsteadPort", async () => {
+  it("re-decides and attaches to the race winner when startDaemon reports busy", async () => {
     const link = fakeLink();
+    const winner = {
+      product: "pluginos" as const,
+      protocol: 1,
+      role: "daemon" as const,
+      packageVersion: "1.0.0",
+      startedAt: 1,
+      pluginPort: 9500,
+      controlPort: 9502,
+    };
+    const decideRole = vi
+      .fn()
+      .mockResolvedValueOnce({ mode: "host" })
+      .mockResolvedValue({ mode: "attach", port: 9502, info: winner });
     const d = deps({
-      decideRole: vi.fn(async () => ({ mode: "bind" as const })),
-      startDaemon: vi.fn(async () => ({ attachInsteadPort: 9502 })),
+      decideRole,
+      startDaemon: vi.fn(async () => ({ mode: "busy" as const })),
       connectLink: vi.fn(async (port: number) => {
         expect(port).toBe(9502);
         return link;
@@ -93,7 +118,49 @@ describe("LinkManager", () => {
     const mgr = new LinkManager(d);
     await mgr.start();
     expect(mgr.isHosting()).toBe(false);
+    expect(d.startDaemon).toHaveBeenCalledTimes(1);
     expect(await mgr.waitForLink(100)).toBe(link.client);
+    await mgr.stop();
+  });
+
+  it("blocks (no daemon, no retries) when the control port is foreign, then recovers on re-probe", async () => {
+    const link = fakeLink();
+    const decideRole = vi
+      .fn()
+      .mockResolvedValueOnce({ mode: "foreign", port: 9499 })
+      .mockResolvedValue({ mode: "host" });
+    const d = deps({ decideRole, reprobeMs: 30, connectLink: vi.fn(async () => link) });
+    const mgr = new LinkManager(d);
+    await mgr.start();
+    expect(mgr.blockedReason()).toEqual({ mode: "foreign", port: 9499 });
+    expect(d.startDaemon).not.toHaveBeenCalled();
+    expect(await mgr.waitForLink(1000)).toBeNull(); // blocked: answers immediately
+
+    await vi.waitFor(() => expect(mgr.isHosting()).toBe(true));
+    expect(mgr.blockedReason()).toBeNull();
+    expect(decideRole).toHaveBeenCalledTimes(2);
+    await mgr.stop();
+  });
+
+  it("blocks on an incompatible daemon and does not retry before the re-probe interval", async () => {
+    const info = {
+      product: "pluginos" as const,
+      protocol: 2,
+      role: "daemon" as const,
+      packageVersion: "2.0.0",
+      startedAt: 1,
+      pluginPort: 9500,
+      controlPort: 9499,
+    };
+    const decideRole = vi.fn(async () => ({ mode: "incompatible" as const, info }));
+    const d = deps({ decideRole, reprobeMs: 60_000 });
+    const mgr = new LinkManager(d);
+    await mgr.start();
+    expect(mgr.blockedReason()).toEqual({ mode: "incompatible", info });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(decideRole).toHaveBeenCalledTimes(1);
+    expect(d.startDaemon).not.toHaveBeenCalled();
+    expect(d.connectLink).not.toHaveBeenCalled();
     await mgr.stop();
   });
 
@@ -103,7 +170,7 @@ describe("LinkManager", () => {
     const onRelink = vi.fn();
     const connectLink = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
     const d = deps({
-      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500 })),
+      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500, info: DAEMON_INFO })),
       connectLink,
       onRelink,
     });
@@ -121,7 +188,7 @@ describe("LinkManager", () => {
 
   it("waitForLink returns null after the timeout with no link", async () => {
     const d = deps({
-      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500 })),
+      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500, info: DAEMON_INFO })),
       connectLink: vi.fn(async () => {
         throw new Error("nobody home");
       }),
@@ -136,7 +203,7 @@ describe("LinkManager", () => {
     const late = fakeLink();
     let resolveConnect: (l: DaemonLink) => void = () => {};
     const d = deps({
-      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500 })),
+      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500, info: DAEMON_INFO })),
       connectLink: vi.fn(
         () =>
           new Promise<DaemonLink>((resolve) => {
@@ -166,7 +233,7 @@ describe("LinkManager", () => {
       .mockRejectedValueOnce(new Error("loopback refused"))
       .mockResolvedValue(link);
     const d = deps({
-      decideRole: vi.fn(async () => ({ mode: "bind" as const })),
+      decideRole: vi.fn(async () => ({ mode: "host" as const })),
       startDaemon,
       connectLink,
     });
@@ -186,7 +253,7 @@ describe("LinkManager", () => {
     const handle = fakeHandle(9501);
     const connectLink = vi.fn().mockResolvedValueOnce(link1).mockResolvedValueOnce(link2);
     const d = deps({
-      decideRole: vi.fn(async () => ({ mode: "bind" as const })),
+      decideRole: vi.fn(async () => ({ mode: "host" as const })),
       startDaemon: vi.fn(async () => handle),
       connectLink,
     });
@@ -212,7 +279,7 @@ describe("LinkManager", () => {
   it("handleStdioClosed: exit when not hosting, linger when hosting with other agents", async () => {
     const link = fakeLink();
     const attached = deps({
-      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500 })),
+      decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500, info: DAEMON_INFO })),
       connectLink: vi.fn(async () => link),
     });
     const attachedMgr = new LinkManager(attached);
@@ -221,7 +288,7 @@ describe("LinkManager", () => {
 
     const hostLink = fakeLink();
     const hosting = deps({
-      decideRole: vi.fn(async () => ({ mode: "bind" as const })),
+      decideRole: vi.fn(async () => ({ mode: "host" as const })),
       startDaemon: vi.fn(async () => fakeHandle(9503, 2)), // self + one other
       connectLink: vi.fn(async () => hostLink),
     });

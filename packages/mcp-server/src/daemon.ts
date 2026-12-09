@@ -1,28 +1,24 @@
 import { readFileSync, existsSync, unlinkSync } from "node:fs";
+import { mkdir, writeFile, rename, rm } from "node:fs/promises";
+import type { Server } from "node:http";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { IPluginBridge } from "@pluginos/shared";
+import {
+  PLUGINOS_PRODUCT,
+  PLUGINOS_PROTOCOL,
+  type DiscoveryInfo,
+  type IPluginBridge,
+} from "@pluginos/shared";
 import { createHttpServer } from "./http-server.js";
 import { WebSocketPluginBridge } from "./WebSocketPluginBridge.js";
 import { AgentEndpoint } from "./agent/daemon-endpoint.js";
-import { AGENT_PROTOCOL_VERSION } from "./agent/protocol.js";
+import { UpgradeRouter } from "./agent/upgrade-router.js";
 import { DaemonLifetime } from "./lifetime.js";
-import { decideRole, probeStateEndpoint } from "./role.js";
-import {
-  acquireSingletonLock,
-  releaseSingletonLock,
-  writeSingletonState,
-  clearSingletonState,
-  buildStateFile,
-  writeStateFile,
-  readStateFile,
-  isProcessAlive,
-} from "./singleton/index.js";
-import type { SingletonInfo, StateFile } from "./singleton/index.js";
+import { bindControl } from "./control/control-port.js";
+import { getPackageVersion } from "./version.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Moved verbatim from index.ts (deleted there in this task).
 function loadUiContent(): string {
   const candidates = [
     join(__dirname, "../../bridge-plugin/dist/ui.html"),
@@ -38,128 +34,97 @@ function loadUiContent(): string {
 }
 
 export interface DaemonOptions {
-  stateDir: string;
+  controlPort: number;
   portRange: [number, number];
-  version: string;
-  parentPid: number;
+  stateDir: string;
   graceMs?: number;
   onExpire?: () => void;
 }
 
 export interface DaemonHandle {
-  port: number;
+  controlPort: number;
+  pluginPort: number;
   bridge: IPluginBridge;
   agentEndpoint: AgentEndpoint;
+  startedAt: number;
   close(): Promise<void>;
 }
 
-/**
- * Builds the recheckAttachable closure used by acquireSingletonLock's
- * pre-reap check. A fast decideRole probe can fail against a LIVE
- * equal-version daemon whose event loop is momentarily busy (see B1 review
- * finding: a 300ms probe timeout is too tight to trust for a reap
- * decision). Before concluding the daemon is unreachable and proceeding to
- * reap it, give an on-disk equal-version daemon with a live pid one slow,
- * generous re-probe.
- */
-export function buildRecheckAttachable(opts: {
-  stateDir: string;
-  version: string;
-  probe?: (port: number, timeoutMs?: number) => Promise<StateFile | null>;
-  isAlive?: (pid: number) => boolean;
-}): () => Promise<{ port: number } | null> {
-  const probe = opts.probe ?? probeStateEndpoint;
-  const isAlive = opts.isAlive ?? isProcessAlive;
-  return async () => {
-    const decision = await decideRole({ stateDir: opts.stateDir, myVersion: opts.version, probe });
-    if (decision.mode === "attach") return { port: decision.port };
-
-    const onDisk = await readStateFile(join(opts.stateDir, "state.json"));
-    if (
-      onDisk &&
-      onDisk.serverVersion === opts.version &&
-      onDisk.agentProtocol === AGENT_PROTOCOL_VERSION &&
-      isAlive(onDisk.pid)
-    ) {
-      const live = await probe(onDisk.port, 1500);
-      if (
-        live &&
-        live.serverVersion === opts.version &&
-        live.agentProtocol === AGENT_PROTOCOL_VERSION
-      ) {
-        return { port: live.port };
-      }
-    }
-    // Alive pid but unresponsive after a generous 1500ms re-probe is a
-    // wedged daemon, not a busy one — it SHOULD be reaped.
-    return null;
-  };
+function closeServer(server: Server): Promise<void> {
+  return new Promise((resolve) => {
+    if (!server.listening) return resolve();
+    server.close(() => resolve());
+    // Drop idle keep-alive sockets so close() resolves promptly.
+    server.closeIdleConnections();
+  });
 }
 
-export async function runDaemon(
-  opts: DaemonOptions
-): Promise<DaemonHandle | { attachInsteadPort: number } | null> {
-  const info: SingletonInfo = await acquireSingletonLock({
-    stateDir: opts.stateDir,
-    holdLock: true,
-    recheckAttachable: buildRecheckAttachable({ stateDir: opts.stateDir, version: opts.version }),
+/** Informational only (read by doctor); never used for role decisions. */
+async function writeStateFile(path: string, body: unknown): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  await writeFile(tmp, JSON.stringify(body, null, 2));
+  await rename(tmp, path);
+}
+
+/**
+ * Become the daemon: claim the control port atomically, then bind a plugin
+ * port. `{ mode: "busy" }` means another process holds the control port —
+ * the caller should re-run the role decision and attach to it.
+ *
+ * Control server: GET /pluginos, WS /agent.
+ * Plugin server (first free port in range): GET /pluginos, /ui, /health, WS /.
+ */
+export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { mode: "busy" }> {
+  const packageVersion = getPackageVersion();
+  const startedAt = Date.now();
+  let pluginPort: number | null = null;
+  const discovery = (): DiscoveryInfo => ({
+    product: PLUGINOS_PRODUCT,
+    protocol: PLUGINOS_PROTOCOL,
+    role: "daemon",
+    packageVersion,
+    startedAt,
+    pluginPort,
+    controlPort: opts.controlPort,
   });
-  if (info.attachInsteadPort !== undefined) {
-    return { attachInsteadPort: info.attachInsteadPort };
+
+  const controlServer = createHttpServer({ discovery });
+  const controlRouter = new UpgradeRouter(controlServer);
+  const pluginServer = createHttpServer({ discovery, ui: loadUiContent });
+  const bridge = new WebSocketPluginBridge({ httpServer: pluginServer, portRange: opts.portRange });
+  // Register /agent before binding so a shim that sees our /pluginos answer
+  // can attach immediately.
+  const agentEndpoint = new AgentEndpoint(bridge, packageVersion);
+  agentEndpoint.register(controlRouter);
+
+  const teardownServers = async (): Promise<void> => {
+    await agentEndpoint.close().catch(() => {});
+    await bridge.close().catch(() => {});
+    await closeServer(pluginServer);
+    await closeServer(controlServer);
+  };
+
+  if ((await bindControl(opts.controlPort, controlServer)) === "busy") {
+    await agentEndpoint.close().catch(() => {});
+    return { mode: "busy" };
   }
 
-  // Construction happens while the lock is held: any failure below must
-  // release the lock and tear down whatever was already opened, or the
-  // next runDaemon in this process would find a leaked lock file.
-  let currentState: StateFile | null = null;
-  let httpServer: ReturnType<typeof createHttpServer> | null = null;
-  let bridge: WebSocketPluginBridge | null = null;
-  let agentEndpoint: AgentEndpoint | null = null;
-  let port: number;
-  let state: StateFile;
+  const stateFilePath = join(opts.stateDir, "state.json");
   try {
-    httpServer = createHttpServer(
-      () => loadUiContent(),
-      () => currentState
+    pluginPort = await bridge.start();
+    console.error(
+      `PluginOS daemon: control on ${opts.controlPort}, plugin WebSocket + HTTP on ${pluginPort}`
     );
-    bridge = new WebSocketPluginBridge({ httpServer, portRange: opts.portRange });
-    port = await bridge.start();
-    console.error(`PluginOS daemon: WebSocket + HTTP on port ${port}`);
-
-    agentEndpoint = new AgentEndpoint(bridge, opts.version);
-    agentEndpoint.register(bridge.getRouter()!);
-
-    state = buildStateFile({
-      pid: process.pid,
-      port,
-      serverVersion: opts.version,
-      parentPid: opts.parentPid,
-      parentAlive: true,
-      agentProtocol: AGENT_PROTOCOL_VERSION,
-      attachedAgents: 0,
-    });
-    currentState = state;
-    await writeSingletonState(info, state);
-    await releaseSingletonLock(info);
+    await writeStateFile(stateFilePath, { ...discovery(), pid: process.pid });
   } catch (err) {
-    if (agentEndpoint) await agentEndpoint.close().catch(() => {});
-    if (bridge) await bridge.close().catch(() => {});
-    if (httpServer) {
-      const server = httpServer;
-      await new Promise<void>((r) => server.close(() => r()));
-    }
-    await releaseSingletonLock(info).catch(() => {});
+    await teardownServers();
+    await rm(stateFilePath, { force: true }).catch(() => {});
     throw err;
   }
-  const ep = agentEndpoint;
-  const pluginBridge = bridge;
-  const http = httpServer;
+  const boundPluginPort = pluginPort;
 
-  // Serialize state.json rewrites: writeStateFile shares one tmp path, so
-  // two overlapping fire-and-forget writes could land on disk out of order.
-  let stateWriteChain: Promise<void> = Promise.resolve();
-
-  const unregisterShutdownHandlers = registerShutdownHandlers(info);
+  const unregisterShutdownHandlers = registerShutdownHandlers(stateFilePath);
 
   let closed = false;
   const cleanup = async (): Promise<void> => {
@@ -167,16 +132,9 @@ export async function runDaemon(
     closed = true;
     lifetime.dispose();
     unregisterShutdownHandlers();
-    // Quiesce count events BEFORE closing the endpoint: closing attached
-    // sockets fires onCountChange during close, which would otherwise queue
-    // a writeStateFile that lands after clearSingletonState and resurrects
-    // a stale state.json.
-    ep.onCountChange(() => {});
-    await ep.close();
-    await stateWriteChain.catch(() => {});
-    await pluginBridge.close();
-    await new Promise<void>((r) => http.close(() => r()));
-    await clearSingletonState(info);
+    agentEndpoint.onCountChange(() => {});
+    await teardownServers();
+    await rm(stateFilePath, { force: true }).catch(() => {});
   };
 
   const lifetime = new DaemonLifetime({
@@ -188,47 +146,30 @@ export async function runDaemon(
         void cleanup().finally(() => process.exit(0));
       }),
   });
-  const applyCount = (n: number): void => {
-    lifetime.update(n);
-    const next: StateFile = { ...state, parentAlive: n > 0, attachedAgents: n };
-    currentState = next;
-    stateWriteChain = stateWriteChain
-      .then(() => writeStateFile(info.stateFilePath, next))
-      .catch(() => {});
-  };
-  ep.onCountChange(applyCount);
-  // Reconcile at boot: an agent may have attached between register() and the
-  // onCountChange wiring above; a hardcoded update(0) would miss it and leave
-  // state.json stale.
-  const bootCount = ep.getCount();
-  if (bootCount > 0) {
-    applyCount(bootCount);
-  } else {
-    lifetime.update(0);
-  }
+  agentEndpoint.onCountChange((n) => lifetime.update(n));
+  // An agent may have attached between bindControl and the wiring above.
+  lifetime.update(agentEndpoint.getCount());
 
-  return { port, bridge: pluginBridge, agentEndpoint: ep, close: cleanup };
+  return {
+    controlPort: opts.controlPort,
+    pluginPort: boundPluginPort,
+    bridge,
+    agentEndpoint,
+    startedAt,
+    close: cleanup,
+  };
 }
 
-// Moved from index.ts, minus the parent-liveness timers (replaced by
-// DaemonLifetime). Returns an unregister function so repeated
-// runDaemon()+close() cycles don't accumulate process listeners.
-function registerShutdownHandlers(info: SingletonInfo): () => void {
-  const cleanup = async (): Promise<void> => {
-    await clearSingletonState(info);
-  };
-  const onSignal = async (): Promise<void> => {
-    await cleanup();
+// Our own process's signals only: remove the informational state.json on the
+// way out. Returns an unregister function so repeated runDaemon()+close()
+// cycles don't accumulate process listeners.
+function registerShutdownHandlers(stateFilePath: string): () => void {
+  const onSignal = (): void => {
     process.exit(0);
   };
   const onExit = (): void => {
     try {
-      unlinkSync(info.stateFilePath);
-    } catch {
-      // ignored
-    }
-    try {
-      unlinkSync(info.pidFilePath);
+      unlinkSync(stateFilePath);
     } catch {
       // ignored
     }

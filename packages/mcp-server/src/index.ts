@@ -1,13 +1,12 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { runDaemon } from "./daemon.js";
 import { decideRole } from "./role.js";
 import { connectDaemonLink } from "./shim/daemon-link.js";
 import { createShimServer, LINK_WAIT_MS } from "./shim/passthrough-server.js";
 import { LinkManager } from "./shim/link-manager.js";
-import { defaultStateDir } from "./singleton/index.js";
+import { controlPortFromEnv, stateDirV1 } from "./control/paths.js";
+import { getPackageVersion } from "./version.js";
 
 export { createPluginOSServer } from "./server.js";
 export {
@@ -15,8 +14,6 @@ export {
   WebSocketPluginBridge as PluginOSWebSocketServer,
 } from "./WebSocketPluginBridge.js";
 export type { IPluginBridge, BridgeStatus, FileInfo } from "@pluginos/shared";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export function parsePortRange(raw: string | undefined): [number, number] {
   const m = /^(\d{2,5})-(\d{2,5})$/.exec(raw ?? "");
@@ -27,22 +24,21 @@ export function parsePortRange(raw: string | undefined): [number, number] {
 }
 
 async function main(): Promise<void> {
-  const pkgPath = join(__dirname, "..", "package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as { version: string };
-  const stateDir = defaultStateDir();
+  const version = getPackageVersion();
+  const controlPort = controlPortFromEnv();
+  const stateDir = stateDirV1();
   const portRange = parsePortRange(process.env.PLUGINOS_PORT_RANGE);
 
   let managerRef: LinkManager | null = null;
   const shimServer = createShimServer(
     () => (managerRef ? managerRef.waitForLink(LINK_WAIT_MS) : Promise.resolve(null)),
-    pkg.version
+    version
   );
 
   const manager = new LinkManager({
-    decideRole: () => decideRole({ stateDir, myVersion: pkg.version }),
-    connectLink: (port) => connectDaemonLink(port, pkg.version),
-    startDaemon: () =>
-      runDaemon({ stateDir, portRange, version: pkg.version, parentPid: process.ppid }),
+    decideRole: () => decideRole({ controlPort }),
+    connectLink: (port) => connectDaemonLink(port, version),
+    startDaemon: () => runDaemon({ controlPort, portRange, stateDir }),
     onRelink: () => {
       void shimServer.sendToolListChanged().catch(() => {});
     },
@@ -58,6 +54,22 @@ async function main(): Promise<void> {
     });
   };
   await manager.start();
+  const blocked = manager.blockedReason();
+  if (blocked?.mode === "foreign") {
+    console.error(
+      `PluginOS: control port ${blocked.port} is held by something that is not PluginOS; ` +
+        "free it or set PLUGINOS_CONTROL_PORT. Re-checking every 30 s."
+    );
+    return;
+  }
+  if (blocked?.mode === "incompatible") {
+    console.error(
+      `PluginOS: a PluginOS ${blocked.info.packageVersion} daemon (protocol ${blocked.info.protocol}) ` +
+        `holds the control port; this build speaks protocol ${PLUGINOS_PROTOCOL}. ` +
+        "Pin both sessions to the same major version. Re-checking every 30 s."
+    );
+    return;
+  }
   console.error(
     manager.isHosting()
       ? "PluginOS session layer running on stdio (hosting daemon)"

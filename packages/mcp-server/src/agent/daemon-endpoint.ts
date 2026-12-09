@@ -1,5 +1,5 @@
 import { WebSocketServer, type WebSocket } from "ws";
-import type { IPluginBridge } from "@pluginos/shared";
+import { PLUGINOS_PROTOCOL, type IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
 import { WsJsonRpcTransport } from "./ws-json-rpc-transport.js";
 import type { UpgradeRouter } from "./upgrade-router.js";
@@ -47,7 +47,11 @@ export class AgentEndpoint {
     ws.once("message", (data: Buffer | string) => {
       clearTimeout(timer);
       const msg = parseAgentMessage(data.toString());
-      if (msg?.type !== "AGENT_HELLO" || msg.agentProtocol !== AGENT_PROTOCOL_VERSION) {
+      if (
+        msg?.type !== "AGENT_HELLO" ||
+        msg.agentProtocol !== AGENT_PROTOCOL_VERSION ||
+        msg.protocol !== PLUGINOS_PROTOCOL
+      ) {
         ws.close();
         return;
       }

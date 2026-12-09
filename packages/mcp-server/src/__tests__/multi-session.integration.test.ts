@@ -33,7 +33,9 @@ describe("multi-session integration", () => {
       env: {
         ...process.env,
         PLUGINOS_STATE_DIR: dir,
-        PLUGINOS_PORT_RANGE: "9730-9733",
+        // Distinct from daemon.test.ts (9729-9733): vitest runs files in parallel.
+        PLUGINOS_CONTROL_PORT: "9719",
+        PLUGINOS_PORT_RANGE: "9720-9723",
       },
       stderr: "pipe",
     });

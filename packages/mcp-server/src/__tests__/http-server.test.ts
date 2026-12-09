@@ -1,6 +1,17 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import http from "http";
+import type { DiscoveryInfo } from "@pluginos/shared";
 import { createHttpServer } from "../http-server.js";
+
+const DISCOVERY: DiscoveryInfo = {
+  product: "pluginos",
+  protocol: 1,
+  role: "daemon",
+  packageVersion: "1.0.0",
+  startedAt: 1,
+  pluginPort: 9570,
+  controlPort: 9499,
+};
 
 function request(
   port: number,
@@ -24,7 +35,7 @@ describe("createHttpServer", () => {
   const UI_CONTENT = "<html><body>PluginOS UI</body></html>";
 
   beforeAll(async () => {
-    server = createHttpServer(() => UI_CONTENT);
+    server = createHttpServer({ discovery: () => DISCOVERY, ui: () => UI_CONTENT });
     await new Promise<void>((resolve) => server.listen(PORT, "127.0.0.1", resolve));
   });
 
@@ -53,6 +64,18 @@ describe("createHttpServer", () => {
     expect(JSON.parse(res.body)).toEqual({ status: "ok" });
   });
 
+  it("GET /pluginos returns the discovery info", async () => {
+    const res = await request(PORT, "GET", "/pluginos");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toContain("application/json");
+    expect(JSON.parse(res.body)).toEqual(DISCOVERY);
+  });
+
+  it("GET /state.json is gone (404)", async () => {
+    const res = await request(PORT, "GET", "/state.json");
+    expect(res.status).toBe(404);
+  });
+
   it("GET /unknown returns 404", async () => {
     const res = await request(PORT, "GET", "/unknown");
     expect(res.status).toBe(404);
@@ -74,9 +97,12 @@ describe("createHttpServer", () => {
 
   it("calls getUiContent factory on each /ui request (dynamic content)", async () => {
     let callCount = 0;
-    const dynamicServer = createHttpServer(() => {
-      callCount++;
-      return `<html>call-${callCount}</html>`;
+    const dynamicServer = createHttpServer({
+      discovery: () => DISCOVERY,
+      ui: () => {
+        callCount++;
+        return `<html>call-${callCount}</html>`;
+      },
     });
     const DPORT = 9571;
     await new Promise<void>((resolve) => dynamicServer.listen(DPORT, "127.0.0.1", resolve));
@@ -88,5 +114,18 @@ describe("createHttpServer", () => {
     expect(callCount).toBe(2);
 
     await new Promise<void>((resolve) => dynamicServer.close(() => resolve()));
+  });
+
+  it("without ui routes (control server) serves /pluginos but not /ui or /health", async () => {
+    const control = createHttpServer({ discovery: () => DISCOVERY });
+    const CPORT = 9572;
+    await new Promise<void>((resolve) => control.listen(CPORT, "127.0.0.1", resolve));
+    try {
+      expect((await request(CPORT, "GET", "/pluginos")).status).toBe(200);
+      expect((await request(CPORT, "GET", "/ui")).status).toBe(404);
+      expect((await request(CPORT, "GET", "/health")).status).toBe(404);
+    } finally {
+      await new Promise<void>((resolve) => control.close(() => resolve()));
+    }
   });
 });
