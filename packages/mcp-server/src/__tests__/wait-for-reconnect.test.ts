@@ -130,4 +130,40 @@ describe("wait_for_reconnect tool", () => {
       await new Promise<void>((r) => legacy.close(() => r()));
     }
   });
+
+  it("keeps waiting when a legacy server's plugin state is unknown, and attaches advice", async () => {
+    const legacy: Server = createServer((_req, res) => {
+      res.end(JSON.stringify({ version: 1, pid: 5, port: 9803, serverVersion: "0.5.0" }));
+    });
+    await new Promise<void>((r) => legacy.listen(9803, "127.0.0.1", () => r()));
+    try {
+      const server = createPluginOSServer(
+        makeBridge(() => false),
+        ...testSession(),
+        {
+          diagnose: () =>
+            diagnose({
+              portRange: [9803, 9805],
+              controlPort: 9806,
+              psOutput: "",
+              currentVersion: "1.0.0",
+            }),
+        }
+      );
+      const [c, s] = InMemoryTransport.createLinkedPair();
+      await server.connect(s);
+      const client = new Client({ name: "t", version: "1" });
+      await client.connect(c);
+      const res = (await client.callTool({
+        name: "wait_for_reconnect",
+        arguments: { timeoutSec: 1 },
+      })) as ToolResult;
+      const payload = JSON.parse(res.content[0].text);
+      expect(payload.waitedMs).toBeGreaterThanOrEqual(1000);
+      expect(payload.reason).toBeUndefined();
+      expect(payload.advice.join(" ")).toContain("npx pluginos doctor");
+    } finally {
+      await new Promise<void>((r) => legacy.close(() => r()));
+    }
+  });
 });

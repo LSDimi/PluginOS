@@ -119,7 +119,7 @@ export async function diagnose(opts: DiagnoseOptions): Promise<Diagnosis> {
     Promise.all(ports.map(probeLegacy)),
   ]);
   const legacyServers = legacy.filter((s): s is LegacyServer => s !== null);
-  const processes = listPluginosProcesses(opts.psOutput);
+  const processes = await listPluginosProcesses(opts.psOutput);
   return {
     daemon: control && control !== "foreign" ? control : null,
     legacyServers,

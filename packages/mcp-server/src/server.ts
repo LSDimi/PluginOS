@@ -418,11 +418,14 @@ export function createPluginOSServer(
       const startedHrTime = process.hrtime.bigint();
       const timeoutNs = BigInt(timeoutSec) * 1_000_000_000n;
 
-      // An older server already holds the plugin: waiting here cannot help.
+      // A legacy server that reports the plugin on it: waiting here cannot help.
+      // Unknown (null) keeps waiting; its advice is attached to the final result.
       // (A blocked shim never reaches the daemon; passthrough-server answers that case.)
+      let pending: Diagnosis | null = null;
       if (!bridge.isConnected()) {
         const d = await safeDiagnose();
-        const holder = d?.legacyServers.find((l) => l.pluginConnected !== false);
+        pending = d;
+        const holder = d?.legacyServers.find((l) => l.pluginConnected === true);
         if (d && holder) {
           return {
             content: [
@@ -434,10 +437,7 @@ export function createPluginOSServer(
                     waitedMs: Date.now() - startedAt,
                     reason:
                       `PluginOS ${holder.serverVersion} (port ${holder.port}) is running and ` +
-                      (holder.pluginConnected
-                        ? "the plugin is connected to it"
-                        : "may hold the plugin") +
-                      ", so it will not reconnect to this server.",
+                      "the plugin is connected to it, so it will not reconnect to this server.",
                     advice: d.advice.length > 0 ? d.advice : ["Run: npx pluginos doctor"],
                   },
                   null,
@@ -483,6 +483,7 @@ export function createPluginOSServer(
                 connected: false,
                 waitedMs: Date.now() - startedAt,
                 timeoutSec,
+                ...(pending && pending.advice.length > 0 ? { advice: pending.advice } : {}),
               },
               null,
               2

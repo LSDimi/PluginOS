@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { detectHostApp } from "../sessions/host-app.js";
 
@@ -17,18 +17,16 @@ interface PsRow {
   command: string;
 }
 
-function readPs(): string {
-  if (process.platform === "win32") return "";
-  try {
-    return execFileSync("ps", ["-axo", "pid,ppid,command"], {
-      encoding: "utf8",
-      timeout: 2000,
-      maxBuffer: 16 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
-    return "";
-  }
+function readPs(): Promise<string> {
+  if (process.platform === "win32") return Promise.resolve("");
+  return new Promise((resolve) => {
+    execFile(
+      "ps",
+      ["-axo", "pid,ppid,command"],
+      { encoding: "utf8", timeout: 2000, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout) => resolve(err ? "" : stdout)
+    );
+  });
 }
 
 function parsePs(out: string): PsRow[] {
@@ -70,8 +68,8 @@ function isPluginos(command: string): boolean {
  * (pass `psOutput` in tests). The host app of each is derived from its
  * ancestors in the same listing, so no per-process shell-out.
  */
-export function listPluginosProcesses(psOutput: string = readPs()): PluginosProcess[] {
-  const rows = parsePs(psOutput);
+export async function listPluginosProcesses(psOutput?: string): Promise<PluginosProcess[]> {
+  const rows = parsePs(psOutput ?? (await readPs()));
   const byPid = new Map(rows.map((r) => [r.pid, r]));
   const result: PluginosProcess[] = [];
   for (const row of rows) {

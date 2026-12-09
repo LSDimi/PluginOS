@@ -31,8 +31,8 @@ function fakeLegacy(port: number, body: unknown): Promise<void> {
 }
 
 describe("listPluginosProcesses", () => {
-  it("finds pluginos processes with versions and host apps", () => {
-    const procs = listPluginosProcesses(PS);
+  it("finds pluginos processes with versions and host apps", async () => {
+    const procs = await listPluginosProcesses(PS);
     expect(procs.map((p) => [p.pid, p.version, p.parentApp])).toEqual([
       [11, "0.8.0", "Claude"],
       [21, "0.5.0", "Steve"],
