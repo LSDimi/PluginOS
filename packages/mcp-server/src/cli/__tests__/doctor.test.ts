@@ -671,7 +671,7 @@ describe("Cowork plugin copies", () => {
     const r = await collect("0.8.0");
     expect(r.coworkPlugins).toHaveLength(1);
     expect(r.coworkPlugins[0]).toMatchObject({ app: "Claude", version: "0.8.0", spec: "pluginos" });
-    const f = r.findings.find((x) => x.id === "cowork-plugin:Claude:plugin_x");
+    const f = r.findings.find((x) => x.id === "cowork-plugin:Claude:0.8.0:pluginos");
     expect(f?.severity).toBe("warn");
     expect(f?.fix).toEqual({
       kind: "manual",
@@ -680,6 +680,32 @@ describe("Cowork plugin copies", () => {
         "Install PluginOS from the plugin directory instead, then run: npx pluginos doctor",
       ],
     });
+  });
+
+  it("reports the same copy held by two sessions once", async () => {
+    await cowork("Claude", "pluginos", "0.8.0", ["-y", "pluginos"]);
+    const other = join(
+      appSupport,
+      "Claude",
+      "local-agent-mode-sessions",
+      "c",
+      "d",
+      "rpm",
+      "plugin_y"
+    );
+    await writeJson(join(other, ".claude-plugin", "plugin.json"), {
+      name: "pluginos",
+      version: "0.8.0",
+    });
+    await writeJson(join(other, ".mcp.json"), {
+      mcpServers: { pluginos: { args: ["-y", "pluginos"] } },
+    });
+    const r = await collect("0.8.0");
+    expect(r.coworkPlugins).toHaveLength(1);
+    expect(r.findings.filter((x) => x.id.startsWith("cowork-plugin:"))).toHaveLength(1);
+    expect(r.findings.find((x) => x.id.startsWith("cowork-plugin:"))?.id).toBe(
+      "cowork-plugin:Claude:0.8.0:pluginos"
+    );
   });
 
   it("raises no finding for a pinned, current copy", async () => {
@@ -692,7 +718,7 @@ describe("Cowork plugin copies", () => {
   it("uses staleness severity for an old pinned copy", async () => {
     await cowork("Claude", "pluginos", "0.8.0", ["-y", "pluginos@0.8.0"]);
     const r = await collect("1.0.0");
-    expect(r.findings.find((x) => x.id === "cowork-plugin:Claude:plugin_x")?.severity).toBe(
+    expect(r.findings.find((x) => x.id.startsWith("cowork-plugin:Claude:0.8.0:"))?.severity).toBe(
       "error"
     );
   });

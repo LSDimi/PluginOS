@@ -338,7 +338,14 @@ async function scanCowork(
       }
     }
   }
-  return out;
+  // The same copy is synced into every session: one entry per (app, version, spec).
+  const seen = new Set<string>();
+  return out.filter((c) => {
+    const key = JSON.stringify([c.app, c.version, c.spec]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------- collect
@@ -492,7 +499,7 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
     const sev = c.version ? staleness(c.version, current) : null;
     if (!unpinned && !sev) continue;
     findings.push({
-      id: `cowork-plugin:${c.app}:${basename(c.dir)}`,
+      id: `cowork-plugin:${[c.app, c.version ?? "unknown", c.spec ?? "none"].map((x) => x.replace(/[^A-Za-z0-9._@-]/g, "_")).join(":")}`,
       severity: sev ?? "warn",
       message: unpinned
         ? `${c.app} has an uploaded PluginOS plugin (${c.version ?? "unknown version"}) that runs ${c.spec} with no version; it starts whatever npm's latest PluginOS is, and ${c.app} re-syncs it from your account.`
