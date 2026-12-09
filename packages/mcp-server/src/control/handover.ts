@@ -9,6 +9,11 @@ export const ACK_TIMEOUT_MS = 5_000;
 /** How long the old daemon waits for the new one's /pluginos before rebinding. */
 export const NEW_DAEMON_WAIT_MS = 3_000;
 const NEW_DAEMON_POLL_MS = 100;
+/** After handing over, how long calls already in flight may keep running on
+ *  the old bridge before the old daemon tears down anyway. */
+export const DRAIN_MAX_MS = 60_000;
+/** Slow re-check of an aborted handover while a newer shim stays attached. */
+export const HANDOVER_RECHECK_MS = 60_000;
 
 interface ParsedVersion {
   core: [number, number, number];

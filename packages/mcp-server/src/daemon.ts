@@ -15,7 +15,12 @@ import { AgentEndpoint } from "./agent/daemon-endpoint.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import { DaemonLifetime } from "./lifetime.js";
 import { bindControl } from "./control/control-port.js";
-import { HandoverCoordinator, shouldHandOver } from "./control/handover.js";
+import {
+  HandoverCoordinator,
+  shouldHandOver,
+  DRAIN_MAX_MS,
+  HANDOVER_RECHECK_MS,
+} from "./control/handover.js";
 import type { HandoverState } from "./agent/protocol.js";
 import { getPackageVersion } from "./version.js";
 
@@ -59,9 +64,10 @@ export interface DaemonHandle {
   bridge: IPluginBridge;
   agentEndpoint: AgentEndpoint;
   startedAt: number;
-  /** Fired once this daemon has handed its role to a newer process. The
-   *  hosting process keeps running as a plain session (stdio stays open). */
-  onHandedOver?(cb: () => void): void;
+  /** Fired once this daemon has handed its role to a newer process (before
+   *  in-flight calls drain; `closed` settles once it is fully torn down).
+   *  The hosting process keeps running as a plain session. */
+  onHandedOver?(cb: (closed: Promise<void>) => void): void;
   close(): Promise<void>;
 }
 
@@ -164,10 +170,13 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
 
   let closed = false;
   let handedOver = false;
-  const handedOverCbs: Array<() => void> = [];
+  const handedOverCbs: Array<(closed: Promise<void>) => void> = [];
+  let recheckTimer: NodeJS.Timeout | null = null;
+  let released: Promise<void> | null = null;
   const cleanup = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    if (recheckTimer) clearTimeout(recheckTimer);
     lifetime.dispose();
     unregisterShutdownHandlers();
     agentEndpoint.onCountChange(() => {});
@@ -191,20 +200,26 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
   lifetime.update(agentEndpoint.getCount());
 
   // Release the role: tell the hosting session first (so it re-attaches to
-  // the new daemon instead of its own), then drop every agent and plugin
-  // socket; each shim's link manager reconnects through the decide loop.
-  const finishHandover = async (): Promise<void> => {
-    if (handedOver || closed) return;
+  // the new daemon instead of its own), then let in-flight calls finish on
+  // this bridge — each agent is dropped once idle and its shim re-links
+  // through the decide loop — then tear down.
+  const finishHandover = (): Promise<void> => {
+    if (released) return released;
+    if (closed) return Promise.resolve();
     handedOver = true;
-    console.error("[daemon] Handed over to a newer daemon; continuing as a session.");
+    lifetime.dispose();
+    console.error(
+      "[daemon] Handed over to a newer daemon; draining, then continuing as a session."
+    );
+    released = agentEndpoint.drain(DRAIN_MAX_MS).then(cleanup);
     for (const cb of handedOverCbs.splice(0)) {
       try {
-        cb();
+        cb(released);
       } catch {
         // a listener's failure must not keep the old role alive
       }
     }
-    await cleanup();
+    return released;
   };
 
   const coordinator = new HandoverCoordinator({
@@ -218,7 +233,7 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
       if ((await bindControl(opts.controlPort, controlServer)) === "busy") {
         // Someone else claimed the control port meanwhile: they are the
         // daemon now, so stand down rather than run a second one.
-        await finishHandover();
+        void finishHandover();
         return;
       }
       if (!(await relisten(pluginServer, boundPluginPort))) {
@@ -242,7 +257,18 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
       .catch((err: unknown) => console.error(`[daemon] handover failed: ${String(err)}`))
       .finally(() => {
         handoverRunning = false;
+        scheduleRecheck();
       });
+  };
+  // An aborted handover (never idle, new daemon failed) is retried slowly
+  // while a newer shim is still attached.
+  const scheduleRecheck = (): void => {
+    if (closed || handedOver || recheckTimer) return;
+    recheckTimer = setTimeout(() => {
+      recheckTimer = null;
+      maybeHandOver();
+    }, HANDOVER_RECHECK_MS);
+    recheckTimer.unref?.();
   };
   agentEndpoint.onAttach(maybeHandOver);
   // A newer shim may have attached before this wiring existed.
@@ -254,8 +280,8 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
     bridge,
     agentEndpoint,
     startedAt,
-    onHandedOver(cb: () => void): void {
-      if (handedOver) cb();
+    onHandedOver(cb: (closed: Promise<void>) => void): void {
+      if (released) cb(released);
       else handedOverCbs.push(cb);
     },
     close: cleanup,

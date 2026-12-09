@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createServer, type Server } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import WebSocket from "ws";
+import { runDaemon, type DaemonHandle } from "../../daemon.js";
+import { connectDaemonLink } from "../../shim/daemon-link.js";
+import { createAgentHello, parseAgentMessage } from "../../agent/protocol.js";
 import { PLUGINOS_PROTOCOL, type DiscoveryInfo } from "@pluginos/shared";
 import {
   compareVersions,
@@ -11,6 +18,9 @@ import {
 // Own range (>= 9740, clear of control-port.test's 9740-9742).
 const DEAD_PORT = 9750;
 const LIVE_PORT = 9751;
+// In-process daemon for the drain test: control 9752, plugin range 9753-9755.
+const DRAIN_CONTROL = 9752;
+const DRAIN_RANGE: [number, number] = [9753, 9755];
 
 describe("compareVersions", () => {
   it("orders semver including prerelease", () => {
@@ -121,4 +131,90 @@ describe("HandoverCoordinator", () => {
     expect(rebind).toHaveBeenCalledTimes(1);
     expect(Date.now() - started).toBeGreaterThanOrEqual(2900);
   }, 10_000);
+});
+
+describe("handover drain", () => {
+  let dir: string;
+  let daemon: DaemonHandle | null = null;
+  let fakeNew: Server | null = null;
+  const prevVersion = process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE;
+
+  afterEach(async () => {
+    await daemon?.close();
+    daemon = null;
+    if (fakeNew?.listening) await new Promise<void>((r) => fakeNew!.close(() => r()));
+    fakeNew = null;
+    if (prevVersion === undefined) delete process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE;
+    else process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE = prevVersion;
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  it("a call started after the idle check completes with its real result across the handover", async () => {
+    dir = await mkdtemp(join(tmpdir(), "pluginos-drain-"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE = "1.0.0";
+    const started = await runDaemon({
+      controlPort: DRAIN_CONTROL,
+      portRange: DRAIN_RANGE,
+      stateDir: dir,
+      onExpire: () => {},
+    });
+    if ("mode" in started) throw new Error("control port busy");
+    daemon = started;
+
+    // An older session, idle at offer time.
+    const older = await connectDaemonLink(DRAIN_CONTROL, "1.0.0");
+    let olderClosed = false;
+    older.onClose(() => {
+      olderClosed = true;
+    });
+
+    // The newer "shim": on HANDOVER_STATE, start a call on the older session
+    // (so it is in flight after the idle check), then ack and bring up a
+    // stand-in new daemon on the control port.
+    let inFlightCall: Promise<unknown> | null = null;
+    const newer = new WebSocket(`ws://127.0.0.1:${DRAIN_CONTROL}/agent`);
+    await new Promise<void>((r) => newer.once("open", () => r()));
+    newer.on("message", (data: Buffer) => {
+      const msg = parseAgentMessage(data.toString());
+      if (msg?.type !== "HANDOVER_STATE") return;
+      inFlightCall = older.client.callTool({
+        name: "wait_for_reconnect",
+        arguments: { timeoutSec: 2 },
+      });
+      setTimeout(() => {
+        newer.send(JSON.stringify({ type: "HANDOVER_DONE" }));
+        fakeNew = createServer((_req, res) => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              product: "pluginos",
+              protocol: 1,
+              role: "daemon",
+              packageVersion: "1.0.1",
+              startedAt: Date.now(),
+              pluginPort: null,
+              controlPort: DRAIN_CONTROL,
+            })
+          );
+        });
+        const tryListen = (): void => {
+          fakeNew!.once("error", () => setTimeout(tryListen, 50));
+          fakeNew!.listen(DRAIN_CONTROL, "127.0.0.1");
+        };
+        tryListen();
+      }, 200);
+    });
+    newer.send(JSON.stringify(createAgentHello("1.0.1")));
+
+    await vi.waitFor(() => expect(inFlightCall).not.toBeNull(), { timeout: 5_000 });
+    const res = (await inFlightCall!) as { isError?: boolean; content: Array<{ text: string }> };
+    // The real tool result (no plugin → connected:false), not "daemon restarting".
+    expect(res.content[0].text).not.toContain("daemon restarting");
+    expect(JSON.parse(res.content[0].text)).toMatchObject({ connected: false, timeoutSec: 2 });
+
+    // Once its call is answered, the older session is released to re-link.
+    await vi.waitFor(() => expect(olderClosed).toBe(true), { timeout: 5_000 });
+    newer.terminate();
+  }, 20_000);
 });

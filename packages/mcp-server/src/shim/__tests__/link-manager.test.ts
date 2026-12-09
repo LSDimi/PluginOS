@@ -327,10 +327,10 @@ describe("LinkManager", () => {
       sendControl: vi.fn(),
     };
     const loopback = fakeLink();
-    let releasedCb: (() => void) | null = null;
+    let releasedCb: ((closed: Promise<void>) => void) | null = null;
     const handle = {
       ...fakeHandle(9500),
-      onHandedOver: (cb: () => void) => {
+      onHandedOver: (cb: (closed: Promise<void>) => void) => {
         releasedCb = cb;
       },
     } as unknown as DaemonHandle;
@@ -366,7 +366,7 @@ describe("LinkManager", () => {
     expect(onRelink).toHaveBeenCalledTimes(1);
 
     // Later handing the role on again clears hosting.
-    releasedCb!();
+    releasedCb!(Promise.resolve());
     expect(mgr.isHosting()).toBe(false);
     await mgr.stop();
   });

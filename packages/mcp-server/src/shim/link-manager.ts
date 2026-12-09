@@ -145,10 +145,11 @@ export class LinkManager {
   /** Host `handle`, and forget it again once it hands its role over. */
   private adoptDaemon(handle: DaemonHandle): void {
     this.daemon = handle;
-    handle.onHandedOver?.(() => {
+    handle.onHandedOver?.((closed) => {
       if (this.daemon !== handle) return;
       this.daemon = null;
-      if (this.stopped) this.deps.onReleased?.();
+      // Exit only after the old daemon has drained its in-flight calls.
+      if (this.stopped) void closed.then(() => this.deps.onReleased?.());
     });
   }
 

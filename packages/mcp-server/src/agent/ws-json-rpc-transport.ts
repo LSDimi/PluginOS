@@ -32,9 +32,18 @@ export class WsJsonRpcTransport implements Transport {
     this.socket.on("message", (data: Buffer | string) => {
       const msg = parseAgentMessage(data.toString());
       if (msg?.type === "mcp") {
-        const payload = msg.payload as JSONRPCMessage & { id?: string | number; method?: unknown };
+        const payload = msg.payload as JSONRPCMessage & {
+          id?: string | number;
+          method?: unknown;
+          params?: { requestId?: unknown };
+        };
         if (payload.method !== undefined && payload.id !== undefined) {
           this.pendingInbound.add(payload.id);
+        } else if (payload.method === "notifications/cancelled") {
+          // The SDK sends no response for a cancelled request; without this
+          // the id would pin isIdle() false and block every handover.
+          const id = payload.params?.requestId;
+          if (typeof id === "string" || typeof id === "number") this.pendingInbound.delete(id);
         }
         this.onmessage?.(payload);
       } else if (

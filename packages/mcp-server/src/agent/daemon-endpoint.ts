@@ -110,6 +110,29 @@ export class AgentEndpoint {
     this.onAttachCb?.();
   }
 
+  /**
+   * Handover drain: close each agent's socket as soon as it has nothing in
+   * flight (so its shim re-links to the new daemon), keep serving the busy
+   * ones until their calls are answered, and give up waiting after maxMs.
+   * Idle check and close happen in the same tick, so no request is cut.
+   */
+  async drain(maxMs: number, pollMs = 50): Promise<void> {
+    const released = new Set<WebSocket>();
+    const deadline = Date.now() + maxMs;
+    for (;;) {
+      for (const a of this.agents.values()) {
+        if (released.has(a.socket)) continue;
+        if (a.transport.inFlight() === 0 && a.socket.bufferedAmount === 0) {
+          released.add(a.socket);
+          a.socket.close(); // graceful: flushes anything queued first
+        }
+      }
+      const pending = [...this.agents.keys()].some((ws) => !released.has(ws));
+      if (!pending || Date.now() >= deadline) return;
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+  }
+
   async close(): Promise<void> {
     // terminate() (not close()): covers pre-handshake sockets and guarantees wss.close() drains promptly
     for (const ws of this.wss.clients) ws.terminate();
