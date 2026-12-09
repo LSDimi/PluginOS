@@ -63,13 +63,16 @@ export function resolveTarget(
   targetedByOthers: (fileId: string) => string[] = () => []
 ): TargetResult {
   if (requested) {
+    // A name (or id) that is the session's own target means that file, by id:
+    // never another file that happens to share its name.
+    if (namesOwnTarget(session, requested)) {
+      const own = files.find((f) => f.fileId === session.targetFileId);
+      return own ? { fileId: own.fileId } : { error: notConnectedText(describeTarget(session)) };
+    }
     const hit = matchFile(files, requested);
     if (!hit) {
-      // Own target: it is reconnecting. Otherwise offer only files no other
-      // session works in (another session's target is never suggested).
-      if (namesOwnTarget(session, requested)) {
-        return { error: notConnectedText(describeTarget(session)) };
-      }
+      // Offer only files no other session works in (another session's
+      // target is never suggested).
       const free = files.filter((f) => targetedByOthers(f.fileId).length === 0);
       return {
         error: `File "${requested}" is not connected (or its name is ambiguous). Open files no other session uses: ${describeFiles(free)}.`,

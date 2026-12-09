@@ -125,3 +125,38 @@ describe("resolveTarget (spec 6.3)", () => {
     });
   });
 });
+
+describe("resolveTarget: explicit file sharing a name with the own target", () => {
+  const mine = file("id-mine", "Untitled", 200);
+  const theirs = file("id-theirs", "Untitled", 100);
+  const others = (id: string) => (id === "id-theirs" ? ["Claude (Steve)"] : []);
+
+  it("own target disconnected, other session's same-named file connected → not connected, never the other file", () => {
+    const s = session({ targetFileId: "id-mine", targetFileName: "Untitled" });
+    const r = resolveTarget([theirs], "untitled", s, "write", others) as { error: string };
+    expect(r.error).toMatch(/not connected right now/);
+    expect(r.error).not.toContain("id-theirs");
+    expect(s.targetFileId).toBe("id-mine");
+  });
+
+  it("same for reads", () => {
+    const s = session({ targetFileId: "id-mine", targetFileName: "Untitled" });
+    const r = resolveTarget([theirs], "Untitled", s, "read", others) as { error: string };
+    expect(r.error).toMatch(/not connected right now/);
+    expect(s.targetFileId).toBe("id-mine");
+  });
+
+  it("both connected under the same name → the session's own file, not an ambiguity error", () => {
+    const s = session({ targetFileId: "id-mine", targetFileName: "Untitled" });
+    expect(resolveTarget([mine, theirs], "Untitled", s, "write", others)).toEqual({
+      fileId: "id-mine",
+    });
+  });
+
+  it("naming the other file by id still reaches it", () => {
+    const s = session({ targetFileId: "id-mine", targetFileName: "Untitled" });
+    expect(resolveTarget([mine, theirs], "id-theirs", s, "write", others)).toEqual({
+      fileId: "id-theirs",
+    });
+  });
+});

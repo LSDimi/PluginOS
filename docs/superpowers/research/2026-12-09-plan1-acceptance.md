@@ -23,4 +23,4 @@ Build: local `1.0.0-beta.1` from `feat/v1.0`, run in both Claude Desktop apps wi
 - **Minor (deferred):** doctor `--fix` prints no per-item confirmation after a removal; only the final count.
 - **Minor (deferred):** the unpinned-spec warning says "older than this X". That becomes false once 1.x is npm `latest`, so soften it at release.
 - **Minor (deferred):** the label prefix is the raw MCP client name (`local-agent-mode-pluginos`). Cosmetic.
-- **Parked (first fix before Plan 2):** two open files with the same name plus a disconnected own target can bind the other session's file by name. This test avoided that setup.
+- **Fixed after the test:** two open files with the same name plus a disconnected own target could bind the other session's file by name. Now a `file` that names the session's own target always means that file, by id.
