@@ -52,7 +52,9 @@ function printReport(r: DoctorReport, current: string, home: string): void {
   if (r.desktopProfiles.length === 0) out("  none found");
   for (const p of r.desktopProfiles) {
     out(`  ${p.name}  (${tilde(p.dir)})`);
-    out(`    extension: ${p.extensionVersion ?? "none"}`);
+    out(
+      `    extension: ${p.extensionVersion ?? "none"}${p.extensionVersion && p.extensionEnabled === false ? " (turned off)" : ""}`
+    );
     if (p.configEntries.length === 0) out("    config:    no PluginOS entry");
     for (const e of p.configEntries) out(`    config:    "${e.key}" -> ${e.spec}`);
   }
@@ -73,7 +75,7 @@ function printReport(r: DoctorReport, current: string, home: string): void {
       s.pluginConnected === null ? "" : s.pluginConnected ? ", plugin connected" : ", no plugin";
     out(`  pre-1.0 server: PluginOS ${s.serverVersion} on port ${s.port}${plugin}`);
   }
-  if (d.processes.length === 0) out("  no PluginOS processes");
+  if (d.processes.length === 0) out("  no pre-1.0 PluginOS processes");
   for (const p of d.processes) {
     const by = p.parentApp === "unknown" ? "" : `, started by ${p.parentApp}`;
     out(`  pid ${p.pid}: PluginOS ${p.version ?? "(unknown version)"}${by}`);

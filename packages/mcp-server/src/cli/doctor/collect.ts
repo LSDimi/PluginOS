@@ -23,6 +23,8 @@ export interface DesktopProfile {
   dir: string;
   name: string;
   extensionVersion: string | null;
+  /** false when Claude Desktop has the extension turned off; null when there is no extension. */
+  extensionEnabled: boolean | null;
   configEntries: Array<{ key: string; spec: string }>;
 }
 
@@ -123,6 +125,14 @@ function pluginosEntries(servers: unknown, prefix: string[]): PinEntry[] {
   return out;
 }
 
+/**
+ * True for an npm spec of pluginos with no version: bare `pluginos` or a
+ * non-version tag such as `pluginos@latest`. Local paths are not npm specs.
+ */
+export function isUnpinnedNpmSpec(spec: string): boolean {
+  return /^pluginos(?:@[^/\\\s]*)?$/i.test(spec) && pinnedVersion(spec) === null;
+}
+
 /** The version a spec pins (`pluginos@0.8.1` → `0.8.1`), or null when unpinned. */
 export function pinnedVersion(spec: string): string | null {
   const m = /pluginos@[~^=v]*(\d+(?:\.\d+){0,2})/i.exec(spec);
@@ -155,14 +165,32 @@ function staleness(version: string, current: string): "error" | "warn" | null {
   return null;
 }
 
+function unpinnedMessage(file: string, e: { key: string; spec: string }, current: string): string {
+  return `${file} runs "${e.key}" as ${e.spec} with no version; it starts whatever npm's latest PluginOS is (older than this ${current}), which runs its own pre-1.0 server.`;
+}
+
 // --------------------------------------------------------------- scanners
 
-async function extensionVersion(profileDir: string): Promise<string | null> {
+/**
+ * Whether Claude Desktop has the extension on. Only the `isEnabled` field of
+ * `Claude Extensions Settings/<id>.json` is read (the file can hold user
+ * config values such as API keys); a missing file or field means enabled.
+ */
+async function extensionEnabledFlag(profileDir: string, id: string): Promise<boolean> {
+  const settings = await readJson(join(profileDir, "Claude Extensions Settings", `${id}.json`));
+  return !(isObject(settings) && settings.isEnabled === false);
+}
+
+async function extensionInfo(
+  profileDir: string
+): Promise<{ version: string; enabled: boolean } | null> {
   const extDir = join(profileDir, "Claude Extensions");
   for (const name of await listDirs(extDir)) {
     if (!/pluginos/i.test(name)) continue;
     const manifest = await readJson(join(extDir, name, "manifest.json"));
-    if (isObject(manifest) && typeof manifest.version === "string") return manifest.version;
+    if (isObject(manifest) && typeof manifest.version === "string") {
+      return { version: manifest.version, enabled: await extensionEnabledFlag(profileDir, name) };
+    }
   }
   return null;
 }
@@ -179,10 +207,12 @@ async function scanDesktop(
     if (!hasExt && !hasConfig) continue;
     const config = hasConfig ? await readJson(configFile) : undefined;
     const pins = isObject(config) ? pluginosEntries(config.mcpServers, []) : [];
+    const ext = hasExt ? await extensionInfo(dir) : null;
     profiles.push({
       dir,
       name,
-      extensionVersion: hasExt ? await extensionVersion(dir) : null,
+      extensionVersion: ext?.version ?? null,
+      extensionEnabled: ext ? ext.enabled : null,
       configEntries: pins.map(({ key, spec }) => ({ key, spec })),
       pins,
     });
@@ -275,7 +305,19 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
 
   // Desktop profiles
   for (const p of desktop) {
-    if (p.extensionVersion && p.pins.length > 0) {
+    if (p.extensionVersion && p.extensionEnabled === false) {
+      findings.push({
+        id: `desktop-extension-off:${p.name}`,
+        severity: "info",
+        message: `${p.name} has the PluginOS ${p.extensionVersion} extension installed but turned off; you can remove it in Settings > Extensions.`,
+        fix: {
+          kind: "manual",
+          steps: [`In ${p.name}, open Settings > Extensions to remove the PluginOS extension.`],
+        },
+      });
+    }
+    const extOn = p.extensionVersion !== null && p.extensionEnabled !== false;
+    if (extOn && p.pins.length > 0) {
       findings.push({
         id: `desktop-duplicate:${p.name}`,
         severity: "warn",
@@ -289,7 +331,7 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
         },
       });
     }
-    if (p.extensionVersion) {
+    if (extOn && p.extensionVersion) {
       const sev = staleness(p.extensionVersion, current);
       if (sev) {
         findings.push({
@@ -307,6 +349,21 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
       }
     }
     for (const pin of p.pins) {
+      if (isUnpinnedNpmSpec(pin.spec)) {
+        findings.push({
+          id: `desktop-unpinned:${p.name}:${pin.key}`,
+          severity: "warn",
+          message: unpinnedMessage(join(p.dir, "claude_desktop_config.json"), pin, current),
+          fix: {
+            kind: "rewrite-pin",
+            file: join(p.dir, "claude_desktop_config.json"),
+            jsonPath: pin.jsonPath,
+            from: pin.spec,
+            to: `pluginos@${current}`,
+          },
+        });
+        continue;
+      }
       const v = pinnedVersion(pin.spec);
       const sev = v ? staleness(v, current) : null;
       if (!sev) continue;
@@ -327,6 +384,26 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
 
   // Claude Code
   for (const c of code) {
+    if (isUnpinnedNpmSpec(c.spec)) {
+      findings.push({
+        id: `claude-code-unpinned:${c.file}:${c.jsonPath.join("/")}`,
+        severity: "warn",
+        message: unpinnedMessage(c.file, c, current),
+        fix: c.managed
+          ? {
+              kind: "manual",
+              steps: ["In Claude Code, run /plugin and update the pluginos plugin."],
+            }
+          : {
+              kind: "rewrite-pin",
+              file: c.file,
+              jsonPath: c.jsonPath,
+              from: c.spec,
+              to: `pluginos@${current}`,
+            },
+      });
+      continue;
+    }
     const v = pinnedVersion(c.spec);
     const sev = v ? staleness(v, current) : null;
     if (!sev) continue;
@@ -412,12 +489,15 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
 
   return {
     diagnosis,
-    desktopProfiles: desktop.map(({ dir, name, extensionVersion, configEntries }) => ({
-      dir,
-      name,
-      extensionVersion,
-      configEntries,
-    })),
+    desktopProfiles: desktop.map(
+      ({ dir, name, extensionVersion, extensionEnabled, configEntries }) => ({
+        dir,
+        name,
+        extensionVersion,
+        extensionEnabled,
+        configEntries,
+      })
+    ),
     claudeCode: code.map(({ file, spec }) => ({ file, spec })),
     npxCopies,
     legacyFiles,

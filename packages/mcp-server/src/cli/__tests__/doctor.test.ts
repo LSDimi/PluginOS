@@ -215,6 +215,131 @@ describe("collectReport", () => {
   });
 });
 
+describe("doctor fix round (D2-D4)", () => {
+  const EXT_ID = "local.dxt.dimitrios-arapis.pluginos";
+
+  async function disableExtension(profile: string): Promise<void> {
+    await writeJson(join(appSupport, profile, "Claude Extensions Settings", `${EXT_ID}.json`), {
+      isEnabled: false,
+      userConfig: { apiKey: "sk-super-secret" },
+    });
+  }
+
+  it("D2: a disabled extension yields one info finding, no duplicate warning, no staleness error", async () => {
+    await disableExtension("Steve");
+    const r = await collect("1.0.0");
+    const steve = r.desktopProfiles.find((p) => p.name === "Steve");
+    expect(steve?.extensionVersion).toBe("0.5.0");
+    expect(steve?.extensionEnabled).toBe(false);
+    const claude = r.desktopProfiles.find((p) => p.name === "Claude");
+    expect(claude?.extensionEnabled).toBe(true);
+    const mine = r.findings.filter((f) => f.id.includes("Steve") && f.id.startsWith("desktop-"));
+    expect(mine.some((f) => f.message.includes("two PluginOS entries"))).toBe(false);
+    expect(mine.some((f) => f.id.startsWith("desktop-extension:"))).toBe(false);
+    const off = r.findings.filter((f) => f.id === "desktop-extension-off:Steve");
+    expect(off).toHaveLength(1);
+    expect(off[0].severity).toBe("info");
+    expect(off[0].message).toBe(
+      "Steve has the PluginOS 0.5.0 extension installed but turned off; you can remove it in Settings > Extensions."
+    );
+    expect(off[0].fix?.kind).toBe("manual");
+  });
+
+  it("D2: missing settings file or absent field counts as enabled", async () => {
+    await writeJson(join(appSupport, "Steve", "Claude Extensions Settings", `${EXT_ID}.json`), {
+      userConfig: { apiKey: "sk-super-secret" },
+    });
+    const r = await collect("1.0.0");
+    expect(r.desktopProfiles.map((p) => p.extensionEnabled)).toEqual([true, true]);
+  });
+
+  it("D2: never leaks other fields of the extension settings file", async () => {
+    await disableExtension("Steve");
+    const r = await collect("1.0.0");
+    expect(JSON.stringify(r)).not.toContain("sk-super-secret");
+    await runDoctor(["--json"], {
+      home,
+      appSupportDir: appSupport,
+      psOutput: PS,
+      currentVersion: "1.0.0",
+      cwd,
+      ...NET,
+    });
+    await runDoctor([], {
+      home,
+      appSupportDir: appSupport,
+      psOutput: PS,
+      currentVersion: "1.0.0",
+      cwd,
+      ...NET,
+    });
+    const out = log.mock.calls.map((c: unknown[]) => c.join(" ")).join("\n");
+    expect(out).not.toContain("sk-super-secret");
+    expect(out).toContain("extension: 0.5.0 (turned off)");
+    expect(out).toContain('"extensionEnabled": false');
+  });
+
+  it("D3: an unpinned plugin-cache spec is a warn with a manual /plugin fix", async () => {
+    await writeJson(
+      join(home, ".claude", "plugins", "cache", "pluginos", "pluginos", "0.8.1", ".mcp.json"),
+      { mcpServers: { pluginos: { command: "npx", args: ["-y", "pluginos"] } } }
+    );
+    const r = await collect("1.0.0");
+    const f = r.findings.filter((x) => x.id.startsWith("claude-code-unpinned:"));
+    expect(f).toHaveLength(1);
+    expect(f[0].severity).toBe("warn");
+    expect(f[0].message).toContain(
+      'runs "pluginos" as pluginos with no version; it starts whatever npm\'s latest PluginOS is (older than this 1.0.0), which runs its own pre-1.0 server.'
+    );
+    expect(f[0].fix).toEqual({
+      kind: "manual",
+      steps: ["In Claude Code, run /plugin and update the pluginos plugin."],
+    });
+  });
+
+  it("D3: unpinned or @latest in an unmanaged file offers a pin rewrite; local paths are ignored", async () => {
+    await writeJson(join(cwd, ".mcp.json"), {
+      mcpServers: {
+        a: { command: "npx", args: ["pluginos@latest"] },
+        b: { command: "node", args: ["/Users/x/repo/packages/mcp-server/bin/pluginos.js"] },
+      },
+    });
+    const r = await collect("1.0.0");
+    const f = r.findings.filter((x) => x.id.startsWith("claude-code-unpinned:"));
+    expect(f).toHaveLength(1);
+    expect(f[0].fix).toMatchObject({
+      kind: "rewrite-pin",
+      from: "pluginos@latest",
+      to: "pluginos@1.0.0",
+    });
+  });
+
+  it("D3: an unpinned Desktop config spec is flagged the same way", async () => {
+    await writeJson(join(appSupport, "Claude", "claude_desktop_config.json"), {
+      mcpServers: { pluginos: { command: "npx", args: ["-y", "pluginos"] } },
+    });
+    const r = await collect("1.0.0");
+    const f = r.findings.filter((x) => x.id.startsWith("desktop-unpinned:Claude"));
+    expect(f).toHaveLength(1);
+    expect(f[0].severity).toBe("warn");
+    expect(f[0].fix).toMatchObject({ kind: "rewrite-pin", from: "pluginos", to: "pluginos@1.0.0" });
+  });
+
+  it("D4: says no pre-1.0 PluginOS processes when none are left", async () => {
+    await runDoctor([], {
+      home,
+      appSupportDir: appSupport,
+      psOutput: "",
+      currentVersion: "1.0.0",
+      cwd,
+      ...NET,
+    });
+    const out = log.mock.calls.map((c: unknown[]) => c.join(" ")).join("\n");
+    expect(out).toContain("no pre-1.0 PluginOS processes");
+    expect(out).not.toContain("no PluginOS processes");
+  });
+});
+
 describe("applyFixes", () => {
   async function pinFinding(): Promise<{ finding: Finding; file: string }> {
     const r = await collect("1.0.0");
