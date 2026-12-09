@@ -81,9 +81,9 @@ jobs:
       - name: Tier 1 rules budget
         run: node scripts/check-rules-budget.cjs
       - name: Validate Claude plugin
-        run: npx -y @anthropic-ai/claude-code plugin validate packages/claude-plugin
+        run: npx -y @anthropic-ai/claude-code@2.1.337 plugin validate packages/claude-plugin
       - name: Validate Claude marketplace
-        run: npx -y @anthropic-ai/claude-code plugin validate .
+        run: npx -y @anthropic-ai/claude-code@2.1.337 plugin validate .
       - name: Claude plugin tests
         run: npm test -w packages/claude-plugin
 
