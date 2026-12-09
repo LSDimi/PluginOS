@@ -80,6 +80,10 @@ jobs:
         run: node scripts/check-skill-hygiene.cjs
       - name: Tier 1 rules budget
         run: node scripts/check-rules-budget.cjs
+      - name: Validate Claude plugin
+        run: npx -y @anthropic-ai/claude-code plugin validate packages/claude-plugin
+      - name: Validate Claude marketplace
+        run: npx -y @anthropic-ai/claude-code plugin validate .
       - name: Claude plugin tests
         run: npm test -w packages/claude-plugin
 
