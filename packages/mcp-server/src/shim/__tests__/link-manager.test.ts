@@ -370,4 +370,32 @@ describe("LinkManager", () => {
     expect(mgr.isHosting()).toBe(false);
     await mgr.stop();
   });
+
+  it("sends the session label to the current link and again to every new link", async () => {
+    const first = { ...fakeLink(), sendControl: vi.fn() };
+    const second = { ...fakeLink(), sendControl: vi.fn() };
+    let closeFirst: (() => void) | null = null;
+    first.onClose = (cb) => {
+      closeFirst = cb;
+    };
+    const mgr = new LinkManager(
+      deps({
+        decideRole: vi.fn(async () => ({ mode: "attach" as const, port: 9500, info: DAEMON_INFO })),
+        connectLink: vi.fn().mockResolvedValueOnce(first).mockResolvedValue(second),
+      })
+    );
+    await mgr.start();
+    const update = {
+      type: "SESSION_LABEL" as const,
+      label: "Claude (Steve)",
+      clientSupportsElicitation: false,
+    };
+    mgr.setSessionInfo(update);
+    expect(first.sendControl).toHaveBeenCalledWith(update);
+
+    closeFirst!();
+    await vi.waitFor(async () => expect(await mgr.waitForLink(10)).toBe(second.client));
+    expect(second.sendControl).toHaveBeenCalledWith(update);
+    await mgr.stop();
+  });
 });

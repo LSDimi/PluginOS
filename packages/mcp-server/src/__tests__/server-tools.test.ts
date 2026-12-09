@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import type { IPluginBridge } from "@pluginos/shared";
+import type { FileInfo, IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
+import { SessionRegistry } from "../sessions/session-registry.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
 type ToolResult = { content: Array<{ type: string; text: string }>; isError?: boolean };
 
@@ -40,20 +42,42 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
   };
 }
 
-async function setupClientServer(bridge: IPluginBridge) {
-  const server = createPluginOSServer(bridge);
+async function setupClientServer(bridge: IPluginBridge, registry = new SessionRegistry()) {
+  const session = registry.create("Test client");
+  const server = createPluginOSServer(bridge, session, registry);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: "test-client", version: "1.0.0" });
   await client.connect(clientTransport);
-  return { client, clientTransport, serverTransport };
+  return { client, clientTransport, serverTransport, session };
+}
+
+function mockFile(fileId: string, fileName: string, lastUserActivityAt: number): FileInfo {
+  return {
+    fileId,
+    fileName,
+    currentPage: "Page 1",
+    editorType: "figma",
+    background: false,
+    stale: false,
+    lastUserActivityAt,
+    targetedBy: [],
+  };
+}
+
+const FILE_A = mockFile("id-a", "A", 200);
+const FILE_B = mockFile("id-b", "B", 100);
+
+function twoFileBridge(): IPluginBridge {
+  return createMockBridge({ listFiles: vi.fn().mockReturnValue([FILE_A, FILE_B]) });
 }
 
 async function setupClientServerWithOpts(
   bridge: IPluginBridge,
   opts: { getAgentCount?: () => number }
 ) {
-  const server = createPluginOSServer(bridge, opts);
+  const registry = new SessionRegistry();
+  const server = createPluginOSServer(bridge, registry.create("Test client"), registry, opts);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: "test-client", version: "1.0.0" });
@@ -233,17 +257,17 @@ describe("run_operation tool", () => {
     await serverTransport.close();
   });
 
-  it("passes file_key to bridge.sendAndWait", async () => {
-    const bridge = createMockBridge();
+  it("routes `file` (by name) to bridge.sendAndWait as the fileId", async () => {
+    const bridge = twoFileBridge();
     const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
 
     await client.callTool({
       name: "run_operation",
-      arguments: { name: "lint_styles", file_key: "file-abc" },
+      arguments: { name: "lint_styles", file: "b" },
     });
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
-    expect(lastCall[2]).toBe("file-abc"); // third argument = fileKey
+    expect(lastCall[2]).toBe("id-b"); // third argument = fileId
 
     await clientTransport.close();
     await serverTransport.close();
@@ -375,17 +399,17 @@ describe("execute_figma tool", () => {
     await serverTransport.close();
   });
 
-  it("passes file_key to bridge", async () => {
-    const bridge = createMockBridge();
+  it("accepts deprecated file_key as an alias for file", async () => {
+    const bridge = twoFileBridge();
     const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
 
     await client.callTool({
       name: "execute_figma",
-      arguments: { code: "return 1", file_key: "target-file" },
+      arguments: { code: "return 1", file_key: "id-a" },
     });
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
-    expect(lastCall[2]).toBe("target-file");
+    expect(lastCall[2]).toBe("id-a");
 
     await clientTransport.close();
     await serverTransport.close();
@@ -506,16 +530,15 @@ describe("get_status attachedAgents", () => {
 // ─── list_files ─────────────────────────────────────────────────────
 
 describe("list_files tool", () => {
-  it("returns file list with active file and count", async () => {
+  it("returns files and this session's target", async () => {
     const bridge = createMockBridge();
     const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
 
     const result = (await client.callTool({ name: "list_files", arguments: {} })) as ToolResult;
     const parsed = JSON.parse(result.content[0].text);
 
-    expect(parsed.active_file).toBe("mock-file");
-    expect(parsed.connected_files).toHaveLength(1);
-    expect(parsed.total).toBe(1);
+    expect(parsed.target).toBeNull();
+    expect(parsed.files).toHaveLength(1);
 
     await clientTransport.close();
     await serverTransport.close();
@@ -539,9 +562,8 @@ describe("list_files tool", () => {
     const result = (await client.callTool({ name: "list_files", arguments: {} })) as ToolResult;
     const parsed = JSON.parse(result.content[0].text);
 
-    expect(parsed.active_file).toBeNull();
-    expect(parsed.connected_files).toHaveLength(0);
-    expect(parsed.total).toBe(0);
+    expect(parsed.target).toBeNull();
+    expect(parsed.files).toHaveLength(0);
 
     await clientTransport.close();
     await serverTransport.close();
@@ -597,11 +619,161 @@ describe("list_files tool", () => {
     const result = (await client.callTool({ name: "list_files", arguments: {} })) as ToolResult;
     const parsed = JSON.parse(result.content[0].text);
 
-    expect(parsed.active_file).toBe("file-b");
-    expect(parsed.connected_files).toHaveLength(3);
-    expect(parsed.total).toBe(3);
+    expect(parsed.files).toHaveLength(3);
 
     await clientTransport.close();
     await serverTransport.close();
+  });
+});
+
+// ─── sessions and per-session targets ───────────────────────────────
+
+describe("per-session file targets", () => {
+  it("list_files {use} sets the sticky target and reports who targets each file", async () => {
+    const registry = new SessionRegistry();
+    const bridge = twoFileBridge();
+    const { client } = await setupClientServer(bridge, registry);
+
+    const res = (await client.callTool({
+      name: "list_files",
+      arguments: { use: "B" },
+    })) as ToolResult;
+    const parsed = JSON.parse(res.content[0].text);
+    expect(parsed.target).toBe("id-b");
+    const b = parsed.files.find((f: FileInfo) => f.fileId === "id-b");
+    expect(b.targetedBy).toEqual(["Test client"]);
+  });
+
+  it("list_files {use} with no match is an error listing files", async () => {
+    const { client } = await setupClientServer(twoFileBridge());
+    const res = (await client.callTool({
+      name: "list_files",
+      arguments: { use: "nope" },
+    })) as ToolResult;
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("A");
+    expect(res.content[0].text).toContain("B");
+  });
+
+  it("two sessions on one bridge never cross files", async () => {
+    const registry = new SessionRegistry();
+    const bridge = twoFileBridge();
+    const one = await setupClientServer(bridge, registry);
+    const two = await setupClientServer(bridge, registry);
+
+    await one.client.callTool({ name: "list_files", arguments: { use: "A" } });
+    await two.client.callTool({ name: "list_files", arguments: { use: "B" } });
+
+    const calls: Array<Promise<unknown>> = [];
+    for (let i = 0; i < 10; i++) {
+      calls.push(
+        one.client.callTool({ name: "execute_figma", arguments: { code: `return "s1-${i}"` } })
+      );
+      calls.push(
+        two.client.callTool({ name: "execute_figma", arguments: { code: `return "s2-${i}"` } })
+      );
+    }
+    await Promise.all(calls);
+
+    const sent = vi.mocked(bridge.sendAndWait).mock.calls;
+    expect(sent).toHaveLength(20);
+    for (const [msg, , fileId] of sent) {
+      const code = (msg as { code: string }).code;
+      if (code.includes('"s1-')) expect(fileId).toBe("id-a");
+      else if (code.includes('"s2-')) expect(fileId).toBe("id-b");
+      else throw new Error("unexpected message");
+    }
+  });
+
+  it("a write with two files and no target errors instead of guessing", async () => {
+    const bridge = twoFileBridge();
+    const { client } = await setupClientServer(bridge);
+    const res = (await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "return 1" },
+    })) as ToolResult;
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("A");
+    expect(res.content[0].text).toContain("B");
+    expect(bridge.sendAndWait).not.toHaveBeenCalled();
+  });
+
+  it("a read with two files and no target goes to the most recent file with a note", async () => {
+    const bridge = createMockBridge({
+      listFiles: vi.fn().mockReturnValue([FILE_A, FILE_B]),
+      sendAndWait: vi.fn().mockResolvedValue({
+        id: "t",
+        type: "result",
+        success: true,
+        result: { ok: true },
+      }),
+    });
+    const { client } = await setupClientServer(bridge);
+    const res = (await client.callTool({
+      name: "run_operation",
+      arguments: { name: "lint_styles" },
+    })) as ToolResult;
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![2]).toBe("id-a");
+    expect(JSON.parse(res.content[0].text)._target_note).toContain("A");
+  });
+
+  async function elicitingClient(
+    bridge: IPluginBridge,
+    answer: (names: string[]) => { action: "accept" | "decline" | "cancel"; content?: object }
+  ) {
+    const registry = new SessionRegistry();
+    const session = registry.create("Elicit client");
+    session.clientSupportsElicitation = true;
+    const server = createPluginOSServer(bridge, session, registry);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client(
+      { name: "test-client", version: "1.0.0" },
+      { capabilities: { elicitation: {} } }
+    );
+    client.setRequestHandler(ElicitRequestSchema, async (req) => {
+      const schema = (req.params as { requestedSchema: { properties: Record<string, any> } })
+        .requestedSchema;
+      const names = Object.values(schema.properties)[0].enum as string[];
+      return answer(names) as never;
+    });
+    await client.connect(clientTransport);
+    return { client, session };
+  }
+
+  it("elicits a choice when the client supports it, and the choice becomes sticky", async () => {
+    const bridge = twoFileBridge();
+    const { client, session } = await elicitingClient(bridge, () => ({
+      action: "accept",
+      content: { file: "B" },
+    }));
+    const res = (await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "return 1" },
+    })) as ToolResult;
+    expect(res.isError).toBeFalsy();
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![2]).toBe("id-b");
+    expect(session.targetFileId).toBe("id-b");
+  });
+
+  it("a declined choice returns an error listing files and sends nothing", async () => {
+    const bridge = twoFileBridge();
+    const { client } = await elicitingClient(bridge, () => ({ action: "decline" }));
+    const res = (await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "return 1" },
+    })) as ToolResult;
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("A");
+    expect(res.content[0].text).toContain("B");
+    expect(bridge.sendAndWait).not.toHaveBeenCalled();
+  });
+
+  it("get_status reports this session's label and target", async () => {
+    const { client } = await setupClientServer(twoFileBridge());
+    await client.callTool({ name: "list_files", arguments: { use: "A" } });
+    const res = (await client.callTool({ name: "get_status", arguments: {} })) as ToolResult;
+    const status = JSON.parse(res.content[0].text);
+    expect(status.session).toEqual({ label: "Test client", target: "id-a" });
   });
 });

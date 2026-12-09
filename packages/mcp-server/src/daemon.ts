@@ -13,6 +13,7 @@ import { createHttpServer } from "./http-server.js";
 import { WebSocketPluginBridge } from "./WebSocketPluginBridge.js";
 import { AgentEndpoint } from "./agent/daemon-endpoint.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
+import { SessionRegistry } from "./sessions/session-registry.js";
 import { DaemonLifetime } from "./lifetime.js";
 import { bindControl } from "./control/control-port.js";
 import {
@@ -46,16 +47,9 @@ export interface DaemonOptions {
   stateDir: string;
   graceMs?: number;
   onExpire?: () => void;
-  /** State carried to a newer daemon on handover (default: exportHandoverSessions). */
-  exportSessions?: () => HandoverState["sessions"];
-}
-
-/**
- * Seam for the session registry (Task 5 replaces this with
- * `SessionRegistry.export()`): until then a handover carries no sessions.
- */
-export function exportHandoverSessions(): HandoverState["sessions"] {
-  return [];
+  /** Sessions carried over from the previous daemon by a handover; their
+   *  shims re-attach by sessionId and keep their sticky targets. */
+  importSessions?: HandoverState["sessions"];
 }
 
 export interface DaemonHandle {
@@ -137,7 +131,9 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
   const bridge = new WebSocketPluginBridge({ httpServer: pluginServer, portRange: opts.portRange });
   // Register /agent before binding so a shim that sees our /pluginos answer
   // can attach immediately.
-  const agentEndpoint = new AgentEndpoint(bridge, packageVersion);
+  const sessions = new SessionRegistry();
+  sessions.import(opts.importSessions ?? []);
+  const agentEndpoint = new AgentEndpoint(bridge, packageVersion, sessions);
   agentEndpoint.register(controlRouter);
 
   const teardownServers = async (): Promise<void> => {
@@ -224,7 +220,7 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
 
   const coordinator = new HandoverCoordinator({
     isIdle: () => agentEndpoint.isIdle(),
-    exportState: opts.exportSessions ?? exportHandoverSessions,
+    exportState: () => sessions.export(),
     closeListeners: async () => {
       stopListening(controlServer);
       stopListening(pluginServer);

@@ -12,7 +12,7 @@ import type {
   ServerHello,
 } from "@pluginos/shared";
 import { parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
-import { resolveFileTarget } from "./targeting.js";
+import { describeFiles, NO_PLUGIN_TEXT } from "./targeting.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import { getPackageVersion } from "./version.js";
 
@@ -21,7 +21,10 @@ interface ConnectedFile {
   fileKey: string;
   fileName: string;
   currentPage: string;
-  lastActivity: number;
+  /** When the user last acted in this file, as the plugin reports it. */
+  lastUserActivityAt: number;
+  /** Connection order, to break lastUserActivityAt ties. */
+  seq: number;
   restConfigured: boolean;
 }
 
@@ -42,7 +45,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
   private httpServer: Server | null = null;
   private router: UpgradeRouter | null = null;
   private files = new Map<string, ConnectedFile>();
-  private activeFileKey: string | null = null;
+  private seq = 0;
   private port: number | null = null;
   private pending = new Map<string, PendingRequest>();
   private options: { portRange: [number, number] };
@@ -165,7 +168,9 @@ export class WebSocketPluginBridge implements IPluginBridge {
           }
         } else if (msg.type === "status") {
           const status = msg as StatusMessage;
-          const key = status.fileId || "unknown";
+          // An empty id is a protocol error (spec 6.3): never file it under a placeholder.
+          if (!status.fileId) return;
+          const key = status.fileId;
           const previousKey = fileKey;
           // Identity upgrade: the plugin can legitimately change its reported
           // fileKey mid-connection (e.g. synthetic id -> verified real key
@@ -187,24 +192,19 @@ export class WebSocketPluginBridge implements IPluginBridge {
             fileKey: key,
             fileName: status.fileName,
             currentPage: status.currentPage,
-            lastActivity: Date.now(),
+            lastUserActivityAt:
+              typeof status.lastUserActivityAt === "number"
+                ? status.lastUserActivityAt
+                : Date.now(),
+            seq: ++this.seq,
             restConfigured: status.rest_configured === true,
           });
-          // Always point activeFileKey at the latest reported key for this
-          // connection — this already covers the case where activeFileKey
-          // was pointing at the stale previousKey.
-          this.activeFileKey = key;
         }
       });
 
       ws.on("close", () => {
-        if (fileKey && this.files.has(fileKey)) {
+        if (fileKey && this.files.get(fileKey)?.ws === ws) {
           this.files.delete(fileKey);
-          if (this.activeFileKey === fileKey) {
-            const remaining = Array.from(this.files.values());
-            remaining.sort((a, b) => b.lastActivity - a.lastActivity);
-            this.activeFileKey = remaining.length > 0 ? remaining[0].fileKey : null;
-          }
         }
         // Only reject pending requests for THIS file
         for (const [id, p] of this.pending) {
@@ -218,19 +218,24 @@ export class WebSocketPluginBridge implements IPluginBridge {
     });
   }
 
-  isConnected(fileKey?: string): boolean {
-    if (fileKey) return this.files.has(fileKey);
+  isConnected(fileId?: string): boolean {
+    if (fileId) return this.files.has(fileId);
     return this.files.size > 0;
   }
 
-  getActiveFileKey(): string | null {
-    return this.activeFileKey;
-  }
-
-  setActiveFile(fileKey: string): boolean {
-    if (!this.files.has(fileKey)) return false;
-    this.activeFileKey = fileKey;
-    return true;
+  /** The file the user acted in most recently (latest connection on a tie). */
+  private mostRecent(): ConnectedFile | null {
+    let best: ConnectedFile | null = null;
+    for (const f of this.files.values()) {
+      if (
+        !best ||
+        f.lastUserActivityAt > best.lastUserActivityAt ||
+        (f.lastUserActivityAt === best.lastUserActivityAt && f.seq > best.seq)
+      ) {
+        best = f;
+      }
+    }
+    return best;
   }
 
   listFiles(): FileInfo[] {
@@ -241,13 +246,14 @@ export class WebSocketPluginBridge implements IPluginBridge {
       editorType: "figma" as const,
       background: false,
       stale: false,
-      lastUserActivityAt: f.lastActivity,
+      lastUserActivityAt: f.lastUserActivityAt,
       targetedBy: [],
     }));
   }
 
   getStatus(): BridgeStatus {
-    const active = this.activeFileKey ? this.files.get(this.activeFileKey) : null;
+    // Informational only: targeting is per session (see targeting.ts).
+    const active = this.mostRecent();
     return {
       connected: this.files.size > 0,
       fileKey: active?.fileKey ?? null,
@@ -262,24 +268,46 @@ export class WebSocketPluginBridge implements IPluginBridge {
   sendAndWait(
     message: ServerToPluginMessage,
     timeout: number = 30000,
-    fileKey?: string
+    fileId?: string
   ): Promise<ResultMessage> {
     return new Promise((resolve, reject) => {
-      const resolution = resolveFileTarget(this.files, fileKey, this.activeFileKey);
-      if ("error" in resolution) {
-        reject(new Error(resolution.error));
+      // Sessions resolve their target before calling; the bridge never
+      // guesses between files. Without an id only a lone file qualifies.
+      let file: ConnectedFile | undefined;
+      if (fileId) {
+        file = this.files.get(fileId);
+        if (!file) {
+          const listing = describeFiles(this.listFiles());
+          reject(
+            new Error(
+              this.files.size === 0
+                ? `File "${fileId}" is not connected. ${NO_PLUGIN_TEXT}`
+                : `File "${fileId}" is not connected. Connected files: ${listing}.`
+            )
+          );
+          return;
+        }
+      } else if (this.files.size === 1) {
+        file = this.files.values().next().value;
+      } else {
+        reject(
+          new Error(
+            this.files.size === 0
+              ? NO_PLUGIN_TEXT
+              : `Several files are connected; name one. Connected files: ${describeFiles(this.listFiles())}.`
+          )
+        );
         return;
       }
-      const targetKey = resolution.key;
-      const note = resolution.note;
-      const file = this.files.get(targetKey)!;
+      if (!file) {
+        reject(new Error(NO_PLUGIN_TEXT));
+        return;
+      }
+      const targetKey = file.fileKey;
       if (file.ws.readyState !== WebSocket.OPEN) {
         reject(new Error(`Connection to "${file.fileName}" is not open.`));
         return;
       }
-
-      file.lastActivity = Date.now();
-      this.activeFileKey = targetKey;
 
       const requestId = (message as RunOperationMessage | ExecuteMessage).id;
       const timer = setTimeout(() => {
@@ -287,13 +315,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
         reject(new Error(`Operation timed out after ${timeout}ms`));
       }, timeout);
 
-      const resolveWithNote = (r: ResultMessage) => {
-        if (note && r.result && typeof r.result === "object" && !Array.isArray(r.result)) {
-          r = { ...r, result: { ...(r.result as object), _target_note: note } };
-        }
-        resolve(r);
-      };
-      this.pending.set(requestId, { resolve: resolveWithNote, reject, timer, fileKey: targetKey });
+      this.pending.set(requestId, { resolve, reject, timer, fileKey: targetKey });
       file.ws.send(JSON.stringify(message));
     });
   }
@@ -309,7 +331,6 @@ export class WebSocketPluginBridge implements IPluginBridge {
       f.ws.close();
     }
     this.files.clear();
-    this.activeFileKey = null;
 
     return new Promise((resolve) => {
       if (this.wss) {

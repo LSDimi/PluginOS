@@ -4,7 +4,11 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createPluginOSServer } from "../../server.js";
 import { blockedMessage, createShimServer } from "../passthrough-server.js";
 import type { RoleDecision } from "../../role.js";
-import type { IPluginBridge } from "@pluginos/shared";
+import type { FileInfo, IPluginBridge } from "@pluginos/shared";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { SessionRegistry } from "../../sessions/session-registry.js";
+import { createLinkClient } from "../daemon-link.js";
+import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 
 function mockBridge(): IPluginBridge {
   return {
@@ -30,7 +34,10 @@ function mockBridge(): IPluginBridge {
 
 /** Wire a real PluginOS server as the "daemon" behind an in-memory link. */
 async function daemonClient(): Promise<Client> {
-  const daemon = createPluginOSServer(mockBridge(), { getAgentCount: () => 1 });
+  const registry = new SessionRegistry();
+  const daemon = createPluginOSServer(mockBridge(), registry.create("link"), registry, {
+    getAgentCount: () => 1,
+  });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   await daemon.connect(st);
   const client = new Client({ name: "link", version: "0.7.0" });
@@ -160,5 +167,57 @@ describe("createShimServer", () => {
     for (const t of texts) expect(t).not.toMatch(/kill|free it|terminate|stop the/i);
     expect(blockedMessage(null)).toBeNull();
     expect(blockedMessage({ mode: "host" })).toBeNull();
+  });
+});
+
+describe("elicitation passthrough", () => {
+  function file(fileId: string, fileName: string): FileInfo {
+    return {
+      fileId,
+      fileName,
+      currentPage: "P",
+      editorType: "figma",
+      background: false,
+      stale: false,
+      lastUserActivityAt: 1,
+      targetedBy: [],
+    };
+  }
+
+  it("forwards the daemon's elicitation/create through the shim to the real client", async () => {
+    const bridge = mockBridge();
+    vi.mocked(bridge.listFiles).mockReturnValue([file("id-a", "A"), file("id-b", "B")]);
+    const registry = new SessionRegistry();
+    const session = registry.create("Claude (Steve)");
+    session.clientSupportsElicitation = true;
+    const daemon = createPluginOSServer(bridge, session, registry);
+    const [dct, dst] = InMemoryTransport.createLinkedPair();
+    await daemon.connect(dst);
+
+    let shim: Server | null = null;
+    const link = createLinkClient("0.7.0", (params) => shim!.elicitInput(params));
+    await link.connect(dct);
+
+    shim = createShimServer(async () => link, "0.7.0");
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await shim.connect(st);
+    const front = new Client(
+      { name: "claude-ai", version: "1.0.0" },
+      { capabilities: { elicitation: {} } }
+    );
+    const asked: string[] = [];
+    front.setRequestHandler(ElicitRequestSchema, async (req) => {
+      asked.push(req.params.message);
+      return { action: "accept", content: { file: "B" } };
+    });
+    await front.connect(ct);
+
+    const res = (await front.callTool({
+      name: "execute_figma",
+      arguments: { code: "return 1" },
+    })) as { isError?: boolean };
+    expect(res.isError).toBeFalsy();
+    expect(asked[0]).toContain("Claude (Steve)");
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![2]).toBe("id-b");
   });
 });

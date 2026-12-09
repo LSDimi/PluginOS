@@ -5,19 +5,99 @@ import {
   createExecuteMessage,
   CATEGORY_DESCRIPTIONS,
 } from "@pluginos/shared";
-import type { IPluginBridge } from "@pluginos/shared";
+import type { FileInfo, IPluginBridge } from "@pluginos/shared";
 import { wrapScript, PRELUDE_VERSION } from "./prelude/index.js";
 import { runLint } from "./lint/index.js";
+import type { Session, SessionRegistry } from "./sessions/session-registry.js";
+import { describeFiles, matchFile, resolveTarget } from "./targeting.js";
 
 export interface ServerOptions {
   getAgentCount?: () => number;
 }
 
-export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions = {}) {
+type ToolText = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
+
+function errorResult(text: string): ToolText {
+  return { content: [{ type: "text" as const, text }], isError: true };
+}
+
+const FILE_ARG_TEXT =
+  "Target Figma file: id or name (case-insensitive). Sticky for this session once given; " +
+  "see list_files.";
+
+/** Add a targeting note to an object result without disturbing other shapes. */
+function withNote(result: unknown, note: string | undefined): unknown {
+  if (!note || !result || typeof result !== "object" || Array.isArray(result)) return result;
+  return { ...(result as object), _target_note: note };
+}
+
+/**
+ * One MCP server per attached agent session. Every call that reaches Figma
+ * resolves its file through the session's own target (spec 6.3), so two
+ * sessions on one bridge never write to each other's file.
+ */
+export function createPluginOSServer(
+  bridge: IPluginBridge,
+  session: Session,
+  registry: SessionRegistry,
+  opts: ServerOptions = {}
+) {
   const server = new McpServer({
     name: "pluginos",
     version: "0.1.0",
   });
+
+  /** Ask the user to pick a file; resolves to its id, or null if they did not. */
+  const askForFile = async (files: FileInfo[]): Promise<string | null> => {
+    const counts = new Map<string, number>();
+    for (const f of files) counts.set(f.fileName, (counts.get(f.fileName) ?? 0) + 1);
+    const choices = files.map((f) => ({
+      value: (counts.get(f.fileName) ?? 0) > 1 ? `${f.fileName} (${f.fileId})` : f.fileName,
+      fileId: f.fileId,
+    }));
+    try {
+      const answer = await server.server.elicitInput({
+        message: `Several Figma files are open. Which one should ${session.label} work in?`,
+        requestedSchema: {
+          type: "object",
+          properties: {
+            file: {
+              type: "string",
+              title: "Figma file",
+              enum: choices.map((c) => c.value),
+            },
+          },
+          required: ["file"],
+        },
+      });
+      if (answer.action !== "accept") return null;
+      const picked = choices.find((c) => c.value === answer.content?.file);
+      return picked ? picked.fileId : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** Resolve this session's file for a call, or an isError result to return. */
+  const target = async (
+    requested: string | undefined,
+    kind: "read" | "write"
+  ): Promise<{ fileId: string; note?: string } | { error: ToolText }> => {
+    const files = bridge.listFiles();
+    const r = resolveTarget(files, requested, session, kind);
+    if ("error" in r) return { error: errorResult(r.error) };
+    if ("fileId" in r) return r;
+    const chosen = await askForFile(r.needsChoice);
+    if (!chosen) {
+      return {
+        error: errorResult(
+          `No file chosen, so nothing was sent. Pass \`file\` or call list_files { use } with one of: ${describeFiles(r.needsChoice)}.`
+        ),
+      };
+    }
+    registry.setTarget(session.id, chosen);
+    return { fileId: chosen };
+  };
 
   server.tool(
     "list_operations",
@@ -37,8 +117,15 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
         category: category || null,
       });
 
+      // The operation catalogue is the same in every file: prefer this
+      // session's target, else whichever file the user touched last.
+      const files = bridge.listFiles();
+      const via =
+        files.find((f) => f.fileId === session.targetFileId) ??
+        [...files].sort((a, b) => b.lastUserActivityAt - a.lastUserActivityAt)[0];
+
       try {
-        const result = await bridge.sendAndWait(msg, 5000);
+        const result = await bridge.sendAndWait(msg, 5000, via?.fileId);
         if (result.success) {
           const ops = Array.isArray(result.result) ? result.result : [];
           return {
@@ -81,22 +168,22 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
         .optional()
         .default({})
         .describe("Operation parameters"),
-      file_key: z
-        .string()
-        .optional()
-        .describe("Target a specific connected file by its key. If omitted, uses the active file."),
+      file: z.string().optional().describe(FILE_ARG_TEXT),
+      file_key: z.string().optional().describe("Deprecated alias for `file`."),
     },
-    async ({ name, params, file_key }) => {
+    async ({ name, params, file, file_key }) => {
+      const t = await target(file ?? file_key, "read");
+      if ("error" in t) return t.error;
       const msg = createRunOperationMessage(name, params);
 
       try {
-        const result = await bridge.sendAndWait(msg, 30000, file_key);
+        const result = await bridge.sendAndWait(msg, 30000, t.fileId);
         if (result.success) {
           return {
             content: [
               {
                 type: "text" as const,
-                text: JSON.stringify(result.result, null, 2),
+                text: JSON.stringify(withNote(result.result, t.note), null, 2),
               },
             ],
           };
@@ -133,9 +220,12 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
     {
       code: z.string().describe("JavaScript code to execute in Figma's Plugin API context"),
       timeout: z.number().optional().default(5000).describe("Timeout in ms (max 30000)"),
-      file_key: z.string().optional().describe("Target a specific connected file by its key."),
+      file: z.string().optional().describe(FILE_ARG_TEXT),
+      file_key: z.string().optional().describe("Deprecated alias for `file`."),
     },
-    async ({ code, timeout, file_key }) => {
+    async ({ code, timeout, file, file_key }) => {
+      const t = await target(file ?? file_key, "write");
+      if ("error" in t) return t.error;
       const safeTimeout = Math.min(timeout, 30000);
       const lint = runLint(code);
       const { wrapped } = wrapScript(code);
@@ -143,7 +233,7 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
       const startedAt = Date.now();
 
       try {
-        const result = await bridge.sendAndWait(msg, safeTimeout + 2000, file_key);
+        const result = await bridge.sendAndWait(msg, safeTimeout + 2000, t.fileId);
         const durationMs = Date.now() - startedAt;
         if (result.success) {
           return {
@@ -190,11 +280,12 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
 
   server.tool(
     "get_status",
-    "Check if the PluginOS Bridge plugin is connected and which Figma file is active.",
+    "Check if the PluginOS Bridge plugin is connected, and which Figma file this session targets.",
     {},
     async () => {
       const status = {
         ...bridge.getStatus(),
+        session: { label: session.label, target: session.targetFileId },
         ...(opts.getAgentCount ? { attachedAgents: opts.getAgentCount() } : {}),
       };
       return {
@@ -210,20 +301,32 @@ export function createPluginOSServer(bridge: IPluginBridge, opts: ServerOptions 
 
   server.tool(
     "list_files",
-    "List all Figma files currently connected to PluginOS via the bridge plugin.",
-    {},
-    async () => {
-      const files = bridge.listFiles();
-      const status = bridge.getStatus();
+    "List the Figma files connected to PluginOS, which sessions target each, and this " +
+      "session's target. Pass `use` (file id or name) to make that file this session's " +
+      "sticky target; later calls go there without naming it.",
+    {
+      use: z
+        .string()
+        .optional()
+        .describe("File id or name (case-insensitive) to target from now on in this session."),
+    },
+    async ({ use }) => {
+      const connected = bridge.listFiles();
+      if (use !== undefined) {
+        const hit = matchFile(connected, use);
+        if (!hit) {
+          return errorResult(
+            `File "${use}" is not connected (or its name is ambiguous). Connected files: ${describeFiles(connected)}.`
+          );
+        }
+        registry.setTarget(session.id, hit.fileId);
+      }
+      const files = connected.map((f) => ({ ...f, targetedBy: registry.targetsOf(f.fileId) }));
       return {
         content: [
           {
             type: "text" as const,
-            text: JSON.stringify({
-              active_file: status.fileKey,
-              connected_files: files,
-              total: files.length,
-            }),
+            text: JSON.stringify({ files, target: session.targetFileId }),
           },
         ],
       };

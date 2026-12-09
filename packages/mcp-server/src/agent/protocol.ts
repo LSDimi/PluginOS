@@ -3,7 +3,9 @@ import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
 // Shim <-> daemon attach protocol. agentProtocol is deliberately decoupled
 // from the package semver: it gates only this framing. v2 adds `protocol`
 // (the shared PluginOS protocol; same protocol → attach whatever the package
-// versions) and `packageVersion` to both hellos.
+// versions) and `packageVersion` to both hellos. Optional additions that an
+// older v2 peer safely ignores: `sessionId` on AGENT_HELLO and the
+// SESSION_LABEL frame.
 
 export const AGENT_PROTOCOL_VERSION = 2;
 export const AGENT_PATH = "/agent";
@@ -16,6 +18,9 @@ export interface AgentHello {
   packageVersion: string;
   shimVersion: string;
   sessionLabel?: string;
+  /** Stable for the shim's lifetime: re-attaching (relink, handover) with the
+   *  same id keeps the session's sticky target. */
+  sessionId?: string;
 }
 
 export interface DaemonHello {
@@ -51,9 +56,27 @@ export interface HandoverDone {
 
 export type HandoverMessage = HandoverOffer | HandoverState | HandoverDone;
 
-export type AgentMessage = AgentHello | DaemonHello | McpFrame | HandoverMessage;
+/** Shim → daemon, once the client's `initialize` is known (and again on each
+ *  new link): the session's label and whether the client can be asked to
+ *  pick a file (MCP elicitation). */
+export interface SessionLabelUpdate {
+  type: "SESSION_LABEL";
+  label: string;
+  clientSupportsElicitation: boolean;
+}
 
-export function createAgentHello(shimVersion: string, sessionLabel?: string): AgentHello {
+export type ControlMessage = HandoverMessage | SessionLabelUpdate;
+
+export type AgentMessage = AgentHello | DaemonHello | McpFrame | ControlMessage;
+
+/** Session ids are shim-chosen; keep them short and printable. */
+export const MAX_SESSION_ID_LENGTH = 128;
+
+export function createAgentHello(
+  shimVersion: string,
+  sessionLabel?: string,
+  sessionId?: string
+): AgentHello {
   const hello: AgentHello = {
     type: "AGENT_HELLO",
     agentProtocol: AGENT_PROTOCOL_VERSION,
@@ -62,7 +85,15 @@ export function createAgentHello(shimVersion: string, sessionLabel?: string): Ag
     shimVersion,
   };
   if (sessionLabel !== undefined) hello.sessionLabel = sessionLabel;
+  if (sessionId !== undefined) hello.sessionId = sessionId;
   return hello;
+}
+
+export function createSessionLabelUpdate(
+  label: string,
+  clientSupportsElicitation: boolean
+): SessionLabelUpdate {
+  return { type: "SESSION_LABEL", label, clientSupportsElicitation };
 }
 
 export function createDaemonHello(serverVersion: string): DaemonHello {
@@ -96,7 +127,10 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
     shimVersion?: unknown;
     serverVersion?: unknown;
     sessionLabel?: unknown;
+    sessionId?: unknown;
     sessions?: unknown;
+    label?: unknown;
+    clientSupportsElicitation?: unknown;
   };
   if (msg.type === "AGENT_HELLO") {
     if (
@@ -104,7 +138,11 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
       typeof msg.protocol === "number" &&
       typeof msg.packageVersion === "string" &&
       typeof msg.shimVersion === "string" &&
-      (msg.sessionLabel === undefined || typeof msg.sessionLabel === "string")
+      (msg.sessionLabel === undefined || typeof msg.sessionLabel === "string") &&
+      (msg.sessionId === undefined ||
+        (typeof msg.sessionId === "string" &&
+          msg.sessionId.length > 0 &&
+          msg.sessionId.length <= MAX_SESSION_ID_LENGTH))
     ) {
       return parsed as AgentHello;
     }
@@ -127,6 +165,12 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
   if (msg.type === "HANDOVER_STATE") {
     if (Array.isArray(msg.sessions) && msg.sessions.every(isHandoverSession)) {
       return { type: "HANDOVER_STATE", sessions: msg.sessions as HandoverState["sessions"] };
+    }
+    return null;
+  }
+  if (msg.type === "SESSION_LABEL") {
+    if (typeof msg.label === "string" && typeof msg.clientSupportsElicitation === "boolean") {
+      return createSessionLabelUpdate(msg.label, msg.clientSupportsElicitation);
     }
     return null;
   }

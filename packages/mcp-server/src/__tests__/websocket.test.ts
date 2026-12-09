@@ -64,7 +64,7 @@ describe("WebSocketPluginBridge", () => {
     await new Promise((r) => setTimeout(r, 50));
   });
 
-  it("tracks multiple files and sets active", async () => {
+  it("tracks multiple files and reports the most recent one in status", async () => {
     server = new WebSocketPluginBridge({ portRange: [9552, 9552] });
     await server.start();
 
@@ -83,9 +83,9 @@ describe("WebSocketPluginBridge", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     expect(server.listFiles()).toHaveLength(2);
-    expect(server.getActiveFileKey()).toBe("file2"); // Most recent
-    expect(server.setActiveFile("file1")).toBe(true);
-    expect(server.getActiveFileKey()).toBe("file1");
+    expect(server.getStatus().fileKey).toBe("file2"); // Most recent
+    expect(server.isConnected("file1")).toBe(true);
+    expect(server.isConnected("file2")).toBe(true);
 
     client1.close();
     client2.close();

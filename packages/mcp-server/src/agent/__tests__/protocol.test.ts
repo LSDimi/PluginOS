@@ -5,6 +5,7 @@ import {
   createAgentHello,
   createDaemonHello,
   createMcpFrame,
+  createSessionLabelUpdate,
   parseAgentMessage,
 } from "../protocol.js";
 
@@ -92,5 +93,24 @@ describe("agent protocol", () => {
   it("round-trips a valid DAEMON_HELLO", () => {
     const hello = createDaemonHello("0.7.0");
     expect(parseAgentMessage(JSON.stringify(hello))).toEqual(hello);
+  });
+
+  it("round-trips SESSION_LABEL and rejects malformed ones", () => {
+    const update = createSessionLabelUpdate("Claude (Steve)", true);
+    expect(parseAgentMessage(JSON.stringify(update))).toEqual(update);
+    expect(parseAgentMessage('{"type":"SESSION_LABEL","label":"x"}')).toBeNull();
+    expect(
+      parseAgentMessage('{"type":"SESSION_LABEL","label":3,"clientSupportsElicitation":false}')
+    ).toBeNull();
+  });
+
+  it("carries an optional sessionId on AGENT_HELLO, bounded in length", () => {
+    const hello = createAgentHello("1.0.0", "Claude", "shim-abc");
+    expect(parseAgentMessage(JSON.stringify(hello))).toEqual(hello);
+    const long = { ...createAgentHello("1.0.0"), sessionId: "x".repeat(500) };
+    expect(parseAgentMessage(JSON.stringify(long))).toBeNull();
+    expect(
+      parseAgentMessage(JSON.stringify({ ...createAgentHello("1.0.0"), sessionId: "" }))
+    ).toBeNull();
   });
 });

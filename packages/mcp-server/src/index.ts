@@ -1,9 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { exportHandoverSessions, runDaemon } from "./daemon.js";
+import { runDaemon } from "./daemon.js";
 import { decideRole } from "./role.js";
 import { connectDaemonLink } from "./shim/daemon-link.js";
 import { blockedMessage, createShimServer, LINK_WAIT_MS } from "./shim/passthrough-server.js";
-import { importHandoverSessions, LinkManager } from "./shim/link-manager.js";
+import { LinkManager } from "./shim/link-manager.js";
+import { createSessionLabelUpdate, type HandoverState } from "./agent/protocol.js";
+import { detectHostApp, sessionLabel } from "./sessions/host-app.js";
 import { controlPortFromEnv, stateDirV1 } from "./control/paths.js";
 import { getPackageVersion } from "./version.js";
 
@@ -35,12 +38,31 @@ async function main(): Promise<void> {
     () => managerRef?.blockedReason() ?? null
   );
 
+  // This shim's session identity: stable across relinks and handovers.
+  const sessionId = randomUUID();
+  // Sessions handed to us by a handover, for the daemon we are about to start.
+  let carriedSessions: HandoverState["sessions"] = [];
+
   const manager = new LinkManager({
     decideRole: () => decideRole({ controlPort }),
-    connectLink: (port) => connectDaemonLink(port, version),
-    startDaemon: () =>
-      runDaemon({ controlPort, portRange, stateDir, exportSessions: exportHandoverSessions }),
-    importState: importHandoverSessions,
+    connectLink: (port) =>
+      connectDaemonLink(port, version, {
+        sessionId,
+        elicit: (params) => shimServer.elicitInput(params),
+      }),
+    startDaemon: async () => {
+      const started = await runDaemon({
+        controlPort,
+        portRange,
+        stateDir,
+        importSessions: carriedSessions,
+      });
+      if (!("mode" in started)) carriedSessions = [];
+      return started;
+    },
+    importState: (sessions) => {
+      carriedSessions = sessions;
+    },
     onRelink: () => {
       void shimServer.sendToolListChanged().catch(() => {});
     },
@@ -50,6 +72,13 @@ async function main(): Promise<void> {
     },
   });
   managerRef = manager;
+
+  shimServer.oninitialized = () => {
+    const client = shimServer.getClientVersion();
+    const label = sessionLabel(client?.name, detectHostApp());
+    const elicits = shimServer.getClientCapabilities()?.elicitation !== undefined;
+    manager.setSessionInfo(createSessionLabelUpdate(label, elicits));
+  };
 
   const stdio = new StdioServerTransport();
   await shimServer.connect(stdio);

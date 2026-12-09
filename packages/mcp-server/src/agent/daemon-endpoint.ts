@@ -4,24 +4,33 @@ import { createPluginOSServer } from "../server.js";
 import { WsJsonRpcTransport } from "./ws-json-rpc-transport.js";
 import type { UpgradeRouter } from "./upgrade-router.js";
 import { compareVersions } from "../control/handover.js";
+import { SessionRegistry, type Session } from "../sessions/session-registry.js";
 import {
   AGENT_PATH,
   AGENT_PROTOCOL_VERSION,
   HANDSHAKE_TIMEOUT_MS,
   createDaemonHello,
   parseAgentMessage,
+  type AgentHello,
 } from "./protocol.js";
+
+/** Label for an agent that has not told us who it is (yet). */
+const DEFAULT_SESSION_LABEL = "agent";
 
 export interface AttachedAgent {
   socket: WebSocket;
   transport: WsJsonRpcTransport;
   packageVersion: string;
+  session: Session;
 }
 
 /**
  * Daemon side of /agent: one McpServer instance per attached shim, all
  * sharing the single plugin bridge. Bridge request IDs are minted in this
  * process, so cross-session pending-request collisions are impossible.
+ * Each attached agent gets a Session (its own sticky target file); a shim
+ * re-attaching with the same sessionId — after a relink or a handover —
+ * picks its session back up.
  */
 export class AgentEndpoint {
   private wss = new WebSocketServer({ noServer: true });
@@ -32,7 +41,8 @@ export class AgentEndpoint {
 
   constructor(
     private bridge: IPluginBridge,
-    private serverVersion: string
+    private serverVersion: string,
+    readonly sessions: SessionRegistry = new SessionRegistry()
   ) {
     this.wss.on("connection", (ws: WebSocket) => this.handleConnection(ws));
   }
@@ -89,20 +99,42 @@ export class AgentEndpoint {
       // MUST stay synchronous from here through transport.start(): the
       // shim sends `initialize` as soon as it sees DAEMON_HELLO, and the
       // mcp-frame listener has to be attached before yielding to I/O.
-      this.attachAgent(ws, msg.packageVersion);
+      this.attachAgent(ws, msg);
     });
   }
 
-  private attachAgent(ws: WebSocket, packageVersion: string): void {
-    const server = createPluginOSServer(this.bridge, { getAgentCount: () => this.count });
+  private sessionFor(hello: AgentHello): Session {
+    const label = hello.sessionLabel ?? DEFAULT_SESSION_LABEL;
+    const existing = hello.sessionId ? this.sessions.get(hello.sessionId) : undefined;
+    if (existing) {
+      if (hello.sessionLabel !== undefined) existing.label = hello.sessionLabel;
+      return existing;
+    }
+    return this.sessions.create(label, hello.sessionId);
+  }
+
+  private attachAgent(ws: WebSocket, hello: AgentHello): void {
+    const session = this.sessionFor(hello);
+    const server = createPluginOSServer(this.bridge, session, this.sessions, {
+      getAgentCount: () => this.count,
+    });
     const transport = new WsJsonRpcTransport(ws);
-    this.agents.set(ws, { socket: ws, transport, packageVersion });
+    transport.onControl = (msg) => {
+      if (msg.type === "SESSION_LABEL") {
+        session.label = msg.label;
+        session.clientSupportsElicitation = msg.clientSupportsElicitation;
+      }
+    };
+    this.agents.set(ws, { socket: ws, transport, packageVersion: hello.packageVersion, session });
     this.count += 1;
     this.onChange?.(this.count);
     ws.on("close", () => {
       this.agents.delete(ws);
       this.count -= 1;
       this.onChange?.(this.count);
+      // A quick relink may already hold the same session on a new socket.
+      const stillAttached = [...this.agents.values()].some((a) => a.session === session);
+      if (!stillAttached) this.sessions.remove(session.id);
       void server.close();
     });
     // Protocol.connect() reaches transport.start() synchronously.

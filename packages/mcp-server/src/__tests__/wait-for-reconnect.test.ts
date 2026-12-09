@@ -1,8 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
 import type { IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
+import { SessionRegistry } from "../sessions/session-registry.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+function testSession() {
+  const registry = new SessionRegistry();
+  return [registry.create("test"), registry] as const;
+}
 
 type ToolResult = { content: Array<{ type: string; text: string }>; isError?: boolean };
 
@@ -24,7 +30,7 @@ function makeBridge(isConnected: () => boolean): IPluginBridge {
 }
 
 async function setupClient(bridge: IPluginBridge) {
-  const server = createPluginOSServer(bridge);
+  const server = createPluginOSServer(bridge, ...testSession());
   const [c, s] = InMemoryTransport.createLinkedPair();
   await server.connect(s);
   const client = new Client({ name: "t", version: "1" });

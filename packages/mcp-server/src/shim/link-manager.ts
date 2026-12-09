@@ -2,7 +2,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { RoleDecision } from "../role.js";
 import type { DaemonHandle } from "../daemon.js";
 import type { DaemonLink } from "./daemon-link.js";
-import type { HandoverMessage, HandoverState } from "../agent/protocol.js";
+import type { HandoverMessage, HandoverState, SessionLabelUpdate } from "../agent/protocol.js";
 
 export interface LinkManagerDeps {
   decideRole: () => Promise<RoleDecision>;
@@ -13,18 +13,13 @@ export interface LinkManagerDeps {
   jitterMs?: () => number;
   /** Background re-probe interval while blocked (default 30 s). */
   reprobeMs?: number;
-  /** Receives the sessions carried over by a handover (default: importHandoverSessions). */
+  /** Receives the sessions carried over by a handover, before startDaemon()
+   *  is called to take the role (the new daemon must import them). */
   importState?: (sessions: HandoverState["sessions"]) => void;
   /** Our hosted daemon handed its role over after stdio closed: nothing is
    *  left for this process to serve. */
   onReleased?: () => void;
 }
-
-/**
- * Seam for the session registry (Task 5 replaces this with
- * `SessionRegistry.import()`): until then imported sessions are dropped.
- */
-export function importHandoverSessions(_sessions: HandoverState["sessions"]): void {}
 
 const START_BUDGET_MS = 20_000;
 const BLOCKED_REPROBE_MS = 30_000;
@@ -59,6 +54,7 @@ export class LinkManager {
   private reprobeTimer: NodeJS.Timeout | null = null;
   private offeredBy: DaemonLink | null = null;
   private handingOver = false;
+  private sessionInfo: SessionLabelUpdate | null = null;
 
   constructor(private deps: LinkManagerDeps) {}
 
@@ -172,7 +168,7 @@ export class LinkManager {
     if (this.handingOver || this.daemon || this.stopped || this.link !== link) return;
     this.handingOver = true;
     try {
-      (this.deps.importState ?? importHandoverSessions)(state.sessions);
+      this.deps.importState?.(state.sessions);
       link.sendControl?.({ type: "HANDOVER_DONE" });
       for (let i = 0; i < HANDOVER_BIND_ATTEMPTS && !this.stopped; i++) {
         const started = await this.deps.startDaemon();
@@ -222,6 +218,12 @@ export class LinkManager {
     }
   }
 
+  /** Tell the daemon who this session is; re-sent on every new link. */
+  setSessionInfo(update: SessionLabelUpdate): void {
+    this.sessionInfo = update;
+    this.link?.sendControl?.(update);
+  }
+
   private async attach(port: number): Promise<boolean> {
     const link = await this.deps.connectLink(port);
     if (this.stopped) {
@@ -241,6 +243,7 @@ export class LinkManager {
       }
     });
     link.onControl?.((msg) => this.handleControl(link, msg));
+    if (this.sessionInfo) link.sendControl?.(this.sessionInfo);
     if (this.everLinked) this.deps.onRelink?.();
     this.everLinked = true;
     const waiters = this.linkWaiters;
