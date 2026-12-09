@@ -29,7 +29,7 @@ function mockBridge(): IPluginBridge {
     sendAndWait: vi.fn().mockResolvedValue({ id: "t", type: "result", success: true, result: {} }),
     getStatus: vi.fn().mockReturnValue({
       connected: true,
-      fileKey: null,
+      fileId: null,
       fileName: null,
       currentPage: null,
       port: PORT,

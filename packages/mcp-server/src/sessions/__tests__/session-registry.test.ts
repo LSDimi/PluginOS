@@ -35,7 +35,9 @@ describe("SessionRegistry", () => {
     const a = reg.create("A");
     reg.setTarget(a.id, "fileX");
     const exported = reg.export();
-    expect(exported).toEqual([{ sessionId: a.id, label: "A", targetFileId: "fileX" }]);
+    expect(exported).toEqual([
+      { sessionId: a.id, label: "A", targetFileId: "fileX", targetFileName: null },
+    ]);
 
     const next = new SessionRegistry();
     next.import(exported);

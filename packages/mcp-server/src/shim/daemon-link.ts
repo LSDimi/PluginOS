@@ -121,6 +121,8 @@ export interface DaemonLinkOptions {
   sessionId?: string;
   /** The shim's last known target (undefined = never heard one). */
   targetFileId?: string | null;
+  /** That target's name, when the daemon announced one. */
+  targetFileName?: string | null;
   elicit?: ElicitForwarder;
 }
 
@@ -132,7 +134,15 @@ export async function connectDaemonLink(
   const socket = new WebSocket(`ws://127.0.0.1:${port}${AGENT_PATH}`);
   await awaitOpen(socket, HANDSHAKE_TIMEOUT_MS);
   socket.send(
-    JSON.stringify(createAgentHello(shimVersion, undefined, opts.sessionId, opts.targetFileId))
+    JSON.stringify(
+      createAgentHello(
+        shimVersion,
+        undefined,
+        opts.sessionId,
+        opts.targetFileId,
+        opts.targetFileName
+      )
+    )
   );
   const hello = await awaitDaemonHello(socket, HANDSHAKE_TIMEOUT_MS);
 

@@ -91,14 +91,14 @@ describe("WebSocketPluginBridge edge cases", () => {
     );
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(server.getStatus().fileKey).toBe("file2");
+    expect(server.getStatus().fileId).toBe("file2");
 
     // Disconnect active file (file2)
     client2.close();
     await new Promise((r) => setTimeout(r, 100));
 
     // Should fall back to file1
-    expect(server.getStatus().fileKey).toBe("file1");
+    expect(server.getStatus().fileId).toBe("file1");
     expect(server.isConnected("file1")).toBe(true);
     expect(server.isConnected("file2")).toBe(false);
 
@@ -117,12 +117,12 @@ describe("WebSocketPluginBridge edge cases", () => {
     );
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(server.getStatus().fileKey).toBe("solo");
+    expect(server.getStatus().fileId).toBe("solo");
 
     client.close();
     await new Promise((r) => setTimeout(r, 100));
 
-    expect(server.getStatus().fileKey).toBeNull();
+    expect(server.getStatus().fileId).toBeNull();
     expect(server.isConnected()).toBe(false);
   });
 
@@ -162,9 +162,10 @@ describe("WebSocketPluginBridge edge cases", () => {
     const { createRunOperationMessage } = await import("@pluginos/shared");
     const msg = createRunOperationMessage("test_op", {});
 
-    await expect(server.sendAndWait(msg, 1000, "ghost")).rejects.toThrow(
-      /"ghost" is not connected.*Real/s
-    );
+    const err = await server.sendAndWait(msg, 1000, "ghost").catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/"ghost" is not connected right now/);
+    // Never offers another file (it may be another session's target).
+    expect((err as Error).message).not.toContain("Real");
     // Without an id, the lone file is used.
     const result = await server.sendAndWait(createRunOperationMessage("test_op", {}), 1000);
     expect(result.success).toBe(true);
@@ -173,7 +174,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     await new Promise((r) => setTimeout(r, 50));
   });
 
-  it("rejects with file-specific message listing connected files when multiple files are connected and none match", async () => {
+  it("rejects with a file-specific message that lists no other file when several are connected and none match", async () => {
     server = new WebSocketPluginBridge({ portRange: [9563, 9563] });
     await server.start();
 
@@ -194,9 +195,11 @@ describe("WebSocketPluginBridge edge cases", () => {
     const { createRunOperationMessage } = await import("@pluginos/shared");
     const msg = createRunOperationMessage("test_op", {});
 
-    await expect(server.sendAndWait(msg, 1000, "ghost")).rejects.toThrow(
-      /"ghost" is not connected.*Real 1.*Real 2/s
+    const err = await server.sendAndWait(msg, 1000, "ghost").catch((e: Error) => e);
+    expect((err as Error).message).toMatch(
+      /"ghost" is not connected right now.*wait_for_reconnect/s
     );
+    expect((err as Error).message).not.toMatch(/Real 1|Real 2/);
 
     client1.close();
     client2.close();
@@ -285,7 +288,7 @@ describe("WebSocketPluginBridge edge cases", () => {
 
     const status = server.getStatus();
     expect(status.connected).toBe(false);
-    expect(status.fileKey).toBeNull();
+    expect(status.fileId).toBeNull();
     expect(status.fileName).toBeNull();
     expect(status.currentPage).toBeNull();
     expect(status.connectedFiles).toBe(0);

@@ -11,7 +11,7 @@ describe("IPluginBridge types", () => {
 
   it("BridgeStatus has the expected shape", () => {
     expectTypeOf<BridgeStatus>().toHaveProperty("connected");
-    expectTypeOf<BridgeStatus>().toHaveProperty("fileKey");
+    expectTypeOf<BridgeStatus>().toHaveProperty("fileId");
     expectTypeOf<BridgeStatus>().toHaveProperty("fileName");
     expectTypeOf<BridgeStatus>().toHaveProperty("currentPage");
     expectTypeOf<BridgeStatus>().toHaveProperty("port");

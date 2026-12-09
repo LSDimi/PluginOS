@@ -13,7 +13,7 @@ export interface FileInfo {
 
 export interface BridgeStatus {
   connected: boolean;
-  fileKey: string | null;
+  fileId: string | null;
   fileName: string | null;
   currentPage: string | null;
   port: number | null;
@@ -28,9 +28,20 @@ export interface IPluginBridge {
     fileId?: string
   ): Promise<ResultMessage>;
 
-  getStatus(): BridgeStatus;
+  /**
+   * Bridge-wide status. The file fields describe `fileId` when given (null
+   * when it is not connected), no file when `null`, and the file the user was
+   * most recently active in when omitted.
+   */
+  getStatus(fileId?: string | null): BridgeStatus;
 
   listFiles(): FileInfo[];
 
   isConnected(fileId?: string): boolean;
+
+  /**
+   * Identity of the plugin socket currently serving `fileId` (changes when
+   * the plugin reconnects), or null when the file is not connected.
+   */
+  connectionId?(fileId: string): number | null;
 }

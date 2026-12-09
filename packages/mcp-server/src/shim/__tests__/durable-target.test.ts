@@ -36,7 +36,7 @@ function mockBridge(files: FileInfo[]): IPluginBridge {
     sendAndWait: vi.fn().mockResolvedValue({ id: "t", type: "result", success: true, result: {} }),
     getStatus: vi.fn().mockReturnValue({
       connected: true,
-      fileKey: null,
+      fileId: null,
       fileName: null,
       currentPage: null,
       port: 0,
@@ -56,7 +56,7 @@ interface Daemon {
 
 async function startDaemon(port: number, bridge: IPluginBridge, registry = new SessionRegistry()) {
   const http = createServer();
-  const endpoint = new AgentEndpoint(bridge, "1.0.0", registry);
+  const endpoint = new AgentEndpoint(bridge, "1.0.0", registry, undefined, 1000);
   endpoint.register(new UpgradeRouter(http));
   await new Promise<void>((r) => http.listen(port, "127.0.0.1", r));
   const d: Daemon = { http, endpoint, registry };
@@ -156,9 +156,26 @@ describe("durable per-session targets", () => {
     await blipAndWait(mgr, d, d);
     const res = await call(mgr, "execute_figma", { code: "return 1" });
     expect(res.isError).toBe(true);
-    expect(res.content[0].text).toContain("no longer open");
-    expect(res.content[0].text).toContain("B");
+    expect(res.content[0].text).toContain("not connected right now");
+    expect(res.content[0].text).not.toContain("id-b");
     expect(bridge.sendAndWait).not.toHaveBeenCalled();
+  });
+
+  it("a write after relink waits for the reconnecting target and lands there", async () => {
+    const bridge = mockBridge([A, B]);
+    const d = await startDaemon(PORT_1, bridge);
+    const mgr = shim(() => PORT_1);
+    await mgr.start();
+    await call(mgr, "list_files", { use: "A" });
+    await vi.waitFor(() => expect(mgr.knownTarget()).toBe("id-a"));
+    expect(mgr.knownTargetName()).toBe("A");
+
+    vi.mocked(bridge.listFiles).mockReturnValue([B]);
+    await blipAndWait(mgr, d, d);
+    setTimeout(() => vi.mocked(bridge.listFiles).mockReturnValue([B, A]), 300);
+    const res = await call(mgr, "execute_figma", { code: "return 1" });
+    expect(res.isError).toBeFalsy();
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![2]).toBe("id-a");
   });
 
   it("a target changed during the handover drain survives the handover", async () => {

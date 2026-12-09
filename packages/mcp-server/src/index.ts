@@ -49,6 +49,7 @@ async function main(): Promise<void> {
       connectDaemonLink(port, version, {
         sessionId,
         targetFileId: managerRef?.knownTarget(),
+        targetFileName: managerRef?.knownTargetName(),
         elicit: (params) => shimServer.elicitInput(params, { timeout: ELICIT_SHIM_TIMEOUT_MS }),
       }),
     startDaemon: async () => {

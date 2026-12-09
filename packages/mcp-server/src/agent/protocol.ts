@@ -24,6 +24,8 @@ export interface AgentHello {
   /** The shim's last known target for this session (it is the durable owner):
    *  restored before the first call. Absent = the shim never heard one. */
   targetFileId?: string | null;
+  /** The target's name as last announced (its identity check, see Session). */
+  targetFileName?: string | null;
 }
 
 export interface DaemonHello {
@@ -48,7 +50,13 @@ export interface HandoverOffer {
  *  must carry over (sessions only for now; Task 5 fills it). */
 export interface HandoverState {
   type: "HANDOVER_STATE";
-  sessions: Array<{ sessionId: string; label: string; targetFileId: string | null }>;
+  sessions: Array<{
+    sessionId: string;
+    label: string;
+    targetFileId: string | null;
+    /** Optional: absent from older peers. */
+    targetFileName?: string | null;
+  }>;
 }
 
 /** Offered shim → daemon: acknowledges HANDOVER_STATE; the old daemon then
@@ -68,6 +76,7 @@ export interface SessionLabelUpdate {
   clientSupportsElicitation: boolean;
   /** As on AGENT_HELLO: the shim's last known target, newer than any import. */
   targetFileId?: string | null;
+  targetFileName?: string | null;
 }
 
 /** Daemon → shim whenever this session's target changes; the shim keeps the
@@ -75,6 +84,8 @@ export interface SessionLabelUpdate {
 export interface SessionTargetUpdate {
   type: "SESSION_TARGET";
   fileId: string | null;
+  /** The target's name when it was chosen; older daemons leave it out. */
+  fileName?: string | null;
 }
 
 export type ControlMessage = HandoverMessage | SessionLabelUpdate | SessionTargetUpdate;
@@ -88,7 +99,8 @@ export function createAgentHello(
   shimVersion: string,
   sessionLabel?: string,
   sessionId?: string,
-  targetFileId?: string | null
+  targetFileId?: string | null,
+  targetFileName?: string | null
 ): AgentHello {
   const hello: AgentHello = {
     type: "AGENT_HELLO",
@@ -100,15 +112,26 @@ export function createAgentHello(
   if (sessionLabel !== undefined) hello.sessionLabel = sessionLabel;
   if (sessionId !== undefined) hello.sessionId = sessionId;
   if (targetFileId !== undefined) hello.targetFileId = targetFileId;
+  if (targetFileId && targetFileName !== undefined) hello.targetFileName = targetFileName;
   return hello;
 }
 
-export function createSessionTargetUpdate(fileId: string | null): SessionTargetUpdate {
-  return { type: "SESSION_TARGET", fileId };
+export function createSessionTargetUpdate(
+  fileId: string | null,
+  fileName?: string | null
+): SessionTargetUpdate {
+  const update: SessionTargetUpdate = { type: "SESSION_TARGET", fileId };
+  if (fileId && fileName !== undefined) update.fileName = fileName;
+  return update;
 }
 
 function isTargetField(x: unknown): boolean {
   return x === undefined || x === null || (typeof x === "string" && x.length > 0);
+}
+
+/** File names may be empty strings ("Untitled" is the plugin's job). */
+function isNameField(x: unknown): boolean {
+  return x === undefined || x === null || typeof x === "string";
 }
 
 export function createSessionLabelUpdate(
@@ -154,7 +177,9 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
     label?: unknown;
     clientSupportsElicitation?: unknown;
     targetFileId?: unknown;
+    targetFileName?: unknown;
     fileId?: unknown;
+    fileName?: unknown;
   };
   if (msg.type === "AGENT_HELLO") {
     if (
@@ -167,7 +192,8 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
         (typeof msg.sessionId === "string" &&
           msg.sessionId.length > 0 &&
           msg.sessionId.length <= MAX_SESSION_ID_LENGTH)) &&
-      isTargetField(msg.targetFileId)
+      isTargetField(msg.targetFileId) &&
+      isNameField(msg.targetFileName)
     ) {
       return parsed as AgentHello;
     }
@@ -197,17 +223,27 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
     if (
       typeof msg.label === "string" &&
       typeof msg.clientSupportsElicitation === "boolean" &&
-      isTargetField(msg.targetFileId)
+      isTargetField(msg.targetFileId) &&
+      isNameField(msg.targetFileName)
     ) {
       const update = createSessionLabelUpdate(msg.label, msg.clientSupportsElicitation);
       if (msg.targetFileId !== undefined) update.targetFileId = msg.targetFileId as string | null;
+      if (msg.targetFileName !== undefined) {
+        update.targetFileName = msg.targetFileName as string | null;
+      }
       return update;
     }
     return null;
   }
   if (msg.type === "SESSION_TARGET") {
-    if (msg.fileId === null || (typeof msg.fileId === "string" && msg.fileId.length > 0)) {
-      return createSessionTargetUpdate(msg.fileId as string | null);
+    if (
+      (msg.fileId === null || (typeof msg.fileId === "string" && msg.fileId.length > 0)) &&
+      isNameField(msg.fileName)
+    ) {
+      return createSessionTargetUpdate(
+        msg.fileId as string | null,
+        msg.fileName as string | null | undefined
+      );
     }
     return null;
   }
@@ -223,6 +259,7 @@ function isHandoverSession(x: unknown): boolean {
   return (
     typeof o.sessionId === "string" &&
     typeof o.label === "string" &&
-    (o.targetFileId === null || typeof o.targetFileId === "string")
+    (o.targetFileId === null || typeof o.targetFileId === "string") &&
+    isNameField(o.targetFileName)
   );
 }

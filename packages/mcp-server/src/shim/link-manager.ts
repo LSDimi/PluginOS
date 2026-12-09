@@ -63,6 +63,8 @@ export class LinkManager {
   /** This session's target as the daemon last announced it; undefined until
    *  it has. The shim is its durable owner across relinks and daemons. */
   private target: string | null | undefined = undefined;
+  /** The target's name as the daemon announced it (identity check). */
+  private targetName: string | null | undefined = undefined;
 
   constructor(private deps: LinkManagerDeps) {}
 
@@ -162,9 +164,17 @@ export class LinkManager {
     return this.target;
   }
 
+  /** Name of the last announced target (undefined = the daemon never sent one). */
+  knownTargetName(): string | null | undefined {
+    return this.targetName;
+  }
+
   private handleControl(link: DaemonLink, msg: HandoverMessage | SessionTargetUpdate): void {
     if (msg.type === "SESSION_TARGET") {
-      if (this.link === link) this.target = msg.fileId;
+      if (this.link === link) {
+        this.target = msg.fileId;
+        this.targetName = msg.fileName;
+      }
     } else if (msg.type === "HANDOVER_OFFER") {
       this.offeredBy = link;
     } else if (msg.type === "HANDOVER_STATE" && this.offeredBy === link) {
@@ -234,7 +244,13 @@ export class LinkManager {
   }
 
   private withTarget(update: SessionLabelUpdate): SessionLabelUpdate {
-    return this.target === undefined ? update : { ...update, targetFileId: this.target };
+    if (this.target === undefined) return update;
+    const named = this.target !== null && this.targetName !== undefined;
+    return {
+      ...update,
+      targetFileId: this.target,
+      ...(named ? { targetFileName: this.targetName } : {}),
+    };
   }
 
   /** Tell the daemon who this session is; re-sent on every new link. */

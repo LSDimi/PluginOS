@@ -20,7 +20,7 @@ function mockBridge(): IPluginBridge {
     }),
     getStatus: vi.fn().mockReturnValue({
       connected: true,
-      fileKey: "f",
+      fileId: "f",
       fileName: "F",
       currentPage: "P",
       port: 9500,
@@ -101,6 +101,10 @@ describe("createShimServer", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("daemon");
     expect(result.content[0].text).toContain("Connection closed");
+    // The call may already have run (a write may have landed): no blind retry.
+    expect(result.content[0].text).toContain("the call may have run");
+    expect(result.content[0].text).toContain("check the file before retrying");
+    expect(result.content[0].text).not.toContain("retry this call");
   });
 
   it("names the foreign control port and doctor instead of inviting a retry", async () => {

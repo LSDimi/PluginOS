@@ -19,7 +19,7 @@ function makeBridge(isConnected: () => boolean): IPluginBridge {
     sendAndWait: vi.fn(),
     getStatus: vi.fn().mockReturnValue({
       connected: isConnected(),
-      fileKey: "mock-file",
+      fileId: "mock-file",
       fileName: "Mock File",
       currentPage: "Page 1",
       port: 9500,

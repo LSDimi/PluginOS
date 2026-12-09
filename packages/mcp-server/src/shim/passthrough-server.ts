@@ -16,6 +16,11 @@ export const FORWARD_TIMEOUT_MS = 600_000;
 const UNAVAILABLE_TEXT =
   "PluginOS daemon restarting — retry this call, or call wait_for_reconnect.";
 
+/** The link died after the call was sent: it may have run (a write may have landed). */
+const MID_CALL_TEXT =
+  "PluginOS daemon restarting — the call may have run; check the file before retrying " +
+  "(call wait_for_reconnect first).";
+
 /**
  * Remediation text for a shim blocked by its role decision, or null when
  * the decision does not block. Points at `npx pluginos doctor`; never
@@ -81,7 +86,7 @@ export function createShimServer(
         content: [
           {
             type: "text" as const,
-            text: `${UNAVAILABLE_TEXT} (link error: ${(err as Error).message})`,
+            text: `${MID_CALL_TEXT} (link error: ${(err as Error).message})`,
           },
         ],
         isError: true,

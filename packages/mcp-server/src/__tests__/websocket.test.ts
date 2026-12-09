@@ -86,7 +86,7 @@ describe("WebSocketPluginBridge", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     expect(server.listFiles()).toHaveLength(2);
-    expect(server.getStatus().fileKey).toBe("file2"); // Most recent
+    expect(server.getStatus().fileId).toBe("file2"); // Most recent
     expect(server.isConnected("file1")).toBe(true);
     expect(server.isConnected("file2")).toBe(true);
 
@@ -220,7 +220,7 @@ describe("WebSocketPluginBridge", () => {
 
     const status = server.getStatus();
     expect(status.connected).toBe(true);
-    expect(status.fileKey).toBe("abc123");
+    expect(status.fileId).toBe("abc123");
     expect(status.fileName).toBe("My Design");
     client.close();
   });

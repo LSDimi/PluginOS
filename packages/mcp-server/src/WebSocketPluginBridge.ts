@@ -13,14 +13,16 @@ import type {
   ErrorMessage,
 } from "@pluginos/shared";
 import { parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
-import { describeFiles, NO_PLUGIN_TEXT } from "./targeting.js";
+import { describeFiles, NO_PLUGIN_TEXT, notConnectedText } from "./targeting.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import type { SessionRegistry } from "./sessions/session-registry.js";
 import { getPackageVersion } from "./version.js";
 
 interface ConnectedFile {
   ws: WebSocket;
-  fileKey: string;
+  /** Per-socket identity: a reconnect (new socket) gets a new one. */
+  connId: number;
+  fileId: string;
   fileName: string;
   currentPage: string;
   /** When the user last acted in this file, as the plugin reports it. */
@@ -58,6 +60,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
   private router: UpgradeRouter | null = null;
   private files = new Map<string, ConnectedFile>();
   private seq = 0;
+  private connCounter = 0;
   private port: number | null = null;
   private pending = new Map<string, PendingRequest>();
   private options: { portRange: [number, number] };
@@ -175,6 +178,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
       let restamping = false;
       // Set once we have explained that this file's id cannot change.
       let sameFileErrorSent = false;
+      const connId = ++this.connCounter;
       this.lastSeen.set(ws, Date.now());
 
       // Emit a hello message so the plugin UI can check version compatibility
@@ -233,7 +237,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
           const entry = this.files.get(oldId);
           if (entry && entry.ws === ws && newId && !this.files.has(newId)) {
             this.files.delete(oldId);
-            entry.fileKey = newId;
+            entry.fileId = newId;
             this.files.set(newId, entry);
             fileKey = newId;
           }
@@ -273,7 +277,8 @@ export class WebSocketPluginBridge implements IPluginBridge {
           fileKey = key;
           this.files.set(key, {
             ws,
-            fileKey: key,
+            connId,
+            fileId: key,
             fileName: status.fileName,
             currentPage: status.currentPage,
             lastUserActivityAt:
@@ -333,23 +338,28 @@ export class WebSocketPluginBridge implements IPluginBridge {
 
   listFiles(): FileInfo[] {
     return Array.from(this.files.values()).map((f) => ({
-      fileId: f.fileKey,
+      fileId: f.fileId,
       fileName: f.fileName,
       currentPage: f.currentPage,
       editorType: f.editorType,
       background: f.background,
       stale: this.isStale(f),
       lastUserActivityAt: f.lastUserActivityAt,
-      targetedBy: this.registry?.targetsOf(f.fileKey) ?? [],
+      targetedBy: this.registry?.targetsOf(f.fileId) ?? [],
     }));
   }
 
-  getStatus(): BridgeStatus {
+  connectionId(fileId: string): number | null {
+    return this.files.get(fileId)?.connId ?? null;
+  }
+
+  getStatus(fileId?: string | null): BridgeStatus {
     // Informational only: targeting is per session (see targeting.ts).
-    const active = this.mostRecent();
+    const active =
+      fileId === undefined ? this.mostRecent() : fileId ? (this.files.get(fileId) ?? null) : null;
     return {
       connected: this.files.size > 0,
-      fileKey: active?.fileKey ?? null,
+      fileId: active?.fileId ?? null,
       fileName: active?.fileName ?? null,
       currentPage: active?.currentPage ?? null,
       port: this.port,
@@ -370,14 +380,9 @@ export class WebSocketPluginBridge implements IPluginBridge {
       if (fileId) {
         file = this.files.get(fileId);
         if (!file) {
-          const listing = describeFiles(this.listFiles());
-          reject(
-            new Error(
-              this.files.size === 0
-                ? `File "${fileId}" is not connected. ${NO_PLUGIN_TEXT}`
-                : `File "${fileId}" is not connected. Connected files: ${listing}.`
-            )
-          );
+          // Never list the other files here: they may be other sessions'
+          // targets, and this one is most likely reconnecting.
+          reject(new Error(notConnectedText(`File "${fileId}"`)));
           return;
         }
       } else if (this.files.size === 1) {

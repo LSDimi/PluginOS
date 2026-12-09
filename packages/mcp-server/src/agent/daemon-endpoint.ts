@@ -16,6 +16,23 @@ import {
   type AgentHello,
 } from "./protocol.js";
 
+/**
+ * A target the shim hands back. The name (when the shim knows it) is kept
+ * so a duplicate that took the id while we were away is caught; the
+ * connection is unknown to this daemon until the file is seen.
+ */
+function restoreTarget(
+  session: Session,
+  fileId: string | null,
+  fileName: string | null | undefined
+): void {
+  if (session.targetFileId !== fileId || fileName !== undefined) {
+    session.targetFileName = fileId ? (fileName ?? null) : null;
+  }
+  session.targetFileId = fileId;
+  session.targetConnId = null;
+}
+
 /** Label for an agent that has not told us who it is (yet). */
 const DEFAULT_SESSION_LABEL = "agent";
 
@@ -45,7 +62,9 @@ export class AgentEndpoint {
     private bridge: IPluginBridge,
     private serverVersion: string,
     readonly sessions: SessionRegistry = new SessionRegistry(),
-    private diagnose?: () => Promise<Diagnosis>
+    private diagnose?: () => Promise<Diagnosis>,
+    /** How long a call waits for a reconnecting target (default 10 s). */
+    private targetWaitMs?: number
   ) {
     this.wss.on("connection", (ws: WebSocket) => this.handleConnection(ws));
   }
@@ -112,9 +131,11 @@ export class AgentEndpoint {
     const session = existing ?? this.sessions.create(label, hello.sessionId);
     if (existing && hello.sessionLabel !== undefined) existing.label = hello.sessionLabel;
     // The shim owns its target and its value is newer than any handover
-    // import. Restored as-is: if that file is not open the call errors
-    // ("no longer open") rather than binding to whatever is connected.
-    if (hello.targetFileId !== undefined) session.targetFileId = hello.targetFileId;
+    // import. Restored as-is: if that file is not open the call waits for it
+    // and then errors rather than binding to whatever is connected.
+    if (hello.targetFileId !== undefined) {
+      restoreTarget(session, hello.targetFileId, hello.targetFileName);
+    }
     return session;
   }
 
@@ -123,22 +144,27 @@ export class AgentEndpoint {
     const server = createPluginOSServer(this.bridge, session, this.sessions, {
       getAgentCount: () => this.count,
       diagnose: this.diagnose,
+      targetWaitMs: this.targetWaitMs,
     });
     const transport = new WsJsonRpcTransport(ws);
     transport.onControl = (msg) => {
       if (msg.type === "SESSION_LABEL") {
         session.label = msg.label;
         session.clientSupportsElicitation = msg.clientSupportsElicitation;
-        if (msg.targetFileId !== undefined) session.targetFileId = msg.targetFileId;
+        if (msg.targetFileId !== undefined) {
+          restoreTarget(session, msg.targetFileId, msg.targetFileName);
+        }
       }
     };
-    const sendTarget = (fileId: string | null): void => {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(createSessionTargetUpdate(fileId)));
+    const sendTarget = (fileId: string | null, fileName: string | null = null): void => {
+      if (ws.readyState === ws.OPEN) {
+        ws.send(JSON.stringify(createSessionTargetUpdate(fileId, fileName)));
+      }
     };
     const unsubscribe = this.sessions.onTargetChange(session.id, sendTarget);
     // A reclaimed (e.g. imported) target the shim did not send: tell it.
     if (hello.targetFileId === undefined && session.targetFileId !== null) {
-      sendTarget(session.targetFileId);
+      sendTarget(session.targetFileId, session.targetFileName ?? null);
     }
     this.agents.set(ws, { socket: ws, transport, packageVersion: hello.packageVersion, session });
     this.count += 1;

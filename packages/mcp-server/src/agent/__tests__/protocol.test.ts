@@ -131,4 +131,28 @@ describe("agent protocol", () => {
     expect(parseAgentMessage(JSON.stringify(label))).toEqual(label);
     expect(parseAgentMessage(JSON.stringify({ ...hello, targetFileId: 3 }))).toBeNull();
   });
+
+  it("carries the target's name on SESSION_TARGET, AGENT_HELLO, SESSION_LABEL and HANDOVER_STATE", () => {
+    const t = createSessionTargetUpdate("f1", "Claude's file");
+    expect(parseAgentMessage(JSON.stringify(t))).toEqual(t);
+    expect(createSessionTargetUpdate(null, "x")).toEqual({ type: "SESSION_TARGET", fileId: null });
+    expect(parseAgentMessage('{"type":"SESSION_TARGET","fileId":"f1","fileName":7}')).toBeNull();
+
+    const hello = createAgentHello("1.0.0", undefined, "sid", "f1", "Claude's file");
+    expect(parseAgentMessage(JSON.stringify(hello))).toEqual(hello);
+    expect(parseAgentMessage(JSON.stringify({ ...hello, targetFileName: 1 }))).toBeNull();
+
+    const label = {
+      ...createSessionLabelUpdate("L", false),
+      targetFileId: "f1",
+      targetFileName: "Claude's file",
+    };
+    expect(parseAgentMessage(JSON.stringify(label))).toEqual(label);
+
+    const state = {
+      type: "HANDOVER_STATE",
+      sessions: [{ sessionId: "s", label: "L", targetFileId: "f1", targetFileName: "N" }],
+    };
+    expect(parseAgentMessage(JSON.stringify(state))).toEqual(state);
+  });
 });

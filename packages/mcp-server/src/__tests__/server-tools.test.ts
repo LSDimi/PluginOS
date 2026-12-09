@@ -18,7 +18,7 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
     }),
     getStatus: vi.fn<IPluginBridge["getStatus"]>().mockReturnValue({
       connected: true,
-      fileKey: "mock-file",
+      fileId: "mock-file",
       fileName: "Mock File",
       currentPage: "Page 1",
       port: 9500,
@@ -469,7 +469,7 @@ describe("get_status tool", () => {
     const parsed = JSON.parse(result.content[0].text);
 
     expect(parsed.connected).toBe(true);
-    expect(parsed.fileKey).toBe("mock-file");
+    expect(parsed.fileId).toBe("mock-file");
     expect(parsed.fileName).toBe("Mock File");
     expect(parsed.connectedFiles).toBe(1);
     expect(result.isError).toBeFalsy();
@@ -482,13 +482,14 @@ describe("get_status tool", () => {
     const bridge = createMockBridge({
       getStatus: vi.fn().mockReturnValue({
         connected: false,
-        fileKey: null,
+        fileId: null,
         fileName: null,
         currentPage: null,
         port: 9500,
         connectedFiles: 0,
         rest: null,
       }),
+      listFiles: vi.fn().mockReturnValue([]),
     });
     const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
 
@@ -496,7 +497,7 @@ describe("get_status tool", () => {
     const parsed = JSON.parse(result.content[0].text);
 
     expect(parsed.connected).toBe(false);
-    expect(parsed.fileKey).toBeNull();
+    expect(parsed.fileId).toBeNull();
     expect(parsed.connectedFiles).toBe(0);
 
     await clientTransport.close();
@@ -549,7 +550,7 @@ describe("list_files tool", () => {
       listFiles: vi.fn().mockReturnValue([]),
       getStatus: vi.fn().mockReturnValue({
         connected: false,
-        fileKey: null,
+        fileId: null,
         fileName: null,
         currentPage: null,
         port: 9500,
@@ -606,7 +607,7 @@ describe("list_files tool", () => {
       listFiles: vi.fn().mockReturnValue(files),
       getStatus: vi.fn().mockReturnValue({
         connected: true,
-        fileKey: "file-b",
+        fileId: "file-b",
         fileName: "File B",
         currentPage: "Page 2",
         port: 9500,

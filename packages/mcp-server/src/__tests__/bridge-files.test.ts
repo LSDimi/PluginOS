@@ -181,14 +181,16 @@ describe("bridge files by id", () => {
     expect(bridge.listFiles()[0].targetedBy).toEqual([s.label]);
   });
 
-  it("sendAndWait with an unknown id lists the open file names", async () => {
+  it("sendAndWait with an unknown id says reconnecting and lists no other file", async () => {
     bridge = new WebSocketPluginBridge({ portRange: [9796, 9796] });
     const port = await bridge.start();
     const c = await open(port);
     c.ws.send(status("syn_k"));
     await until(() => bridge.listFiles().length === 1);
-    await expect(
-      bridge.sendAndWait({ id: "x", type: "execute", code: "1" } as never, 1000, "unknown-id")
-    ).rejects.toThrow(/name-syn_k/);
+    const err = await bridge
+      .sendAndWait({ id: "x", type: "execute", code: "1" } as never, 1000, "unknown-id")
+      .catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/"unknown-id" is not connected right now/);
+    expect((err as Error).message).not.toContain("name-syn_k");
   });
 });

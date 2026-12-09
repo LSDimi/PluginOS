@@ -72,7 +72,7 @@ describe("MCP Server ↔ Plugin integration", () => {
   it("reports connected status with file info", () => {
     const status = server.getStatus();
     expect(status.connected).toBe(true);
-    expect(status.fileKey).toBe("test123");
+    expect(status.fileId).toBe("test123");
     expect(status.fileName).toBe("Test File");
   });
 

@@ -22,7 +22,7 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
     }),
     getStatus: vi.fn<IPluginBridge["getStatus"]>().mockReturnValue({
       connected: true,
-      fileKey: "mock-file",
+      fileId: "mock-file",
       fileName: "Mock File",
       currentPage: "Page 1",
       port: 9500,

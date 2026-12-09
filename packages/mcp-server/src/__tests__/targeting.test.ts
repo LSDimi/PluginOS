@@ -89,13 +89,33 @@ describe("resolveTarget (spec 6.3)", () => {
     expect(r.error).toContain("No plugin connected");
   });
 
-  it("target file gone", () => {
-    const s = session({ targetFileId: "X" });
+  it("target file gone: says reconnecting, never offers another file", () => {
+    const s = session({ targetFileId: "X", targetFileName: "Mine" });
     const r = resolveTarget([B], undefined, s, "read");
     expect(r).not.toHaveProperty("fileId");
-    expect((r as { error: string }).error).toContain("no longer open");
-    expect((r as { error: string }).error).toContain("B");
+    expect((r as { error: string }).error).toContain('"Mine" (X) is not connected right now');
+    expect((r as { error: string }).error).toContain("wait_for_reconnect");
+    expect((r as { error: string }).error).not.toContain("id-b");
     expect(s.targetFileId).toBe("X");
+  });
+
+  it("lone file another session targets: write refused, read not sticky", () => {
+    const others = (id: string) => (id === "id-b" ? ["Steve"] : []);
+    const w = resolveTarget([B], undefined, session(), "write", others) as { error: string };
+    expect(w.error).toContain("Steve");
+    const s = session();
+    const r = resolveTarget([B], undefined, s, "read", others) as { fileId: string; note: string };
+    expect(r.fileId).toBe("id-b");
+    expect(r.note).toContain("Steve");
+    expect(s.targetFileId).toBeNull();
+    const e = resolveTarget(
+      [B],
+      undefined,
+      session({ clientSupportsElicitation: true }),
+      "write",
+      others
+    ) as { needsChoice: FileInfo[] };
+    expect(e.needsChoice).toHaveLength(1);
   });
 
   it("rename keeps target", () => {

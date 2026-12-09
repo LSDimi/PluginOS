@@ -20,7 +20,7 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
     }),
     getStatus: vi.fn<IPluginBridge["getStatus"]>().mockReturnValue({
       connected: true,
-      fileKey: "mock-file",
+      fileId: "mock-file",
       fileName: "Mock File",
       currentPage: "Page 1",
       port: 9500,
@@ -83,7 +83,7 @@ describe("createPluginOSServer DIP", () => {
 
       const parsed = JSON.parse(textContent[0].text);
       expect(parsed.connected).toBe(true);
-      expect(parsed.fileKey).toBe("mock-file");
+      expect(parsed.fileId).toBe("mock-file");
       expect(parsed.connectedFiles).toBe(1);
     });
 
