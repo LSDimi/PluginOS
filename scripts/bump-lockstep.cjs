@@ -53,8 +53,23 @@ mcp.mcpServers.pluginos.args = ["-y", `pluginos@${newVersion}`];
 fs.writeFileSync(mcpAbs, JSON.stringify(mcp, null, 2) + "\n");
 console.log(`Bumped ${mcpRel} → pluginos@${newVersion}`);
 
+// MCP Registry manifest: top-level version and the npm package entry.
+const serverJsonRel = "packages/mcp-server/server.json";
+const serverJsonAbs = path.join(repoRoot, serverJsonRel);
+const serverJson = JSON.parse(fs.readFileSync(serverJsonAbs, "utf8"));
+serverJson.version = newVersion;
+if (Array.isArray(serverJson.packages) && serverJson.packages[0]) {
+  serverJson.packages[0].version = newVersion;
+}
+fs.writeFileSync(serverJsonAbs, JSON.stringify(serverJson, null, 2) + "\n");
+console.log(`Bumped ${serverJsonRel} → ${newVersion}`);
+
 // JSON.stringify output differs from prettier's layout; reformat so format:check stays green.
-require("node:child_process").execFileSync("npx", ["prettier", "--write", mcpRel, dxtManifestRel], {
-  cwd: repoRoot,
-  stdio: "inherit",
-});
+require("node:child_process").execFileSync(
+  "npx",
+  ["prettier", "--write", mcpRel, dxtManifestRel, serverJsonRel],
+  {
+    cwd: repoRoot,
+    stdio: "inherit",
+  }
+);

@@ -35,6 +35,11 @@ const targets = [
     path: "packages/mcp-server/dxt/manifest.json",
     field: "version",
   },
+  {
+    label: "packages/mcp-server/server.json",
+    path: "packages/mcp-server/server.json",
+    field: "version",
+  },
 ];
 
 const readings = targets.map((t) => {
@@ -61,6 +66,15 @@ for (const p of pinSources) {
   const spec = (p.args(json) || []).find((a) => /^pluginos@/.test(a));
   readings.push({ label: p.label, version: spec ? spec.slice("pluginos@".length) : "(unpinned)" });
 }
+
+// MCP Registry manifest: the npm package entry must carry the same version.
+const registryJson = JSON.parse(
+  fs.readFileSync(path.join(repoRoot, "packages/mcp-server/server.json"), "utf8")
+);
+readings.push({
+  label: "packages/mcp-server/server.json (packages[0])",
+  version: registryJson?.packages?.[0]?.version ?? "(missing)",
+});
 
 const versions = new Set(readings.map((r) => r.version));
 

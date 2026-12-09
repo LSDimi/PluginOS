@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.LSDimi/pluginos",
+  "description": "Run Figma from any AI agent: audits, edits and multi-file sessions through one local MCP server.",
+  "repository": {
+    "url": "https://github.com/LSDimi/PluginOS",
+    "source": "github"
+  },
+  "version": "1.0.0-beta.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "pluginos",
+      "version": "1.0.0-beta.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
