@@ -8,6 +8,8 @@ import { collectReport, type CollectOptions, type DoctorReport } from "./collect
 
 export interface DoctorDeps extends Partial<CollectOptions> {
   ask?: (q: string) => Promise<boolean>;
+  /** Override for `process.stdin.isTTY` (tests). */
+  isTTY?: boolean;
 }
 
 function defaultAppSupportDir(home: string): string {
@@ -16,14 +18,28 @@ function defaultAppSupportDir(home: string): string {
   return process.env.XDG_CONFIG_HOME ?? join(home, ".config");
 }
 
-async function readlineAsk(q: string): Promise<boolean> {
+/** One readline interface for the whole run; `close` must be called once done. */
+function readlineAsker(): { ask: (q: string) => Promise<boolean>; close: () => void } {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = await rl.question(`${q} `);
-    return /^y(es)?$/i.test(answer.trim());
-  } finally {
-    rl.close();
-  }
+  return {
+    ask: async (q) => /^y(es)?$/i.test((await rl.question(`${q} `)).trim()),
+    close: () => rl.close(),
+  };
+}
+
+/** The report as printed by `--json`: process command lines are left out. */
+function jsonView(r: DoctorReport): unknown {
+  return {
+    ...r,
+    diagnosis: {
+      ...r.diagnosis,
+      processes: r.diagnosis.processes.map(({ pid, version, parentApp }) => ({
+        pid,
+        version,
+        parentApp,
+      })),
+    },
+  };
 }
 
 function printReport(r: DoctorReport, current: string, home: string): void {
@@ -95,6 +111,11 @@ export async function runDoctor(args: string[], deps: DoctorDeps = {}): Promise<
     console.log("usage: pluginos doctor [--fix | --json]");
     return 2;
   }
+  const isTTY = deps.isTTY ?? Boolean(process.stdin.isTTY);
+  if (args.includes("--fix") && !deps.ask && !isTTY) {
+    console.log("pluginos doctor --fix asks before each change. Run it in a terminal.");
+    return 2;
+  }
   const home = deps.home ?? homedir();
   const current = deps.currentVersion ?? getPackageVersion();
   const opts: CollectOptions = {
@@ -109,14 +130,17 @@ export async function runDoctor(args: string[], deps: DoctorDeps = {}): Promise<
 
   let report = await collectReport(opts);
   if (args.includes("--json")) {
-    console.log(JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(jsonView(report), null, 2));
   } else {
     printReport(report, current, home);
     if (args.includes("--fix") && report.findings.some((f) => f.fix)) {
       console.log();
-      const results = await applyFixes(report.findings, deps.ask ?? readlineAsk, {
+      const asker = deps.ask ? null : readlineAsker();
+      const ask = deps.ask ?? asker?.ask ?? (async () => false);
+      const results = await applyFixes(report.findings, ask, {
+        home,
         psOutput: deps.psOutput,
-      });
+      }).finally(() => asker?.close());
       for (const r of results) if (r.error) console.log(`  not applied: ${r.error}`);
       const applied = results.filter((r) => r.applied).length;
       console.log(`${applied} fix(es) applied.`);

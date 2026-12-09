@@ -17,7 +17,8 @@ interface PsRow {
   command: string;
 }
 
-function readPs(): Promise<string> {
+/** Raw `ps -axo pid,ppid,command` output ("" on Windows or failure). */
+export function readPs(): Promise<string> {
   if (process.platform === "win32") return Promise.resolve("");
   return new Promise((resolve) => {
     execFile(

@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { controlPortFromEnv } from "../../control/paths.js";
+import { readPs } from "../../diagnose/processes.js";
 import { diagnose, type Diagnosis } from "../../diagnose/scan.js";
 
 export type FixAction =
@@ -228,13 +229,18 @@ async function scanClaudeCode(home: string, cwd: string): Promise<CodeEntry[]> {
   return out;
 }
 
-async function scanNpx(home: string): Promise<Array<{ dir: string; version: string }>> {
+/** npm's npx cache roots (`~/.npm/_npx`, plus `%LOCALAPPDATA%/npm-cache/_npx` on Windows). */
+export function npxRoots(home: string): string[] {
   const roots = [join(home, ".npm", "_npx")];
   if (process.platform === "win32" && process.env.LOCALAPPDATA) {
     roots.push(join(process.env.LOCALAPPDATA, "npm-cache", "_npx"));
   }
+  return roots;
+}
+
+async function scanNpx(home: string): Promise<Array<{ dir: string; version: string }>> {
   const out: Array<{ dir: string; version: string }> = [];
-  for (const root of roots) {
+  for (const root of npxRoots(home)) {
     for (const hash of await listDirs(root)) {
       const pkg = await readJson(join(root, hash, "node_modules", "pluginos", "package.json"));
       if (isObject(pkg) && typeof pkg.version === "string") {
@@ -251,7 +257,7 @@ async function scanNpx(home: string): Promise<Array<{ dir: string; version: stri
 export async function collectReport(opts: CollectOptions): Promise<DoctorReport> {
   const current = opts.currentVersion;
   const legacyDir = join(opts.home, ".pluginos");
-  const [diagnosis, desktop, code, npxCopies] = await Promise.all([
+  const [diagnosis, desktop, code, npxCopies, psTable] = await Promise.all([
     diagnose({
       portRange: opts.portRange ?? [9500, 9510],
       controlPort: opts.controlPort ?? controlPortFromEnv(),
@@ -261,6 +267,7 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
     scanDesktop(opts.appSupportDir),
     scanClaudeCode(opts.home, opts.cwd ?? process.cwd()),
     scanNpx(opts.home),
+    opts.psOutput ?? readPs(),
   ]);
 
   const findings: Finding[] = [];
@@ -358,11 +365,11 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
   // npx copies (never one a running process uses)
   for (const c of npxCopies) {
     if (!olderThan(c.version, current)) continue;
-    const inUse = diagnosis.processes.some((p) => p.command.includes(c.dir));
+    const inUse = psTable.split("\n").some((line) => line.includes(c.dir));
     findings.push({
       id: `npx:${c.dir}`,
       severity: "info",
-      message: `An old npx copy of PluginOS ${c.version} is cached in ${c.dir}.${inUse ? " A running server uses it; it can be removed once that server is gone." : ""}`,
+      message: `An old npx copy of PluginOS ${c.version} is cached in ${c.dir}.${inUse ? " A running process uses it; it can be removed once that process is gone." : ""}`,
       fix: inUse ? undefined : { kind: "remove-dir", path: c.dir },
     });
   }

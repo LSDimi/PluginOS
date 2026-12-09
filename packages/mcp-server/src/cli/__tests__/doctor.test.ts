@@ -1,8 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile, readFile, access } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile, readFile, readdir, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { collectReport, type DoctorReport, type Finding } from "../doctor/collect.js";
+import { basename, dirname, join } from "node:path";
+import {
+  collectReport,
+  type DoctorReport,
+  type Finding,
+  type FixAction,
+} from "../doctor/collect.js";
 import { applyFixes } from "../doctor/fix.js";
 import { runDoctor } from "../doctor/index.js";
 
@@ -167,25 +172,117 @@ describe("applyFixes", () => {
     return { finding: finding!, file: join(appSupport, "Steve", "claude_desktop_config.json") };
   }
 
-  it("rewrites the pin after a yes and keeps a .bak", async () => {
+  async function siblings(file: string): Promise<string[]> {
+    const name = basename(file);
+    return (await readdir(dirname(file))).filter((n) => n !== name && n.startsWith(name));
+  }
+
+  it("rewrites the pin after a yes and keeps a timestamped backup", async () => {
     const { finding, file } = await pinFinding();
     const before = await readFile(file, "utf8");
-    const results = await applyFixes([finding], async () => true);
+    await writeFile(`${file}.bak`, "user's own backup");
+    const results = await applyFixes([finding], async () => true, { home });
     expect(results).toEqual([{ id: finding.id, applied: true }]);
     const after = await readFile(file, "utf8");
-    expect(after).toContain("pluginos@1.0.0");
-    expect(after).not.toContain("pluginos@0.8.1");
+    expect(after).toBe(before.replace('"pluginos@0.8.1"', '"pluginos@1.0.0"'));
     expect(after).toContain("secret"); // other servers untouched
-    expect(await readFile(`${file}.bak`, "utf8")).toBe(before);
+    expect(await readFile(`${file}.bak`, "utf8")).toBe("user's own backup");
+    const baks = (await siblings(file)).filter((n) => /\.pluginos-doctor-\d+\.bak$/.test(n));
+    expect(baks).toHaveLength(1);
+    expect(await readFile(join(dirname(file), baks[0]), "utf8")).toBe(before);
+    expect((await siblings(file)).some((n) => n.includes(".tmp-"))).toBe(false);
   });
 
   it("leaves the file alone after a no", async () => {
     const { finding, file } = await pinFinding();
     const before = await readFile(file, "utf8");
-    const results = await applyFixes([finding], async () => false);
+    const results = await applyFixes([finding], async () => false, { home });
     expect(results).toEqual([{ id: finding.id, applied: false }]);
     expect(await readFile(file, "utf8")).toBe(before);
-    expect(await exists(`${file}.bak`)).toBe(false);
+    expect(await siblings(file)).toEqual([]);
+  });
+
+  it("refuses when the pin no longer matches the scan", async () => {
+    const { finding, file } = await pinFinding();
+    const edited = (await readFile(file, "utf8")).replace("pluginos@0.8.1", "pluginos@0.9.0");
+    await writeFile(file, edited);
+    const [res] = await applyFixes([finding], async () => true, { home });
+    expect(res.applied).toBe(false);
+    expect(res.error).toMatch(/changed since the scan/);
+    expect(await readFile(file, "utf8")).toBe(edited);
+  });
+
+  it("aborts when the file changes between read and rename, leaving no temp file", async () => {
+    const { finding, file } = await pinFinding();
+    const concurrent = (await readFile(file, "utf8")) + " ";
+    const [res] = await applyFixes([finding], async () => true, {
+      home,
+      beforeCommit: async (f) => writeFile(f, concurrent),
+    });
+    expect(res.applied).toBe(false);
+    expect(res.error).toMatch(/changed since the scan/);
+    expect(await readFile(file, "utf8")).toBe(concurrent);
+    expect((await siblings(file)).some((n) => n.includes(".tmp-"))).toBe(false);
+  });
+
+  it("leaves the original intact and no partial file when the write fails", async () => {
+    const { finding, file } = await pinFinding();
+    const before = await readFile(file, "utf8");
+    const [res] = await applyFixes([finding], async () => true, {
+      home,
+      beforeCommit: async () => {
+        throw Object.assign(new Error("disk full: " + before), { code: "ENOSPC" });
+      },
+    });
+    expect(res).toEqual({ id: finding.id, applied: false, error: "failed (ENOSPC)" });
+    expect(await readFile(file, "utf8")).toBe(before);
+    expect((await siblings(file)).some((n) => n.includes(".tmp-"))).toBe(false);
+  });
+
+  it("changes only the pin at jsonPath when the same spec occurs several times", async () => {
+    const file = join(home, ".claude.json");
+    const raw =
+      '{\n  "numStartups": 3,\n  "projects": {\n    "/a": {"mcpServers": {"p": {"command": "npx", "args": ["pluginos@0.8.1"]}}},\n' +
+      '    "/b":   { "mcpServers" : { "p" : { "args" : [ "-y",  "pluginos@0.8.1" ] , "env": {"K": "secret"} } } }\n  }\n}\n';
+    await writeFile(file, raw);
+    const r = await collect("1.0.0");
+    const finding = r.findings.find(
+      (f) => f.fix?.kind === "rewrite-pin" && f.fix.jsonPath.includes("/b")
+    );
+    expect(finding).toBeDefined();
+    const [res] = await applyFixes([finding!], async () => true, { home });
+    expect(res.applied).toBe(true);
+    const after = await readFile(file, "utf8");
+    const i = raw.lastIndexOf('"pluginos@0.8.1"');
+    expect(after).toBe(raw.slice(0, i) + '"pluginos@1.0.0"' + raw.slice(i + 16));
+  });
+
+  it("writes one backup per file per run", async () => {
+    const r = await collect("1.0.0");
+    const file = join(appSupport, "Steve", "claude_desktop_config.json");
+    const before = await readFile(file, "utf8");
+    const pin = r.findings.find((f) => f.fix?.kind === "rewrite-pin" && f.fix.file === file)!;
+    const fix = pin.fix as Extract<FixAction, { kind: "rewrite-pin" }>;
+    // Second pin finding on the same file, as if a second server entry existed.
+    const second: Finding = {
+      ...pin,
+      id: "again",
+      fix: { ...fix, from: "pluginos@1.0.0", to: "pluginos@1.0.1" },
+    };
+    const results = await applyFixes([pin, second], async () => true, { home });
+    expect(results.map((x) => x.applied)).toEqual([true, true]);
+    const baks = (await siblings(file)).filter((n) => n.endsWith(".bak"));
+    expect(baks).toHaveLength(1);
+    expect(await readFile(join(dirname(file), baks[0]), "utf8")).toBe(before);
+  });
+
+  it("reports invalid JSON without quoting the file", async () => {
+    const { finding, file } = await pinFinding();
+    await writeFile(file, '{"mcpServers": {"x": {"env": {"API_KEY": "secret"}} oops');
+    const [res] = await applyFixes([finding], async () => true, { home });
+    expect(res.applied).toBe(false);
+    expect(res.error).toBe(`${file} is not valid JSON right now; run doctor again`);
+    expect(res.error).not.toContain("secret");
   });
 
   it("sends SIGTERM only to a pre-1.0 process", async () => {
@@ -194,26 +291,65 @@ describe("applyFixes", () => {
       { id: "a", severity: "warn", message: "old", fix: { kind: "stop-process", pid: 21 } },
       { id: "b", severity: "warn", message: "new", fix: { kind: "stop-process", pid: 30 } },
     ];
-    const results = await applyFixes(findings, async () => true, { psOutput: PS });
+    const results = await applyFixes(findings, async () => true, { home, psOutput: PS });
     expect(kill).toHaveBeenCalledTimes(1);
     expect(kill).toHaveBeenCalledWith(21, "SIGTERM");
     expect(results[0].applied).toBe(true);
     expect(results[1].applied).toBe(false);
   });
 
-  it("removes the legacy lock but refuses anything under v1/", async () => {
+  it("removes the legacy lock but refuses v1/ and look-alike dirs", async () => {
     const lock = join(home, ".pluginos", "server.pid.lock");
-    const v1 = join(home, ".pluginos", "v1", "daemon.json");
+    const v1 = join(home, ".pluginos", "v1", "state.json");
+    await writeFile(v1, "{}");
+    const elsewhere = join(cwd, ".pluginos", "server.pid");
+    await mkdir(dirname(elsewhere), { recursive: true });
+    await writeFile(elsewhere, "1");
     const results = await applyFixes(
       [
         { id: "lock", severity: "warn", message: "lock", fix: { kind: "remove-file", path: lock } },
         { id: "v1", severity: "warn", message: "v1", fix: { kind: "remove-file", path: v1 } },
+        { id: "x", severity: "warn", message: "x", fix: { kind: "remove-file", path: elsewhere } },
       ],
-      async () => true
+      async () => true,
+      { home }
     );
+    expect(results.map((x) => x.applied)).toEqual([true, false, false]);
     expect(await exists(lock)).toBe(false);
     expect(await exists(v1)).toBe(true);
-    expect(results[1].applied).toBe(false);
+    expect(await exists(elsewhere)).toBe(true);
+  });
+
+  it("removes an npx copy but refuses other dirs and copies in use", async () => {
+    const copy = join(home, ".npm", "_npx", "abc123");
+    const inUse = join(home, ".npm", "_npx", "busy");
+    await writeJson(join(inUse, "node_modules", "pluginos", "package.json"), { version: "0.5.0" });
+    const notPluginos = join(home, ".npm", "_npx", "other");
+    await mkdir(join(notPluginos, "node_modules", "left-pad"), { recursive: true });
+    const outside = join(cwd, "_npx", "abc");
+    await writeJson(join(outside, "node_modules", "pluginos", "package.json"), {
+      version: "0.5.0",
+    });
+    const ps = `  PID  PPID COMMAND\n   40     1 node ${inUse}/node_modules/.bin/pluginos\n`;
+    const dirFix = (id: string, path: string): Finding => ({
+      id,
+      severity: "info",
+      message: id,
+      fix: { kind: "remove-dir", path },
+    });
+    const results = await applyFixes(
+      [
+        dirFix("copy", copy),
+        dirFix("busy", inUse),
+        dirFix("other", notPluginos),
+        dirFix("out", outside),
+      ],
+      async () => true,
+      { home, psOutput: ps }
+    );
+    expect(results.map((x) => x.applied)).toEqual([true, false, false, false]);
+    expect(await exists(copy)).toBe(false);
+    for (const d of [inUse, notPluginos, outside]) expect(await exists(d)).toBe(true);
   });
 
   it("prints manual steps without asking", async () => {
@@ -256,6 +392,22 @@ describe("runDoctor", () => {
     expect(out).not.toContain("acme");
     expect(out).not.toContain("secret");
     expect(out).not.toMatch(/kill/i);
+  });
+
+  it("--json leaves out process command lines", async () => {
+    await runDoctor(["--json"], deps());
+    const report = JSON.parse(log.mock.calls.map((c: unknown[]) => c.join(" ")).join("\n"));
+    expect(report.diagnosis.processes.length).toBeGreaterThan(0);
+    for (const p of report.diagnosis.processes) {
+      expect(Object.keys(p).sort()).toEqual(["parentApp", "pid", "version"]);
+    }
+  });
+
+  it("--fix refuses to run without a terminal", async () => {
+    const code = await runDoctor(["--fix"], { ...deps(), isTTY: false });
+    expect(code).toBe(2);
+    const out = log.mock.calls.map((c: unknown[]) => c.join(" ")).join("\n");
+    expect(out).toContain("Run it in a terminal");
   });
 
   it("exits 0 when nothing is wrong", async () => {
