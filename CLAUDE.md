@@ -48,9 +48,10 @@ npm test -w packages/shared                   # Shared package tests only
 # Claude plugin skill maintenance
 npm run sync-ops -w packages/claude-plugin    # Regenerate ops reference from bridge-plugin registry
 
-# Publishing (mcp-server only, published as "pluginos" on npm)
+# Version bump only (mcp-server). Publishing happens in CI when a v* tag is pushed (betas -> npm "next")
 npm run release:patch
 npm run release:minor
+npm run release:prerelease
 ```
 
 ## Monorepo Packages

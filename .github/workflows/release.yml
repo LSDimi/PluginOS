@@ -32,7 +32,9 @@ jobs:
 
       - name: Derive release metadata
         id: meta
-        run: node scripts/release-meta.cjs "${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/release-meta.cjs "$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Check version lockstep
         run: node scripts/check-version-lockstep.cjs
@@ -60,11 +62,17 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
         run: |
-          if [ -n "$(npm view "pluginos@${VERSION}" version 2>/dev/null)" ]; then
-            echo "pluginos@${VERSION} already published, skipping"
-          else
-            npm publish -w packages/mcp-server --access public --tag "${DIST_TAG}"
+          if out="$(npm view "pluginos@${VERSION}" version 2>&1)"; then
+            if [ -n "$out" ]; then
+              echo "pluginos@${VERSION} already published, skipping"
+              exit 0
+            fi
+          elif ! printf '%s' "$out" | grep -q 'E404'; then
+            echo "npm view failed:" >&2
+            echo "$out" >&2
+            exit 1
           fi
+          npm publish -w packages/mcp-server --access public --tag "${DIST_TAG}"
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
