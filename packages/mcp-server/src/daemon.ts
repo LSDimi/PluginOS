@@ -11,6 +11,7 @@ import {
 } from "@pluginos/shared";
 import { createHttpServer } from "./http-server.js";
 import { WebSocketPluginBridge } from "./WebSocketPluginBridge.js";
+import { createDiagnoser } from "./diagnose/scan.js";
 import { AgentEndpoint } from "./agent/daemon-endpoint.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import { SessionRegistry } from "./sessions/session-registry.js";
@@ -137,7 +138,12 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
   });
   // Register /agent before binding so a shim that sees our /pluginos answer
   // can attach immediately.
-  const agentEndpoint = new AgentEndpoint(bridge, packageVersion, sessions);
+  const agentEndpoint = new AgentEndpoint(
+    bridge,
+    packageVersion,
+    sessions,
+    createDiagnoser({ portRange: opts.portRange, controlPort: opts.controlPort })
+  );
   agentEndpoint.register(controlRouter);
 
   const teardownServers = async (): Promise<void> => {

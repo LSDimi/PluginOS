@@ -9,6 +9,7 @@ import type { FileInfo, IPluginBridge } from "@pluginos/shared";
 import { wrapScript, PRELUDE_VERSION } from "./prelude/index.js";
 import { runLint } from "./lint/index.js";
 import type { Session, SessionRegistry } from "./sessions/session-registry.js";
+import type { Diagnosis } from "./diagnose/scan.js";
 import { describeFiles, matchFile, resolveTarget } from "./targeting.js";
 
 /** Daemon hop of a file-choice elicitation. Longer than the shim hop
@@ -17,6 +18,31 @@ export const ELICIT_DAEMON_TIMEOUT_MS = 600_000;
 
 export interface ServerOptions {
   getAgentCount?: () => number;
+  /** Cached scan for legacy servers and old pins; omitted in tests that do not need it. */
+  diagnose?: () => Promise<Diagnosis>;
+}
+
+/** Sessions that already got the one-time `_warning`. */
+const warnedSessions = new WeakSet<Session>();
+
+/** Attach `_warning` to a tool result: into a JSON object payload, else as an extra text item. */
+function withWarning(result: ToolText, warning: string): ToolText {
+  const first = result.content[0];
+  if (first && first.type === "text") {
+    try {
+      const parsed: unknown = JSON.parse(first.text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const text = JSON.stringify({ ...(parsed as object), _warning: warning }, null, 2);
+        return { ...result, content: [{ type: "text", text }, ...result.content.slice(1)] };
+      }
+    } catch {
+      // not JSON: fall through to an extra item
+    }
+  }
+  return {
+    ...result,
+    content: [...result.content, { type: "text", text: `_warning: ${warning}` }],
+  };
 }
 
 type ToolText = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
@@ -50,6 +76,32 @@ export function createPluginOSServer(
     name: "pluginos",
     version: "0.1.0",
   });
+
+  const safeDiagnose = async (): Promise<Diagnosis | null> => {
+    if (!opts.diagnose) return null;
+    try {
+      return await opts.diagnose();
+    } catch {
+      return null;
+    }
+  };
+
+  // The first result of each session carries the diagnosis warning (once).
+  if (opts.diagnose) {
+    const register = server.tool.bind(server) as (...args: unknown[]) => unknown;
+    (server as unknown as { tool: (...args: unknown[]) => unknown }).tool = (...args) => {
+      const handler = args[args.length - 1] as (...a: unknown[]) => Promise<ToolText>;
+      args[args.length - 1] = async (...a: unknown[]): Promise<ToolText> => {
+        const result = await handler(...a);
+        if (warnedSessions.has(session)) return result;
+        const d = await safeDiagnose();
+        if (!d || d.advice.length === 0) return result;
+        warnedSessions.add(session);
+        return withWarning(result, d.advice.join(" "));
+      };
+      return register(...args);
+    };
+  }
 
   /** Ask the user to pick a file; resolves to its id, or null if they did not. */
   const askForFile = async (files: FileInfo[]): Promise<string | null> => {
@@ -293,10 +345,13 @@ export function createPluginOSServer(
     "Check if the PluginOS Bridge plugin is connected, and which Figma file this session targets.",
     {},
     async () => {
+      const base = bridge.getStatus();
+      const d = base.connected ? null : await safeDiagnose();
       const status = {
-        ...bridge.getStatus(),
+        ...base,
         session: { label: session.label, target: session.targetFileId },
         ...(opts.getAgentCount ? { attachedAgents: opts.getAgentCount() } : {}),
+        ...(d ? { diagnosis: { legacyServers: d.legacyServers, advice: d.advice } } : {}),
       };
       return {
         content: [
@@ -362,6 +417,38 @@ export function createPluginOSServer(
       const startedAt = Date.now();
       const startedHrTime = process.hrtime.bigint();
       const timeoutNs = BigInt(timeoutSec) * 1_000_000_000n;
+
+      // An older server already holds the plugin: waiting here cannot help.
+      // (A blocked shim never reaches the daemon; passthrough-server answers that case.)
+      if (!bridge.isConnected()) {
+        const d = await safeDiagnose();
+        const holder = d?.legacyServers.find((l) => l.pluginConnected !== false);
+        if (d && holder) {
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify(
+                  {
+                    connected: false,
+                    waitedMs: Date.now() - startedAt,
+                    reason:
+                      `PluginOS ${holder.serverVersion} (port ${holder.port}) is running and ` +
+                      (holder.pluginConnected
+                        ? "the plugin is connected to it"
+                        : "may hold the plugin") +
+                      ", so it will not reconnect to this server.",
+                    advice: d.advice.length > 0 ? d.advice : ["Run: npx pluginos doctor"],
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+            isError: true,
+          };
+        }
+      }
 
       while (process.hrtime.bigint() - startedHrTime < timeoutNs) {
         if (bridge.isConnected()) {

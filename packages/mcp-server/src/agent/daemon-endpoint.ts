@@ -1,5 +1,6 @@
 import { WebSocketServer, type WebSocket } from "ws";
 import { PLUGINOS_PROTOCOL, type IPluginBridge } from "@pluginos/shared";
+import type { Diagnosis } from "../diagnose/scan.js";
 import { createPluginOSServer } from "../server.js";
 import { WsJsonRpcTransport } from "./ws-json-rpc-transport.js";
 import type { UpgradeRouter } from "./upgrade-router.js";
@@ -43,7 +44,8 @@ export class AgentEndpoint {
   constructor(
     private bridge: IPluginBridge,
     private serverVersion: string,
-    readonly sessions: SessionRegistry = new SessionRegistry()
+    readonly sessions: SessionRegistry = new SessionRegistry(),
+    private diagnose?: () => Promise<Diagnosis>
   ) {
     this.wss.on("connection", (ws: WebSocket) => this.handleConnection(ws));
   }
@@ -120,6 +122,7 @@ export class AgentEndpoint {
     const session = this.sessionFor(hello);
     const server = createPluginOSServer(this.bridge, session, this.sessions, {
       getAgentCount: () => this.count,
+      diagnose: this.diagnose,
     });
     const transport = new WsJsonRpcTransport(ws);
     transport.onControl = (msg) => {
