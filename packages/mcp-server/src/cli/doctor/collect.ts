@@ -1,0 +1,405 @@
+import { readdir, readFile, stat } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { controlPortFromEnv } from "../../control/paths.js";
+import { diagnose, type Diagnosis } from "../../diagnose/scan.js";
+
+export type FixAction =
+  | { kind: "stop-process"; pid: number }
+  | { kind: "remove-file"; path: string }
+  | { kind: "rewrite-pin"; file: string; jsonPath: string[]; from: string; to: string }
+  | { kind: "remove-dir"; path: string }
+  | { kind: "manual"; steps: string[] };
+
+export interface Finding {
+  id: string;
+  severity: "error" | "warn" | "info";
+  message: string;
+  fix?: FixAction;
+}
+
+export interface DesktopProfile {
+  dir: string;
+  name: string;
+  extensionVersion: string | null;
+  configEntries: Array<{ key: string; spec: string }>;
+}
+
+export interface DoctorReport {
+  diagnosis: Diagnosis;
+  desktopProfiles: DesktopProfile[];
+  /** From ~/.claude.json (top level and per project), the cwd's .mcp.json and the plugin cache. */
+  claudeCode: Array<{ file: string; spec: string }>;
+  npxCopies: Array<{ dir: string; version: string }>;
+  legacyFiles: string[];
+  findings: Finding[];
+}
+
+export interface CollectOptions {
+  home: string;
+  appSupportDir: string;
+  psOutput?: string;
+  currentVersion: string;
+  /** Defaults: 9500-9510 and PLUGINOS_CONTROL_PORT / 9499. Tests pass their own. */
+  portRange?: [number, number];
+  controlPort?: number;
+  /** Directory whose .mcp.json is read (default: process.cwd()). */
+  cwd?: string;
+}
+
+/** Legacy (pre-1.0) files doctor may report and remove; nothing under v1/. */
+export const LEGACY_FILE_NAMES = ["server.pid", "server.pid.lock", "state.json"];
+
+const DOCTOR = "npx pluginos doctor";
+
+// ---------------------------------------------------------------- helpers
+
+async function readJson(path: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(path, "utf8")) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+async function isDir(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function fileSize(path: string): Promise<number | null> {
+  try {
+    const s = await stat(path);
+    return s.isFile() ? s.size : null;
+  } catch {
+    return null;
+  }
+}
+
+async function listDirs(path: string): Promise<string[]> {
+  try {
+    const entries = await readdir(path, { withFileTypes: true });
+    return entries
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+interface PinEntry {
+  key: string;
+  spec: string;
+  /** Path from the JSON root to the spec string. */
+  jsonPath: string[];
+}
+
+/**
+ * PluginOS entries of an `mcpServers` object: only the server key and the
+ * argument naming pluginos. Nothing else (other servers, env) is copied out.
+ */
+function pluginosEntries(servers: unknown, prefix: string[]): PinEntry[] {
+  if (!isObject(servers)) return [];
+  const out: PinEntry[] = [];
+  for (const [key, server] of Object.entries(servers)) {
+    if (!isObject(server) || !Array.isArray(server.args)) continue;
+    const i = server.args.findIndex((a) => typeof a === "string" && /pluginos/i.test(a));
+    if (i < 0) continue;
+    out.push({
+      key,
+      spec: server.args[i] as string,
+      jsonPath: [...prefix, "mcpServers", key, "args", String(i)],
+    });
+  }
+  return out;
+}
+
+/** The version a spec pins (`pluginos@0.8.1` → `0.8.1`), or null when unpinned. */
+export function pinnedVersion(spec: string): string | null {
+  const m = /pluginos@[~^=v]*(\d+(?:\.\d+){0,2})/i.exec(spec);
+  return m ? m[1] : null;
+}
+
+function parts(v: string): number[] {
+  return v.split(/[.+-]/).map((x) => Number(x) || 0);
+}
+
+export function majorOf(v: string): number {
+  return parts(v)[0] ?? 0;
+}
+
+export function olderThan(a: string, b: string): boolean {
+  const pa = parts(a);
+  const pb = parts(b);
+  for (let i = 0; i < 3; i++) {
+    const x = pa[i] ?? 0;
+    const y = pb[i] ?? 0;
+    if (x !== y) return x < y;
+  }
+  return false;
+}
+
+/** "error" below the current major, "warn" older within it, null when current. */
+function staleness(version: string, current: string): "error" | "warn" | null {
+  if (majorOf(version) < majorOf(current)) return "error";
+  if (olderThan(version, current)) return "warn";
+  return null;
+}
+
+// --------------------------------------------------------------- scanners
+
+async function extensionVersion(profileDir: string): Promise<string | null> {
+  const extDir = join(profileDir, "Claude Extensions");
+  for (const name of await listDirs(extDir)) {
+    if (!/pluginos/i.test(name)) continue;
+    const manifest = await readJson(join(extDir, name, "manifest.json"));
+    if (isObject(manifest) && typeof manifest.version === "string") return manifest.version;
+  }
+  return null;
+}
+
+async function scanDesktop(
+  appSupportDir: string
+): Promise<Array<DesktopProfile & { pins: PinEntry[] }>> {
+  const profiles: Array<DesktopProfile & { pins: PinEntry[] }> = [];
+  for (const name of await listDirs(appSupportDir)) {
+    const dir = join(appSupportDir, name);
+    const configFile = join(dir, "claude_desktop_config.json");
+    const hasExt = await isDir(join(dir, "Claude Extensions"));
+    const hasConfig = (await fileSize(configFile)) !== null;
+    if (!hasExt && !hasConfig) continue;
+    const config = hasConfig ? await readJson(configFile) : undefined;
+    const pins = isObject(config) ? pluginosEntries(config.mcpServers, []) : [];
+    profiles.push({
+      dir,
+      name,
+      extensionVersion: hasExt ? await extensionVersion(dir) : null,
+      configEntries: pins.map(({ key, spec }) => ({ key, spec })),
+      pins,
+    });
+  }
+  return profiles;
+}
+
+interface CodeEntry extends PinEntry {
+  file: string;
+  /** Plugin-cache copies are managed by Claude Code: never rewrite them. */
+  managed: boolean;
+}
+
+async function scanClaudeCode(home: string, cwd: string): Promise<CodeEntry[]> {
+  const out: CodeEntry[] = [];
+  const userFile = join(home, ".claude.json");
+  const user = await readJson(userFile);
+  if (isObject(user)) {
+    for (const p of pluginosEntries(user.mcpServers, []))
+      out.push({ ...p, file: userFile, managed: false });
+    if (isObject(user.projects)) {
+      for (const [proj, cfg] of Object.entries(user.projects)) {
+        if (!isObject(cfg)) continue;
+        for (const p of pluginosEntries(cfg.mcpServers, ["projects", proj]))
+          out.push({ ...p, file: userFile, managed: false });
+      }
+    }
+  }
+  const projectFile = join(cwd, ".mcp.json");
+  const project = await readJson(projectFile);
+  if (isObject(project)) {
+    for (const p of pluginosEntries(project.mcpServers, []))
+      out.push({ ...p, file: projectFile, managed: false });
+  }
+  const cache = join(home, ".claude", "plugins", "cache");
+  for (const market of await listDirs(cache)) {
+    const pluginDir = join(cache, market, "pluginos");
+    for (const ver of await listDirs(pluginDir)) {
+      const file = join(pluginDir, ver, ".mcp.json");
+      const cfg = await readJson(file);
+      if (!isObject(cfg)) continue;
+      for (const p of pluginosEntries(cfg.mcpServers, [])) out.push({ ...p, file, managed: true });
+    }
+  }
+  return out;
+}
+
+async function scanNpx(home: string): Promise<Array<{ dir: string; version: string }>> {
+  const roots = [join(home, ".npm", "_npx")];
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+    roots.push(join(process.env.LOCALAPPDATA, "npm-cache", "_npx"));
+  }
+  const out: Array<{ dir: string; version: string }> = [];
+  for (const root of roots) {
+    for (const hash of await listDirs(root)) {
+      const pkg = await readJson(join(root, hash, "node_modules", "pluginos", "package.json"));
+      if (isObject(pkg) && typeof pkg.version === "string") {
+        out.push({ dir: join(root, hash), version: pkg.version });
+      }
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- collect
+
+/** Everything doctor knows about PluginOS on this machine. Reads only. */
+export async function collectReport(opts: CollectOptions): Promise<DoctorReport> {
+  const current = opts.currentVersion;
+  const legacyDir = join(opts.home, ".pluginos");
+  const [diagnosis, desktop, code, npxCopies] = await Promise.all([
+    diagnose({
+      portRange: opts.portRange ?? [9500, 9510],
+      controlPort: opts.controlPort ?? controlPortFromEnv(),
+      psOutput: opts.psOutput,
+      currentVersion: current,
+    }),
+    scanDesktop(opts.appSupportDir),
+    scanClaudeCode(opts.home, opts.cwd ?? process.cwd()),
+    scanNpx(opts.home),
+  ]);
+
+  const findings: Finding[] = [];
+
+  // Desktop profiles
+  for (const p of desktop) {
+    if (p.extensionVersion && p.pins.length > 0) {
+      findings.push({
+        id: `desktop-duplicate:${p.name}`,
+        severity: "warn",
+        message: `${p.name} has two PluginOS entries: the installed extension (${p.extensionVersion}) and "${p.pins[0].key}" (${p.pins[0].spec}) in claude_desktop_config.json. Each starts its own server; keep one.`,
+        fix: {
+          kind: "manual",
+          steps: [
+            `In ${p.name}, open Settings > Extensions and remove the PluginOS extension, or remove "${p.pins[0].key}" from ${join(p.dir, "claude_desktop_config.json")}.`,
+            `Restart ${p.name}.`,
+          ],
+        },
+      });
+    }
+    if (p.extensionVersion) {
+      const sev = staleness(p.extensionVersion, current);
+      if (sev) {
+        findings.push({
+          id: `desktop-extension:${p.name}`,
+          severity: sev,
+          message: `${p.name} has the PluginOS ${p.extensionVersion} extension installed; this is PluginOS ${current}.`,
+          fix: {
+            kind: "manual",
+            steps: [
+              `In ${p.name}, open Settings > Extensions and update or remove the PluginOS extension.`,
+              `Restart ${p.name}, then run: ${DOCTOR}`,
+            ],
+          },
+        });
+      }
+    }
+    for (const pin of p.pins) {
+      const v = pinnedVersion(pin.spec);
+      const sev = v ? staleness(v, current) : null;
+      if (!sev) continue;
+      findings.push({
+        id: `desktop-pin:${p.name}:${pin.key}`,
+        severity: sev,
+        message: `${p.name}'s claude_desktop_config.json pins "${pin.key}" to ${pin.spec}; this is PluginOS ${current}.`,
+        fix: {
+          kind: "rewrite-pin",
+          file: join(p.dir, "claude_desktop_config.json"),
+          jsonPath: pin.jsonPath,
+          from: pin.spec,
+          to: `pluginos@${current}`,
+        },
+      });
+    }
+  }
+
+  // Claude Code
+  for (const c of code) {
+    const v = pinnedVersion(c.spec);
+    const sev = v ? staleness(v, current) : null;
+    if (!sev) continue;
+    findings.push({
+      id: `claude-code-pin:${c.file}:${c.jsonPath.join("/")}`,
+      severity: sev,
+      message: `${c.file} pins "${c.key}" to ${c.spec}; this is PluginOS ${current}.`,
+      fix: c.managed
+        ? {
+            kind: "manual",
+            steps: ["In Claude Code, run /plugin and update the pluginos plugin."],
+          }
+        : {
+            kind: "rewrite-pin",
+            file: c.file,
+            jsonPath: c.jsonPath,
+            from: c.spec,
+            to: `pluginos@${current}`,
+          },
+    });
+  }
+
+  // Running servers
+  const stale = diagnosis.processes.filter(
+    (p) => p.version !== null && majorOf(p.version) < 1 && olderThan(p.version, current)
+  );
+  for (const p of stale) {
+    const by = p.parentApp === "unknown" ? "" : ` started by ${p.parentApp}`;
+    findings.push({
+      id: `process:${p.pid}`,
+      severity: "warn",
+      message: `PluginOS ${p.version} (pid ${p.pid})${by} is still running.`,
+      fix: { kind: "stop-process", pid: p.pid },
+    });
+  }
+
+  // npx copies (never one a running process uses)
+  for (const c of npxCopies) {
+    if (!olderThan(c.version, current)) continue;
+    const inUse = diagnosis.processes.some((p) => p.command.includes(c.dir));
+    findings.push({
+      id: `npx:${c.dir}`,
+      severity: "info",
+      message: `An old npx copy of PluginOS ${c.version} is cached in ${c.dir}.${inUse ? " A running server uses it; it can be removed once that server is gone." : ""}`,
+      fix: inUse ? undefined : { kind: "remove-dir", path: c.dir },
+    });
+  }
+
+  // Legacy state files
+  const legacyFiles: string[] = [];
+  const oldRunning = diagnosis.processes.some((p) => p.version === null || majorOf(p.version) < 1);
+  for (const name of LEGACY_FILE_NAMES) {
+    const path = join(legacyDir, name);
+    const size = await fileSize(path);
+    if (size === null) continue;
+    legacyFiles.push(path);
+    const what =
+      name === "server.pid.lock" && size === 0
+        ? `The pre-1.0 lock file ${path} is empty, which switched off the old one-server check.`
+        : `The pre-1.0 file ${path} is left over; PluginOS 1.x does not use it.`;
+    findings.push({
+      id: `legacy:${basename(path)}`,
+      severity: "warn",
+      message: oldRunning
+        ? `${what} Remove it after the older PluginOS servers are gone (run ${DOCTOR} again).`
+        : what,
+      fix: oldRunning ? undefined : { kind: "remove-file", path },
+    });
+  }
+
+  return {
+    diagnosis,
+    desktopProfiles: desktop.map(({ dir, name, extensionVersion, configEntries }) => ({
+      dir,
+      name,
+      extensionVersion,
+      configEntries,
+    })),
+    claudeCode: code.map(({ file, spec }) => ({ file, spec })),
+    npxCopies,
+    legacyFiles,
+    findings,
+  };
+}
