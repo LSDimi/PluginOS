@@ -21,7 +21,17 @@ export class WsJsonRpcTransport implements Transport {
   /** Ids of peer requests we have received but not yet answered. */
   private pendingInbound = new Set<string | number>();
 
-  constructor(private socket: WebSocket) {}
+  /**
+   * `takeHeld`, if given, is called once in start() right after the
+   * transport's own listener is attached: it must stop whatever was holding
+   * earlier frames and return them, oldest first. Attaching, detaching and
+   * replaying happen in one synchronous block, so no frame is lost, doubled
+   * or reordered.
+   */
+  constructor(
+    private socket: WebSocket,
+    private takeHeld?: () => Array<Buffer | string>
+  ) {}
 
   private fireClose(): void {
     if (this.closed) return;
@@ -30,35 +40,39 @@ export class WsJsonRpcTransport implements Transport {
   }
 
   async start(): Promise<void> {
-    this.socket.on("message", (data: Buffer | string) => {
-      const msg = parseAgentMessage(data.toString());
-      if (msg?.type === "mcp") {
-        const payload = msg.payload as JSONRPCMessage & {
-          id?: string | number;
-          method?: unknown;
-          params?: { requestId?: unknown };
-        };
-        if (payload.method !== undefined && payload.id !== undefined) {
-          this.pendingInbound.add(payload.id);
-        } else if (payload.method === "notifications/cancelled") {
-          // The SDK sends no response for a cancelled request; without this
-          // the id would pin isIdle() false and block every handover.
-          const id = payload.params?.requestId;
-          if (typeof id === "string" || typeof id === "number") this.pendingInbound.delete(id);
-        }
-        this.onmessage?.(payload);
-      } else if (
-        msg?.type === "HANDOVER_OFFER" ||
-        msg?.type === "HANDOVER_STATE" ||
-        msg?.type === "HANDOVER_DONE" ||
-        msg?.type === "SESSION_LABEL" ||
-        msg?.type === "SESSION_TARGET"
-      ) {
-        this.onControl?.(msg);
-      }
-    });
+    const onData = (data: Buffer | string): void => this.handleFrame(data);
+    this.socket.on("message", onData);
+    for (const data of this.takeHeld?.() ?? []) onData(data);
     this.socket.on("close", () => this.fireClose());
     this.socket.on("error", (err: Error) => this.onerror?.(err));
+  }
+
+  private handleFrame(data: Buffer | string): void {
+    const msg = parseAgentMessage(data.toString());
+    if (msg?.type === "mcp") {
+      const payload = msg.payload as JSONRPCMessage & {
+        id?: string | number;
+        method?: unknown;
+        params?: { requestId?: unknown };
+      };
+      if (payload.method !== undefined && payload.id !== undefined) {
+        this.pendingInbound.add(payload.id);
+      } else if (payload.method === "notifications/cancelled") {
+        // The SDK sends no response for a cancelled request; without this
+        // the id would pin isIdle() false and block every handover.
+        const id = payload.params?.requestId;
+        if (typeof id === "string" || typeof id === "number") this.pendingInbound.delete(id);
+      }
+      this.onmessage?.(payload);
+    } else if (
+      msg?.type === "HANDOVER_OFFER" ||
+      msg?.type === "HANDOVER_STATE" ||
+      msg?.type === "HANDOVER_DONE" ||
+      msg?.type === "SESSION_LABEL" ||
+      msg?.type === "SESSION_TARGET"
+    ) {
+      this.onControl?.(msg);
+    }
   }
 
   async send(message: JSONRPCMessage): Promise<void> {

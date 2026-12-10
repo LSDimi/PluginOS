@@ -65,7 +65,16 @@ function awaitOpen(socket: WebSocket, timeoutMs: number): Promise<void> {
 // removes them on every settle path so a later error (e.g. the daemon
 // dropping the socket right after open) rejects immediately instead of
 // waiting out the full handshake timeout.
-export function awaitDaemonHello(socket: WebSocket, timeoutMs: number): Promise<DaemonHello> {
+//
+// `hold`, if given, is attached in the same tick as the hello is accepted.
+// The daemon may write more frames right behind DAEMON_HELLO (an idle daemon
+// offers a handover to a newer shim at once), and ws emits every frame of
+// one socket read back to back: without a listener in place they are lost.
+export function awaitDaemonHello(
+  socket: WebSocket,
+  timeoutMs: number,
+  hold?: (data: Buffer | string) => void
+): Promise<DaemonHello> {
   return new Promise((resolve, reject) => {
     const settle = (): void => {
       clearTimeout(timer);
@@ -78,6 +87,7 @@ export function awaitDaemonHello(socket: WebSocket, timeoutMs: number): Promise<
       settle();
       const msg = parseAgentMessage(data.toString());
       if (msg?.type === "DAEMON_HELLO") {
+        if (hold) socket.on("message", hold);
         resolve(msg);
       } else {
         socket.close();
@@ -144,10 +154,19 @@ export async function connectDaemonLink(
       )
     )
   );
-  const hello = await awaitDaemonHello(socket, HANDSHAKE_TIMEOUT_MS);
+  // Frames that arrive between DAEMON_HELLO and the transport's start() are
+  // held here and handed to the transport, in order, as it starts.
+  const held: Array<Buffer | string> = [];
+  const hold = (data: Buffer | string): void => {
+    held.push(data);
+  };
+  const hello = await awaitDaemonHello(socket, HANDSHAKE_TIMEOUT_MS, hold);
 
   const client = createLinkClient(shimVersion, opts.elicit);
-  const transport = new WsJsonRpcTransport(socket);
+  const transport = new WsJsonRpcTransport(socket, () => {
+    socket.off("message", hold);
+    return held.splice(0);
+  });
   // The daemon may offer a handover as soon as we attach — before the
   // caller has wired a handler — so buffer until one is set.
   const early: Array<HandoverMessage | SessionTargetUpdate> = [];
