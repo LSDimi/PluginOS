@@ -7,6 +7,7 @@ import { checkContrast } from "./checks/contrast";
 registerOperation({
   manifest: {
     name: "check_contrast",
+    kind: "read" as const,
     description:
       "Check color contrast ratios for all text nodes against their parent backgrounds. Reports WCAG AA and AAA compliance. Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "accessibility" as const,
@@ -16,6 +17,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'selection' (default) or 'page'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
       confirm: {
         type: "boolean",
@@ -54,6 +60,7 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "check_touch_targets",
+    kind: "read" as const,
     description:
       "Find interactive elements (buttons, links, inputs) smaller than 44x44px minimum touch target size (WCAG 2.5.8). Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "accessibility" as const,
@@ -63,6 +70,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'selection' (default) or 'page'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
       min_size: {
         type: "number",

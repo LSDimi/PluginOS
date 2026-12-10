@@ -22,12 +22,49 @@ export interface ParamDef {
   default?: string | number | boolean | string[];
 }
 
+/** Node properties the write journal records (and the most a built-in op may touch). */
+export const JOURNALED_PROPS = [
+  "name",
+  "visible",
+  "opacity",
+  "x",
+  "y",
+  "width",
+  "height",
+  "rotation",
+  "fills",
+  "strokes",
+  "effects",
+  "characters",
+  "layoutMode",
+  "primaryAxisSizingMode",
+  "counterAxisSizingMode",
+  "itemSpacing",
+  "paddingLeft",
+  "paddingRight",
+  "paddingTop",
+  "paddingBottom",
+  "layoutAlign",
+  "layoutGrow",
+  "boundVariables",
+  "componentProperties",
+] as const;
+
+/** A journaled property, or a structural change ("create" / "remove"). */
+export type JournaledProp = (typeof JOURNALED_PROPS)[number] | "create" | "remove";
+
 export interface OperationManifest {
   name: string;
   description: string;
   category: OperationCategory;
   params: Record<string, ParamDef>;
   returns: string;
+  /** Whether the op only reads the file or can change it. Must agree with operation-kinds.ts. */
+  kind: "read" | "write";
+  /** Properties a write op may change. Required when `kind` is "write". */
+  touches?: readonly JournaledProp[];
+  /** Set to false for ops that must not be journaled themselves (revert, checkpoint). */
+  journaled?: false;
   /**
    * Default scope when the caller omits the `scope` param.
    * Defaults to "page" if not specified.

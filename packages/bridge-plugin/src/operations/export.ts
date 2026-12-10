@@ -14,11 +14,17 @@ function rgbToHex(r: number, g: number, b: number): string {
 registerOperation({
   manifest: {
     name: "extract_css",
+    kind: "read" as const,
     description:
       "Extract CSS-like properties from selected nodes or the current page. Returns layout, typography, colors, and sizing as CSS key-value pairs.",
     category: "export" as const,
     params: {
       scope: { type: "string", required: false, description: "'selection' (default) or 'page'" },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
+      },
       max_nodes: {
         type: "number",
         required: false,

@@ -1,10 +1,18 @@
 // --- Message types: MCP Server → Plugin ---
 
+/** The MCP session a request comes from. */
+export interface SessionContext {
+  id: string;
+  label: string;
+}
+
 export interface RunOperationMessage {
   id: string;
   type: "run_operation";
   operation: string;
   params: Record<string, unknown>;
+  session: SessionContext;
+  checkpoints: boolean;
 }
 
 export interface ExecuteMessage {
@@ -12,6 +20,9 @@ export interface ExecuteMessage {
   type: "execute";
   code: string;
   timeout: number;
+  session: SessionContext;
+  checkpoints: boolean;
+  readOnly: boolean;
 }
 
 // --- Message types: Plugin → MCP Server ---
@@ -113,24 +124,39 @@ export type ProtocolMessage = ServerToPluginMessage | PluginToServerMessage;
 
 let counter = 0;
 
+const DEFAULT_SESSION: SessionContext = { id: "default", label: "Claude" };
+
 export function createRunOperationMessage(
   operation: string,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  session: SessionContext = DEFAULT_SESSION,
+  checkpoints: boolean = true
 ): RunOperationMessage {
   return {
     id: `req_${++counter}_${Date.now()}`,
     type: "run_operation",
     operation,
     params,
+    session,
+    checkpoints,
   };
 }
 
-export function createExecuteMessage(code: string, timeout: number = 5000): ExecuteMessage {
+export function createExecuteMessage(
+  code: string,
+  timeout: number = 5000,
+  session: SessionContext = DEFAULT_SESSION,
+  checkpoints: boolean = true,
+  readOnly: boolean = false
+): ExecuteMessage {
   return {
     id: `req_${++counter}_${Date.now()}`,
     type: "execute",
     code,
     timeout,
+    session,
+    checkpoints,
+    readOnly,
   };
 }
 

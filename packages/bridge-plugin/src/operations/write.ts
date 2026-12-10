@@ -5,6 +5,22 @@ import type { OperationContext } from "./context";
 registerOperation({
   manifest: {
     name: "create_frame",
+    kind: "write" as const,
+    touches: [
+      "create",
+      "name",
+      "width",
+      "height",
+      "x",
+      "y",
+      "layoutMode",
+      "paddingTop",
+      "paddingBottom",
+      "paddingLeft",
+      "paddingRight",
+      "itemSpacing",
+      "fills",
+    ] as const,
     description:
       "Create a new frame on the current page with specified dimensions, position, and optional auto-layout.",
     category: "components" as const,
@@ -89,6 +105,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "set_fills",
+    kind: "write" as const,
+    touches: ["fills"] as const,
     description: "Set the fill color of one or more nodes by ID.",
     category: "colors" as const,
     params: {
@@ -148,6 +166,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "set_text",
+    kind: "write" as const,
+    touches: ["characters"] as const,
     description: "Set the text content of one or more text nodes by ID.",
     category: "content" as const,
     params: {
@@ -205,6 +225,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "move_node",
+    kind: "write" as const,
+    touches: ["x", "y"] as const,
     description: "Move one or more nodes to a new position.",
     category: "layout" as const,
     params: {
@@ -240,6 +262,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "resize_node",
+    kind: "write" as const,
+    touches: ["width", "height"] as const,
     description: "Resize one or more nodes to new dimensions.",
     category: "layout" as const,
     params: {
@@ -272,6 +296,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "delete_node",
+    kind: "write" as const,
+    touches: ["remove"] as const,
     description: "Delete one or more nodes by ID.",
     category: "cleanup" as const,
     params: {
@@ -307,6 +333,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "clone_node",
+    kind: "write" as const,
+    touches: ["create", "x", "y", "name"] as const,
     description: "Clone a node and optionally reposition the copy.",
     category: "components" as const,
     params: {

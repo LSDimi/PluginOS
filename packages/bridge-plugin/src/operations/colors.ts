@@ -16,11 +16,17 @@ function rgbToHex(r: number, g: number, b: number): string {
 registerOperation({
   manifest: {
     name: "extract_palette",
+    kind: "read" as const,
     description:
       "Extract all unique solid fill colors used on the current page, with usage counts and which nodes use them.",
     category: "colors" as const,
     params: {
       scope: { type: "string", required: false, description: "'page' (default) or 'selection'" },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
+      },
     },
     returns: "{ colors: Array<{hex, count, nodeIds}>, total_unique, summary }",
   },
@@ -62,12 +68,18 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "find_non_style_colors",
+    kind: "read" as const,
     description:
       "Find all nodes using hardcoded fill colors that are not linked to a local or library style. Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "colors" as const,
     defaultScope: "selection",
     params: {
       scope: { type: "string", required: false, description: "'selection' (default) or 'page'" },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
+      },
       confirm: {
         type: "boolean",
         required: false,

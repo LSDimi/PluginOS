@@ -6,6 +6,7 @@ import { checkSpacing } from "./checks/spacing";
 registerOperation({
   manifest: {
     name: "audit_spacing",
+    kind: "read" as const,
     description:
       "Audit spacing values (padding, gap, item spacing) across auto-layout frames. Reports non-standard values. Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "layout" as const,
@@ -26,6 +27,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'selection' (default) or 'page'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
       confirm: {
         type: "boolean",

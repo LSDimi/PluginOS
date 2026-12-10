@@ -233,6 +233,37 @@ describe("run_operation tool", () => {
     await serverTransport.close();
   });
 
+  it("carries session id/label and checkpoints: true", async () => {
+    const bridge = createMockBridge();
+    const { client, clientTransport, serverTransport, session } = await setupClientServer(bridge);
+
+    await client.callTool({ name: "run_operation", arguments: { name: "lint_styles" } });
+
+    const sent = vi.mocked(bridge.sendAndWait).mock.lastCall![0] as any;
+    expect(sent.session).toEqual({ id: session.id, label: session.label });
+    expect(sent.checkpoints).toBe(true);
+
+    await clientTransport.close();
+    await serverTransport.close();
+  });
+
+  it("sends checkpoints: false when PLUGINOS_CHECKPOINTS=off", async () => {
+    vi.stubEnv("PLUGINOS_CHECKPOINTS", "off");
+    try {
+      const bridge = createMockBridge();
+      const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
+
+      await client.callTool({ name: "run_operation", arguments: { name: "lint_styles" } });
+
+      expect((vi.mocked(bridge.sendAndWait).mock.lastCall![0] as any).checkpoints).toBe(false);
+
+      await clientTransport.close();
+      await serverTransport.close();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("returns structured result on success", async () => {
     const bridge = createMockBridge({
       sendAndWait: vi.fn().mockResolvedValue({

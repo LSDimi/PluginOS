@@ -5,6 +5,8 @@ import type { OperationContext } from "./context";
 registerOperation({
   manifest: {
     name: "rename_layers",
+    kind: "write" as const,
+    touches: ["name"] as const,
     description: "Batch rename layers using find/replace, prefix, suffix, or sequential numbering.",
     category: "cleanup" as const,
     params: {
@@ -32,6 +34,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'page' (default) or 'selection'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
     },
     returns: "{ renamed, summary }",
@@ -73,6 +80,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "remove_hidden",
+    kind: "write" as const,
+    touches: ["remove"] as const,
     description: "Find and optionally remove all hidden (invisible) layers on the current page.",
     category: "cleanup" as const,
     params: {
@@ -85,6 +94,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'page' (default) or 'selection'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
     },
     returns: "{ hidden: Array<{nodeId, nodeName}>, count, removed, summary }",
@@ -124,6 +138,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "round_values",
+    kind: "write" as const,
+    touches: ["x", "y", "width", "height"] as const,
     description:
       "Round all fractional x, y, width, height values to whole pixels for pixel-perfect designs.",
     category: "cleanup" as const,
@@ -132,6 +148,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'page' (default) or 'selection'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
       dry_run: {
         type: "boolean",

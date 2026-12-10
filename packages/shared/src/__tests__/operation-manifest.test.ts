@@ -10,6 +10,7 @@ describe("OperationManifest.defaultScope", () => {
       category: "lint",
       params: {},
       returns: "{}",
+      kind: "read",
     };
     expect(withoutDefault.defaultScope).toBeUndefined();
   });
@@ -21,6 +22,7 @@ describe("OperationManifest.defaultScope", () => {
       category: "colors",
       params: {},
       returns: "{}",
+      kind: "read",
       defaultScope: "page",
     };
     expect(m.defaultScope).toBe("page");
@@ -33,6 +35,7 @@ describe("OperationManifest.defaultScope", () => {
       category: "export",
       params: {},
       returns: "{}",
+      kind: "read",
       defaultScope: "selection",
     };
     expect(m.defaultScope).toBe("selection");

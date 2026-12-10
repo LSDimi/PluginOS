@@ -102,6 +102,10 @@ export function createPluginOSServer(
     }
   };
 
+  const sessionCtx = () => ({ id: session.id, label: session.label });
+  /** PLUGINOS_CHECKPOINTS=off disables checkpoints; read per call. */
+  const checkpointsOn = () => process.env.PLUGINOS_CHECKPOINTS !== "off";
+
   // The first result of each session carries the diagnosis warning (once).
   if (opts.diagnose) {
     const register = server.tool.bind(server) as (...args: unknown[]) => unknown;
@@ -297,9 +301,12 @@ export function createPluginOSServer(
         .describe("Filter by category. Options: " + Object.keys(CATEGORY_DESCRIPTIONS).join(", ")),
     },
     async ({ category }) => {
-      const msg = createRunOperationMessage("__list_operations", {
-        category: category || null,
-      });
+      const msg = createRunOperationMessage(
+        "__list_operations",
+        { category: category || null },
+        sessionCtx(),
+        checkpointsOn()
+      );
 
       // The operation catalogue is the same in every file: prefer this
       // session's target, else whichever file the user touched last.
@@ -361,7 +368,7 @@ export function createPluginOSServer(
       const t = await target(file ?? file_key, kind, extra.signal);
       if ("error" in t) return t.error;
       if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
-      const msg = createRunOperationMessage(name, params);
+      const msg = createRunOperationMessage(name, params, sessionCtx(), checkpointsOn());
 
       try {
         const result = await bridge.sendAndWait(msg, 30000, t.fileId);
@@ -417,7 +424,7 @@ export function createPluginOSServer(
       const safeTimeout = Math.min(timeout, 30000);
       const lint = runLint(code);
       const { wrapped } = wrapScript(code);
-      const msg = createExecuteMessage(wrapped, safeTimeout);
+      const msg = createExecuteMessage(wrapped, safeTimeout, sessionCtx(), checkpointsOn(), false);
       const startedAt = Date.now();
 
       try {

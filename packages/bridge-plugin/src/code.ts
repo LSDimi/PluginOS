@@ -1,5 +1,5 @@
 import { getOperation, listOperations } from "./operations/index";
-import { createOperationContext, resolvePageTarget } from "./operations/context";
+import { createOperationContextAsync, resolvePageTarget } from "./operations/context";
 import { safeSerialize } from "./utils/serializer";
 import { handleOpenExternal } from "./handlers/open-external";
 import { getPat, setPat, clearPat } from "./utils/pat";
@@ -90,6 +90,9 @@ figma.ui.onmessage = async (msg: any) => {
   }
 };
 
+const BACKGROUND_SELECTION_NOTE =
+  'This file is in a background tab; the selection may be stale. Prefer node_ids or scope: "page".';
+
 async function handleServerMessage(msg: any): Promise<void> {
   const { id, type } = msg;
 
@@ -121,10 +124,15 @@ async function handleServerMessage(msg: any): Promise<void> {
       }
 
       const startTime = Date.now();
-      const ctx = createOperationContext(opParams, handler.manifest.defaultScope ?? "page", {
-        opName: handler.manifest.name,
-        preResolvedNodes: pageRes ? pageRes.nodes : undefined,
-      });
+      const ctx = await createOperationContextAsync(
+        opParams,
+        handler.manifest.defaultScope ?? "page",
+        {
+          opName: handler.manifest.name,
+          preResolvedNodes: pageRes ? pageRes.nodes : undefined,
+          session: msg.session,
+        }
+      );
       if (ctx.guard) {
         sendResult(id, true, ctx.guard);
         return;
@@ -153,7 +161,12 @@ async function handleServerMessage(msg: any): Promise<void> {
         };
       }
 
-      sendResult(id, true, { ...(safeSerialize(result) as object), _duration_ms: duration });
+      let out: object = { ...(safeSerialize(result) as object), _duration_ms: duration };
+      if (ctx.missing.length > 0) out = { ...out, missing_node_ids: ctx.missing };
+      if (status.isHidden() && scope === "selection" && !opParams.node_ids) {
+        out = { ...out, _note: BACKGROUND_SELECTION_NOTE };
+      }
+      sendResult(id, true, out);
     } else if (type === "execute") {
       const { code, timeout } = msg;
       const wrappedCode = `(async function() {\n${code}\n})()`;

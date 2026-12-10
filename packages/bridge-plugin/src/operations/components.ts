@@ -5,6 +5,7 @@ import type { OperationContext } from "./context";
 registerOperation({
   manifest: {
     name: "find_instances",
+    kind: "read" as const,
     description:
       "Find all instances of a component by name or component key across the current page.",
     category: "components" as const,
@@ -72,6 +73,7 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "analyze_overrides",
+    kind: "read" as const,
     description:
       "Analyze all component instances and report which have overrides applied, what fields are overridden, and how many. Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "components" as const,
@@ -81,6 +83,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'selection' (default) or 'page'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
       confirm: {
         type: "boolean",

@@ -8,6 +8,8 @@ var LOREM =
 registerOperation({
   manifest: {
     name: "populate_text",
+    kind: "write" as const,
+    touches: ["characters"] as const,
     description:
       "Fill text nodes with placeholder content (lorem ipsum) or custom text. Can target selection or all text nodes matching a name pattern.",
     category: "content" as const,
@@ -23,6 +25,11 @@ registerOperation({
         description: "Regex pattern to match node names (e.g. 'placeholder|lorem')",
       },
       scope: { type: "string", required: false, description: "'page' (default) or 'selection'" },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
+      },
       max_chars: {
         type: "number",
         required: false,

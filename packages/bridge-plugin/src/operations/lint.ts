@@ -9,6 +9,7 @@ import { checkNaming } from "./checks/naming";
 registerOperation({
   manifest: {
     name: "lint_styles",
+    kind: "read" as const,
     description:
       "Find layers using local styles instead of library styles, or no style at all. Reports fills, strokes, text styles, and effects that don't reference a shared style. Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "lint" as const,
@@ -18,6 +19,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'selection' (default) or 'page'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
       confirm: {
         type: "boolean",
@@ -66,6 +72,7 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "lint_detached",
+    kind: "read" as const,
     description:
       "Find all frames that were once component instances but have been detached. Uses naming heuristics to detect likely detached instances. Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "lint" as const,
@@ -75,6 +82,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'selection' (default) or 'page'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
       confirm: {
         type: "boolean",
@@ -114,6 +126,7 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "lint_naming",
+    kind: "read" as const,
     description:
       "Find layers with default names like 'Frame 1', 'Rectangle 2', 'Group 3' that should be renamed for clarity. Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "lint" as const,
@@ -123,6 +136,11 @@ registerOperation({
         type: "string",
         required: false,
         description: "'selection' (default) or 'page'",
+      },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
       },
       confirm: {
         type: "boolean",

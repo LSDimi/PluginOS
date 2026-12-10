@@ -23,6 +23,7 @@ export interface StatusReporter {
   buildStatus(restConfigured: boolean): StatusMessage;
   sendStatus(): Promise<void>;
   setVisibility(v: "visible" | "hidden"): Promise<void>;
+  isHidden(): boolean;
   onSelectionChange(): Promise<void>;
   onPageChange(): Promise<void>;
   handleRestamp(): Promise<void>;
@@ -92,5 +93,13 @@ export function createStatusReporter(figmaApi: PluginAPI, deps: StatusDeps): Sta
     await sendStatus();
   }
 
-  return { buildStatus, sendStatus, setVisibility, onSelectionChange, onPageChange, handleRestamp };
+  return {
+    buildStatus,
+    sendStatus,
+    setVisibility,
+    isHidden: () => visibility === "hidden",
+    onSelectionChange,
+    onPageChange,
+    handleRestamp,
+  };
 }
