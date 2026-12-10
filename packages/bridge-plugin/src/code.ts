@@ -1,5 +1,9 @@
 import { getOperation, listOperations } from "./operations/index";
-import { createOperationContextAsync, resolvePageTarget } from "./operations/context";
+import {
+  createOperationContextAsync,
+  resolvePageTarget,
+  withEmptyPageHint,
+} from "./operations/context";
 import { safeSerialize } from "./utils/serializer";
 import { handleOpenExternal } from "./handlers/open-external";
 import { getPat, setPat, clearPat } from "./utils/pat";
@@ -147,19 +151,12 @@ async function handleServerMessage(msg: any): Promise<void> {
         typeof opParams.scope === "string"
           ? opParams.scope
           : (handler.manifest.defaultScope ?? "page");
-      const usedPageScope = pageRes != null || scope === "page";
-      if (
-        usedPageScope &&
-        result &&
-        typeof result === "object" &&
-        !(result as any)._hint &&
-        ctx.nodes.length === 0
-      ) {
-        result = {
-          ...(result as object),
-          _hint: `Page ${pageRes && pageRes.pageName ? `'${pageRes.pageName}' ` : ""}has 0 nodes — likely the wrong page. Pass page_name to target a specific page.`,
-        };
-      }
+      result = withEmptyPageHint(result, {
+        usedPageScope: pageRes != null || scope === "page",
+        pageName: pageRes ? pageRes.pageName : undefined,
+        nodeCount: ctx.nodes.length,
+        missingCount: ctx.missing.length,
+      });
 
       let out: object = { ...(safeSerialize(result) as object), _duration_ms: duration };
       if (ctx.missing.length > 0) out = { ...out, missing_node_ids: ctx.missing };

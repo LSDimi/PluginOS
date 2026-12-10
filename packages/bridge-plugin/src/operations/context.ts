@@ -224,3 +224,28 @@ export async function resolvePageTarget(
   }
   return { nodes: target.findAll() as readonly SceneNode[], pageName: target.name };
 }
+
+/**
+ * Warn-on-empty: a page-scope scan that matches 0 nodes is almost always the
+ * wrong page. Skipped when node_ids were given and some were missing (the
+ * emptiness is then about the ids, reported as missing_node_ids).
+ */
+export function withEmptyPageHint(
+  result: unknown,
+  info: { usedPageScope: boolean; pageName?: string; nodeCount: number; missingCount: number }
+): unknown {
+  if (
+    info.usedPageScope &&
+    info.missingCount === 0 &&
+    info.nodeCount === 0 &&
+    result &&
+    typeof result === "object" &&
+    !(result as any)._hint
+  ) {
+    return {
+      ...(result as object),
+      _hint: `Page ${info.pageName ? `'${info.pageName}' ` : ""}has 0 nodes — likely the wrong page. Pass page_name to target a specific page.`,
+    };
+  }
+  return result;
+}

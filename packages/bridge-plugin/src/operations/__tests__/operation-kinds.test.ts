@@ -33,6 +33,10 @@ describe("operation kind coverage", () => {
   it("every write op declares non-empty touches from the journaled set", () => {
     const allowed = new Set<string>([...JOURNALED_PROPS, "create", "remove"]);
     for (const m of listOperations().filter((x) => x.kind === "write")) {
+      if (m.journaled === false) {
+        expect(m.touches, m.name).toEqual([]);
+        continue;
+      }
       expect(m.touches?.length ?? 0, m.name).toBeGreaterThan(0);
       for (const t of m.touches!) expect(allowed.has(t), `${m.name}:${t}`).toBe(true);
     }

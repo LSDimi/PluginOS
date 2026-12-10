@@ -168,7 +168,8 @@ registerOperation({
   manifest: {
     name: "reply_comment",
     kind: "write" as const,
-    touches: ["create"] as const,
+    touches: [] as const,
+    journaled: false as const,
     description:
       "Reply to a Figma file comment via REST, posting publicly as the configured user's Figma account. Requires confirm: true after reviewing the preview.",
     category: "collab" as const,
