@@ -42,7 +42,7 @@ describe("bootloader discovery policy", () => {
 
   it("probes /pluginos before the ui.html fetch", () => {
     const probeIdx = source.indexOf("+ '/pluginos'");
-    const uiFetchIdx = source.indexOf("+ '/ui.html'");
+    const uiFetchIdx = source.indexOf("+ '/ui.html?protocol=1'");
     expect(probeIdx).toBeGreaterThan(-1);
     expect(uiFetchIdx).toBeGreaterThan(-1);
     expect(probeIdx).toBeLessThan(uiFetchIdx);

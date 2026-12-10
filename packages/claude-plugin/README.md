@@ -12,7 +12,7 @@ Claude Code plugin that bundles the PluginOS MCP server registration and the `pl
 ## Contents
 
 - `.claude-plugin/plugin.json` — plugin manifest
-- `.mcp.json` — MCP server registration (spawns `npx pluginos`)
+- `.mcp.json` — MCP server registration (pins `pluginos@<version>`)
 - `skills/pluginos-figma/SKILL.md` — procedural skill teaching Claude to use PluginOS efficiently
 - `skills/pluginos-figma/references/operations.md` — auto-generated ops reference
 

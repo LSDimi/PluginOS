@@ -1,6 +1,7 @@
 {
   "name": "pluginos",
   "version": "1.0.0-beta.1",
+  "mcpName": "io.github.LSDimi/pluginos",
   "description": "Agent-native Figma operations platform. Run 29 Figma operations from any LLM agent at ~230 tokens per call.",
   "type": "module",
   "main": "dist/index.js",
@@ -19,8 +20,9 @@
     "test:coverage": "vitest run --coverage",
     "prepublishOnly": "npm run build && npm run build:dxt",
     "postversion": "node ../../scripts/bump-lockstep.cjs",
-    "release:patch": "npm version patch && npm publish --access public",
-    "release:minor": "npm version minor && npm publish --access public"
+    "release:patch": "npm version patch",
+    "release:minor": "npm version minor",
+    "release:prerelease": "npm version prerelease --preid beta"
   },
   "keywords": [
     "figma",
@@ -55,6 +57,8 @@
     "@types/ws": "^8.5.0",
     "@vitest/coverage-v8": "^4.1.12",
     "adm-zip": "^0.6.1",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "tsup": "^8.5.1",
     "tsx": "^4.19.0",
     "typescript": "^5.5.0",

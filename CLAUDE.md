@@ -48,9 +48,10 @@ npm test -w packages/shared                   # Shared package tests only
 # Claude plugin skill maintenance
 npm run sync-ops -w packages/claude-plugin    # Regenerate ops reference from bridge-plugin registry
 
-# Publishing (mcp-server only, published as "pluginos" on npm)
+# Version bump only (mcp-server). Publishing happens in CI when a v* tag is pushed (betas -> npm "next")
 npm run release:patch
 npm run release:minor
+npm run release:prerelease
 ```
 
 ## Monorepo Packages
@@ -87,6 +88,10 @@ node scripts/bump-lockstep.cjs                 # propagates to all other manifes
 ```
 
 Never manually edit version fields — always use the bump script.
+
+### Release model
+
+A `v*` tag pushed on `main` runs `release.yml`: betas go to npm `next` plus a GitHub prerelease; stable goes to `latest`, the MCP Registry, and fast-forwards the `release` branch. Marketplaces (Claude, Cursor) follow the `release` branch. Pushing tags or `release` needs Dimi's OK.
 
 ## CI Checks That Will Fail Your PR
 

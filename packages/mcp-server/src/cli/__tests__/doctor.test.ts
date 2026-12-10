@@ -655,3 +655,90 @@ describe("runDoctor", () => {
     expect(code).toBe(0);
   });
 });
+
+describe("Cowork plugin copies", () => {
+  const rpm = (app: string): string =>
+    join(appSupport, app, "local-agent-mode-sessions", "a", "b", "rpm", "plugin_x");
+
+  async function cowork(app: string, name: string, version: string, args?: string[]) {
+    const dir = rpm(app);
+    await writeJson(join(dir, ".claude-plugin", "plugin.json"), { name, version });
+    if (args) await writeJson(join(dir, ".mcp.json"), { mcpServers: { pluginos: { args } } });
+  }
+
+  it("warns on an unpinned copy and lists it", async () => {
+    await cowork("Claude", "pluginos", "0.8.0", ["-y", "pluginos"]);
+    const r = await collect("0.8.0");
+    expect(r.coworkPlugins).toHaveLength(1);
+    expect(r.coworkPlugins[0]).toMatchObject({ app: "Claude", version: "0.8.0", spec: "pluginos" });
+    const f = r.findings.find((x) => x.id === "cowork-plugin:Claude:0.8.0:pluginos");
+    expect(f?.severity).toBe("warn");
+    expect(f?.fix).toEqual({
+      kind: "manual",
+      steps: [
+        "In Claude, open Customize > Plugins and remove the uploaded PluginOS plugin.",
+        "Install PluginOS from the plugin directory instead, then run: npx pluginos doctor",
+      ],
+    });
+  });
+
+  it("reports the same copy held by two sessions once", async () => {
+    await cowork("Claude", "pluginos", "0.8.0", ["-y", "pluginos"]);
+    const other = join(
+      appSupport,
+      "Claude",
+      "local-agent-mode-sessions",
+      "c",
+      "d",
+      "rpm",
+      "plugin_y"
+    );
+    await writeJson(join(other, ".claude-plugin", "plugin.json"), {
+      name: "pluginos",
+      version: "0.8.0",
+    });
+    await writeJson(join(other, ".mcp.json"), {
+      mcpServers: { pluginos: { args: ["-y", "pluginos"] } },
+    });
+    const r = await collect("0.8.0");
+    expect(r.coworkPlugins).toHaveLength(1);
+    expect(r.findings.filter((x) => x.id.startsWith("cowork-plugin:"))).toHaveLength(1);
+    expect(r.findings.find((x) => x.id.startsWith("cowork-plugin:"))?.id).toBe(
+      "cowork-plugin:Claude:0.8.0:pluginos"
+    );
+  });
+
+  it("raises no finding for a pinned, current copy", async () => {
+    await cowork("Claude", "pluginos", "0.8.0", ["-y", "pluginos@0.8.0"]);
+    const r = await collect("0.8.0");
+    expect(r.coworkPlugins).toHaveLength(1);
+    expect(r.findings.some((x) => x.id.startsWith("cowork-plugin:"))).toBe(false);
+  });
+
+  it("uses staleness severity for an old pinned copy", async () => {
+    await cowork("Claude", "pluginos", "0.8.0", ["-y", "pluginos@0.8.0"]);
+    const r = await collect("1.0.0");
+    expect(r.findings.find((x) => x.id.startsWith("cowork-plugin:Claude:0.8.0:"))?.severity).toBe(
+      "error"
+    );
+  });
+
+  it("ignores other plugins", async () => {
+    await cowork("Claude", "other", "1.0.0", ["-y", "pluginos"]);
+    const r = await collect("0.8.0");
+    expect(r.coworkPlugins).toEqual([]);
+    expect(r.findings.some((x) => x.id.startsWith("cowork-plugin:"))).toBe(false);
+  });
+
+  it("does not throw on missing, invalid or incomplete data", async () => {
+    let r = await collect("0.8.0");
+    expect(r.coworkPlugins).toEqual([]);
+    await mkdir(join(rpm("Claude"), ".claude-plugin"), { recursive: true });
+    await writeFile(join(rpm("Claude"), ".claude-plugin", "plugin.json"), "{not json");
+    r = await collect("0.8.0");
+    expect(r.coworkPlugins).toEqual([]);
+    await cowork("Claude", "pluginos", "0.8.0");
+    r = await collect("0.8.0");
+    expect(r.findings.some((x) => x.id.startsWith("cowork-plugin:"))).toBe(false);
+  });
+});

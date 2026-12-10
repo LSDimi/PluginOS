@@ -3,16 +3,32 @@ import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeCursorMcpConfig } from "../agents/cursor.js";
+import { getPackageVersion } from "../../version.js";
 
 describe("writeCursorMcpConfig", () => {
   let dir: string;
+  const savedOverride = process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "pluginos-cursor-test-"));
+    delete process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE;
   });
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+    if (savedOverride === undefined) delete process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE;
+    else process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE = savedOverride;
+  });
+
+  it("pins the entry to the running package version and never @latest", async () => {
+    process.env.PLUGINOS_PACKAGE_VERSION_OVERRIDE = "9.8.7";
+    const path = join(dir, "mcp.json");
+    const result = await writeCursorMcpConfig({ configPath: path });
+    expect(result.ok).toBe(true);
+    const raw = await readFile(path, "utf-8");
+    const written = JSON.parse(raw);
+    expect(written.mcpServers.pluginos.args).toEqual(["-y", "pluginos@9.8.7"]);
+    expect(raw).not.toContain("@latest");
   });
 
   it("creates the file when missing, with just the pluginos entry", async () => {
@@ -21,7 +37,7 @@ describe("writeCursorMcpConfig", () => {
     expect(result.ok).toBe(true);
     const written = JSON.parse(await readFile(path, "utf-8"));
     expect(written.mcpServers.pluginos.command).toBe("npx");
-    expect(written.mcpServers.pluginos.args).toEqual(["-y", "pluginos@latest"]);
+    expect(written.mcpServers.pluginos.args).toEqual(["-y", `pluginos@${getPackageVersion()}`]);
   });
 
   it("preserves other mcpServers entries when adding pluginos", async () => {
@@ -55,7 +71,7 @@ describe("writeCursorMcpConfig", () => {
     expect(result.ok).toBe(true);
     const written = JSON.parse(await readFile(path, "utf-8"));
     expect(written.mcpServers.pluginos.command).toBe("npx");
-    expect(written.mcpServers.pluginos.args).toEqual(["-y", "pluginos@latest"]);
+    expect(written.mcpServers.pluginos.args).toEqual(["-y", `pluginos@${getPackageVersion()}`]);
   });
 
   it("adds mcpServers key when missing", async () => {

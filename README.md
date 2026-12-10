@@ -40,16 +40,24 @@ Using Cursor or Claude Code CLI? Open the section below for the right config.
 
 **Cursor (`.cursor/mcp.json`):**
 
+<!-- cursor-deeplink:start -->
+
+(1.0 beta)
+
 ```json
 {
   "mcpServers": {
     "pluginos": {
       "command": "npx",
-      "args": ["-y", "pluginos@latest"]
+      "args": ["-y", "pluginos@1.0.0-beta.1"]
     }
   }
 }
 ```
+
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuMSJdfQ%3D%3D)
+
+<!-- cursor-deeplink:end -->
 
 Then paste the Tier 1 rules below into `.cursorrules` so Cursor prefers PluginOS over the generic Figma MCP.
 
@@ -81,10 +89,21 @@ Audit/lint/check operations default to `scope: "selection"`. Pass `scope: "page"
 
 ### 2. Install the Bridge Plugin in Figma
 
-1. Download `pluginos-bridge-v<version>.zip` from the [latest release](https://github.com/LSDimi/pluginos/releases/latest). Unzip anywhere.
-2. Open Figma Desktop. Menu → **Plugins → Development → Import plugin from manifest…**
-3. Select the `manifest.json` from the unzipped folder.
-4. Run **PluginOS Bridge** — it auto-connects to the MCP server.
+<!-- bridge-install:start -->
+
+If you installed PluginOS with Claude Code or Cursor, install the Figma plugin from the same version:
+
+```bash
+npx -y pluginos@1.0.0-beta.1 install
+```
+
+Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
+
+<!-- bridge-install:end -->
+
+If you use the Desktop extension (.dxt): download `pluginos-bridge-v<version>.zip` from the same release as your .dxt, unzip anywhere, then open Figma Desktop, choose **Plugins → Development → Import plugin from manifest…** and select the `manifest.json` from the unzipped folder.
+
+Run **PluginOS Bridge** — it auto-connects to the MCP server.
 
 Full setup walkthrough (with screenshots, troubleshooting, and team distribution): [INSTALL.md](INSTALL.md).
 

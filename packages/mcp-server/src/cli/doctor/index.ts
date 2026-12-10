@@ -85,6 +85,10 @@ function printReport(r: DoctorReport, current: string, home: string): void {
   if (r.npxCopies.length === 0) out("  none");
   for (const c of r.npxCopies) out(`  ${c.version}  (${tilde(c.dir)})`);
   out();
+  out("Cowork plugins:");
+  if (r.coworkPlugins.length === 0) out("  none");
+  for (const c of r.coworkPlugins) out(`  ${c.app}  ${c.version ?? "?"}  ${c.spec ?? "?"}`);
+  out();
   out("Pre-1.0 files");
   if (r.legacyFiles.length === 0) out("  none");
   for (const f of r.legacyFiles) out(`  ${tilde(f)}`);
