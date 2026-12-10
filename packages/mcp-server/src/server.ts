@@ -367,6 +367,24 @@ export function createPluginOSServer(
       const kind = isReadOnlyOperation(name, params) ? "read" : "write";
       const t = await target(file ?? file_key, kind, extra.signal);
       if ("error" in t) return t.error;
+      if (name === "reveal") {
+        // Moves the user's view: only in the file they are working in.
+        const files = bridge.listFiles();
+        const mine = files.find((f) => f.fileId === t.fileId);
+        const newest = [...files].sort((a, b) => b.lastUserActivityAt - a.lastUserActivityAt)[0];
+        if (
+          !mine ||
+          mine.background ||
+          (newest && newest.lastUserActivityAt > mine.lastUserActivityAt)
+        ) {
+          const active =
+            (newest && !newest.background ? newest : files.find((f) => !f.background)) ?? mine;
+          return errorResult(
+            `REVEAL_NOT_ACTIVE_FILE: the user is in "${active?.fileName ?? "another file"}". ` +
+              "Nothing was changed. reveal only works in the file the user is looking at."
+          );
+        }
+      }
       if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
       const msg = createRunOperationMessage(name, params, sessionCtx(), checkpointsOn());
 
