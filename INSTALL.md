@@ -116,7 +116,7 @@ Old 0.x servers and Claude Desktop extensions keep running until you remove them
 **Update the Figma plugin.** Install the plugin that matches the version your Claude Code or Cursor install runs:
 
 ```bash
-npx -y pluginos@1.0.0-beta.1 install
+npx -y pluginos@1.0.0-beta.2 install
 ```
 
 Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
