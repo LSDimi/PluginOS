@@ -418,3 +418,257 @@ describe("fix round 1", () => {
     expect(recorder.removed).not.toHaveBeenCalled();
   });
 });
+
+// Fix round 2: mirrors the on-device probe (figma-object-shape.md). The real
+// `figma` is frozen; methods, viewport, ui and clientStorage are own
+// non-configurable non-writable data props; currentPage/variables/root/mixed are
+// non-configurable accessors. Nodes are frozen with only `id` own.
+describe("frozen figma (real object shape)", () => {
+  const ACCESSORS = [
+    "type",
+    "name",
+    "x",
+    "y",
+    "width",
+    "height",
+    "fills",
+    "parent",
+    "children",
+    "characters",
+    "fontName",
+    "fontSize",
+    "selection",
+  ];
+  const state = new WeakMap<object, Record<string, any>>();
+  const proto: any = {};
+  for (const k of ACCESSORS) {
+    Object.defineProperty(proto, k, {
+      get() {
+        return state.get(this)![k];
+      },
+      set(v) {
+        if (k === "type" || k === "parent" || k === "children")
+          throw new Error(`${k} is read-only`);
+        state.get(this)![k] = v;
+      },
+    });
+  }
+  Object.assign(proto, {
+    appendChild(child: any) {
+      state.get(this)!.children.push(child);
+      state.get(child)!.parent = this;
+    },
+    remove() {
+      state.get(this)!.removed = true;
+    },
+    findAll(cb?: (n: any) => boolean) {
+      const kids = state.get(this)!.children;
+      return cb ? kids.filter(cb) : kids.slice();
+    },
+    getPluginData() {
+      return "";
+    },
+    setPluginData(k: string, v: string) {
+      state.get(this)![`pd:${k}`] = v;
+    },
+    async loadAsync() {
+      state.get(this)!.loaded = true;
+    },
+  });
+  Object.freeze(proto);
+
+  let n = 0;
+  function frozenNode(type: string, extra: Record<string, any> = {}): any {
+    const node = Object.create(proto, {
+      id: { value: `F${++n}:1`, enumerable: true, writable: false, configurable: false },
+    });
+    state.set(node, {
+      type,
+      name: type,
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      fills: [],
+      parent: null,
+      children: [],
+      selection: [],
+      ...extra,
+    });
+    return Object.freeze(node);
+  }
+  const stateOf = (node: any) => state.get(node)!;
+
+  function frozenFigma() {
+    const page = frozenNode("PAGE");
+    const other = frozenNode("PAGE");
+    const root = frozenNode("DOCUMENT", { children: [page, other] });
+    const rect = frozenNode("RECTANGLE");
+    page.appendChild(rect);
+    const vp = { center: { x: 0, y: 0 }, zoom: 1 };
+    const scroll = vi.fn();
+    const viewport = Object.freeze(
+      Object.defineProperties(
+        {},
+        {
+          center: { get: () => vp.center, set: (v) => (vp.center = v), enumerable: true },
+          zoom: { get: () => vp.zoom, set: (v) => (vp.zoom = v), enumerable: true },
+          scrollAndZoomIntoView: { value: scroll, enumerable: true },
+        }
+      )
+    );
+    let current = page;
+    const mixed = Symbol("mixed");
+    const variables = Object.freeze({ getLocalVariablesAsync: vi.fn(async () => []) });
+    const calls = {
+      createFrame: vi.fn(() => frozenNode("FRAME")),
+      createText: vi.fn(() => frozenNode("TEXT", { width: 40 })),
+      setCurrentPageAsync: vi.fn(async (p: any) => {
+        current = p;
+      }),
+      loadFontAsync: vi.fn(async () => undefined),
+      getNodeByIdAsync: vi.fn(async (id: string) => (id === rect.id ? rect : null)),
+    };
+    const data = (value: unknown) => ({ value, enumerable: true });
+    const real = Object.freeze(
+      Object.defineProperties(
+        {},
+        {
+          viewport: data(viewport),
+          ui: data(Object.freeze({ postMessage: vi.fn() })),
+          clientStorage: data(Object.freeze({ setAsync: vi.fn(), getAsync: vi.fn() })),
+          createFrame: data(calls.createFrame),
+          createText: data(calls.createText),
+          setCurrentPageAsync: data(calls.setCurrentPageAsync),
+          loadFontAsync: data(calls.loadFontAsync),
+          getNodeByIdAsync: data(calls.getNodeByIdAsync),
+          currentPage: {
+            get: () => current,
+            set: (p) => {
+              current = p;
+            },
+            enumerable: true,
+          },
+          variables: { get: () => variables, enumerable: true },
+          root: { get: () => root, enumerable: true },
+          mixed: { get: () => mixed, enumerable: true },
+        }
+      )
+    ) as any;
+    return { real, page, other, rect, vp, scroll, calls, mixed };
+  }
+
+  it("the mock really is frozen like Figma's", () => {
+    const { real, rect } = frozenFigma();
+    expect(Object.isFrozen(real)).toBe(true);
+    expect(Object.isFrozen(rect)).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(real, "createFrame")!.configurable).toBe(false);
+    expect(Object.getOwnPropertyNames(rect)).toEqual(["id"]);
+  });
+
+  it("all four focus guards throw", async () => {
+    const { real, other, vp, scroll, calls, page } = frozenFigma();
+    const { figma } = createSandbox(real, { readOnly: false, allowFocus: false }) as any;
+    expect(() => figma.setCurrentPageAsync(other)).toThrow(FOCUS);
+    expect(() => {
+      figma.currentPage = other;
+    }).toThrow(FOCUS);
+    expect(() => {
+      figma.viewport.center = { x: 9, y: 9 };
+    }).toThrow(FOCUS);
+    expect(() => {
+      figma.viewport.zoom = 3;
+    }).toThrow(FOCUS);
+    expect(() => figma.viewport.scrollAndZoomIntoView([other])).toThrow(FOCUS);
+    expect(() => {
+      figma.currentPage.selection = [];
+    }).toThrow(FOCUS);
+    expect(calls.setCurrentPageAsync).not.toHaveBeenCalled();
+    expect(scroll).not.toHaveBeenCalled();
+    expect(vp.zoom).toBe(1);
+    expect(real.currentPage).toBe(page);
+  });
+
+  it("focus calls pass through when allowed", async () => {
+    const { real, other, vp, scroll } = frozenFigma();
+    const { figma } = createSandbox(real, { readOnly: false, allowFocus: true }) as any;
+    const p = figma.root.children[1];
+    figma.viewport.zoom = 2;
+    expect(vp.zoom).toBe(2);
+    figma.viewport.scrollAndZoomIntoView([p]);
+    expect(scroll).toHaveBeenCalledWith([other]);
+    figma.currentPage = p;
+    expect(real.currentPage).toBe(other);
+    await figma.setCurrentPageAsync(p);
+  });
+
+  it("read-only blocks figma.createFrame and node writes; reads work", async () => {
+    const { real, rect, page, calls, mixed } = frozenFigma();
+    const { figma } = createSandbox(real, { readOnly: true, allowFocus: false }) as any;
+    expect(() => figma.createFrame()).toThrow(RO);
+    expect(calls.createFrame).not.toHaveBeenCalled();
+    expect(() => figma.clientStorage.setAsync("k", 1)).toThrow(RO);
+    const node = figma.currentPage.children[0];
+    expect(() => {
+      node.name = "x";
+    }).toThrow(RO);
+    expect(() => node.setPluginData("k", "v")).toThrow(RO);
+    expect(() => node.remove()).toThrow(RO);
+    expect(stateOf(rect).name).toBe("RECTANGLE");
+    // reads
+    expect(node.id).toBe(rect.id);
+    expect(node.type).toBe("RECTANGLE");
+    expect(node.name).toBe("RECTANGLE");
+    expect(node.parent).toBe(figma.currentPage);
+    expect(figma.currentPage.findAll((x: any) => x.type === "RECTANGLE")[0]).toBe(node);
+    expect((await figma.getNodeByIdAsync(rect.id)).id).toBe(rect.id);
+    await figma.currentPage.loadAsync();
+    expect(stateOf(page).loaded).toBe(true);
+    await figma.loadFontAsync({ family: "Inter", style: "Regular" });
+    expect(figma.mixed).toBe(mixed);
+    expect(await figma.variables.getLocalVariablesAsync()).toEqual([]);
+  });
+
+  it("keeps `in`, Object.keys and spread working on the figma proxy", () => {
+    const { real } = frozenFigma();
+    const { figma } = createSandbox(real, { readOnly: false, allowFocus: false }) as any;
+    expect("createFrame" in figma).toBe(true);
+    expect("viewport" in figma).toBe(true);
+    expect("nope" in figma).toBe(false);
+    expect(Object.keys(figma)).toEqual(Object.keys(real));
+    expect("zoom" in figma.viewport).toBe(true);
+    const spread = { ...figma.viewport };
+    expect(Object.keys(spread)).toEqual(["center", "zoom", "scrollAndZoomIntoView"]);
+    expect("name" in figma.currentPage).toBe(true);
+  });
+
+  it("writes on frozen nodes go through, and errors from the real setter surface", () => {
+    const { real, rect } = frozenFigma();
+    const recorder = { before: vi.fn(), created: vi.fn(), removed: vi.fn() };
+    const { figma } = createSandbox(real, { readOnly: false, allowFocus: false, recorder }) as any;
+    const node = figma.currentPage.children[0];
+    node.x = 5;
+    expect(stateOf(rect).x).toBe(5);
+    expect(recorder.before).toHaveBeenCalledWith(rect, "x");
+    expect(() => {
+      node.type = "FRAME";
+    }).toThrow("type is read-only");
+    expect(() => {
+      node.id = "nope";
+    }).toThrow(TypeError);
+    const f = figma.createFrame();
+    expect(recorder.created).toHaveBeenCalledWith(f.id);
+  });
+
+  it("prelude helpers run on the frozen shape", async () => {
+    const { PRELUDE_SOURCE } = await import("../../../../mcp-server/src/prelude/source");
+    const { real, page } = frozenFigma();
+    const sandbox = createSandbox(real, { readOnly: false, allowFocus: false });
+    const run = (0, eval)(
+      `(async function(figma) {\n${PRELUDE_SOURCE}const t = await PluginOS.createStyledText({ family: "Inter", size: 12, characters: "Hi" });\nPluginOS.tileTopLevel(figma.currentPage)(t);\nreturn t;\n})`
+    );
+    const t: any = sandbox.unwrap(await run(sandbox.figma));
+    expect(stateOf(t).characters).toBe("Hi");
+    expect(stateOf(page).children).toContain(t);
+  });
+});

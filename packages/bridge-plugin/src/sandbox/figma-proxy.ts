@@ -237,16 +237,30 @@ export function createSandbox(
     };
   }
 
+  /**
+   * `figma`, its namespaces and API objects are frozen on real Figma, with
+   * methods/viewport/ui as non-configurable non-writable own data props. A Proxy
+   * whose target is such an object must return those props unchanged (Proxy
+   * invariant), which would switch the guards off. So those proxies get a fresh
+   * extensible "shell" target and forward everything to the real object.
+   * Node proxies keep the real node as target: only `id` is own there.
+   */
+  const shellToReal = new WeakMap<object, AnyObj>();
+  const realOf = (target: AnyObj): AnyObj => shellToReal.get(target) ?? target;
+
   function makeHandler(kind: Kind): ProxyHandler<AnyObj> {
     return {
       get(target, prop) {
-        const value = target[prop];
+        const r = realOf(target);
+        const value = Reflect.get(r, prop, r);
         if (typeof prop !== "string") return value;
-        // Proxy invariant: a non-configurable, non-writable own data property
-        // must be reported as its real value.
-        const desc = Object.getOwnPropertyDescriptor(target, prop);
-        if (desc && !desc.configurable && "value" in desc && !desc.writable) return value;
-        if (typeof value === "function") return wrapMethod(kind, target, prop, value);
+        if (r === target) {
+          // Node targets only: Proxy invariant for own non-configurable,
+          // non-writable data props (just `id` on real nodes).
+          const desc = Object.getOwnPropertyDescriptor(target, prop);
+          if (desc && !desc.configurable && "value" in desc && !desc.writable) return value;
+        }
+        if (typeof value === "function") return wrapMethod(kind, r, prop, value);
         if (kind === "root" && value !== null && typeof value === "object") {
           if (prop === "viewport") return nsProxy(value, "viewport");
           if (
@@ -261,6 +275,7 @@ export function createSandbox(
         return wrap(value);
       },
       set(target, prop, value) {
+        const r = realOf(target);
         const name = String(prop);
         const focus =
           (kind === "root" && name === "currentPage") ||
@@ -278,12 +293,29 @@ export function createSandbox(
           }
         } else if (kind === "node") {
           if (readOnly) throw readOnlyError(`setting node.${name}`);
-          recordBefore(target, name);
+          recordBefore(r, name);
         } else if (kind === "object") {
           if (readOnly) throw readOnlyError(`setting ${name}`);
         }
-        target[prop] = unwrapOne(value);
+        // Setter exceptions propagate; a refused assignment (frozen/non-writable)
+        // throws instead of being reported as success.
+        if (!Reflect.set(r, prop, unwrapOne(value), r)) {
+          throw new TypeError(`Cannot assign to read only property '${name}'`);
+        }
         return true;
+      },
+      has(target, prop) {
+        return Reflect.has(realOf(target), prop);
+      },
+      ownKeys(target) {
+        return Reflect.ownKeys(realOf(target));
+      },
+      getOwnPropertyDescriptor(target, prop) {
+        const r = realOf(target);
+        const desc = Reflect.getOwnPropertyDescriptor(r, prop);
+        if (!desc || r === target) return desc;
+        // A shell may not report non-configurable props it does not have.
+        return { ...desc, configurable: true };
       },
     };
   }
@@ -293,10 +325,18 @@ export function createSandbox(
   const viewportHandler = makeHandler("viewport");
   const nsHandler = makeHandler("namespace");
 
+  function shellProxy(real: object, handler: ProxyHandler<AnyObj>): object {
+    const shell: AnyObj = {};
+    shellToReal.set(shell, real as AnyObj);
+    const p = new Proxy(shell, handler);
+    proxyToTarget.set(p, real);
+    return p;
+  }
+
   function nodeProxy(node: object, handler: ProxyHandler<AnyObj>): object {
     let p = nodeProxies.get(node);
     if (!p) {
-      p = new Proxy(node as AnyObj, handler);
+      p = handler === nodeHandler ? new Proxy(node as AnyObj, handler) : shellProxy(node, handler);
       nodeProxies.set(node, p);
       proxyToTarget.set(p, node);
     }
@@ -306,15 +346,13 @@ export function createSandbox(
   function nsProxy(obj: object, kind: "viewport" | "namespace"): object {
     let p = nsProxies.get(obj);
     if (!p) {
-      p = new Proxy(obj as AnyObj, kind === "viewport" ? viewportHandler : nsHandler);
+      p = shellProxy(obj, kind === "viewport" ? viewportHandler : nsHandler);
       nsProxies.set(obj, p);
-      proxyToTarget.set(p, obj);
     }
     return p;
   }
 
-  const figmaProxy = new Proxy(real as unknown as AnyObj, makeHandler("root"));
-  proxyToTarget.set(figmaProxy, real);
+  const figmaProxy = shellProxy(real, makeHandler("root"));
 
   return {
     figma: figmaProxy as unknown as PluginAPI,
