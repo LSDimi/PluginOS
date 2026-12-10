@@ -10,9 +10,9 @@ const ALLOW = new Set(["reveal.ts"]);
 // such as "without moving your viewport." in hint strings.
 const FORBIDDEN: Array<[string, RegExp]> = [
   ["setCurrentPageAsync", /setCurrentPageAsync/],
-  ["currentPage =", /currentPage\s*=(?!=)/],
+  ["currentPage =", /\.\s*currentPage\s*=(?![=>])/],
   ["viewport.", /viewport\.[A-Za-z_$]/],
-  [".selection =", /\.selection\s*=(?!=)/],
+  [".selection =", /\.\s*selection\s*=(?![=>])/],
 ];
 
 function opFiles(dir: string): string[] {
@@ -42,6 +42,12 @@ describe("built-in ops never move the user's view", () => {
       expect(offenders).toEqual([]);
     });
   }
+
+  it("the patterns ignore locals and arrow params", () => {
+    const sample =
+      "const currentPage = figma.currentPage;\npages.map(currentPage => currentPage.id);\nitems.map((x) => x.selection => 1);\nif (a.selection == b) {}";
+    for (const [, re] of FORBIDDEN) expect(re.test(sample)).toBe(false);
+  });
 
   it("the patterns catch real focus calls", () => {
     const sample =

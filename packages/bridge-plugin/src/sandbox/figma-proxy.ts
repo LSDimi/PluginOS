@@ -31,11 +31,12 @@ export interface SandboxOptions {
  * Method names that write to the document and are blocked in read-only mode:
  * every name matching WRITE_METHOD_RE (create*, remove*, append*, insert*, set*
  * incl. setPluginData / set*Async, import*, group, flatten, union, subtract,
- * intersect, exclude, combine*, commit*, delete*) plus the explicit names in
+ * intersect, exclude, combine*, commit*, delete*, add*, edit*, rename*, e.g.
+ * addComponentProperty, editDevResourceAsync, addMode, renameMode) plus the explicit names in
  * WRITE_METHODS. Reads (get*, find*, load*, export*, loadFontAsync) pass.
  */
 const WRITE_METHOD_RE =
-  /^(create|remove|append|insert|set|import|group|flatten|union|subtract|intersect|exclude|combine|commit|delete)/;
+  /^(create|remove|append|insert|set|import|group|flatten|union|subtract|intersect|exclude|combine|commit|delete|add|edit|rename)/;
 const WRITE_METHODS = new Set([
   "remove",
   "resize",
@@ -94,18 +95,32 @@ function isNodeLike(v: unknown): v is BaseNode {
   return typeof o.id === "string" && typeof o.type === "string";
 }
 
+/**
+ * Non-node API objects that hold document state: Variable (`resolvedType`) and
+ * VariableCollection (`variableIds`). Wrapped so read-only covers them, under
+ * their own kind so the recorder (node-only) never sees them.
+ */
+function isApiObject(v: unknown): boolean {
+  if (v === null || typeof v !== "object") return false;
+  const o = v as { id?: unknown; resolvedType?: unknown; variableIds?: unknown };
+  return (
+    typeof o.id === "string" && (typeof o.resolvedType === "string" || Array.isArray(o.variableIds))
+  );
+}
+
 function isThenable(v: unknown): v is Promise<unknown> {
   return (
     v !== null &&
     typeof v === "object" &&
     typeof (v as { then?: unknown }).then === "function" &&
-    !isNodeLike(v)
+    !isNodeLike(v) &&
+    !isApiObject(v)
   );
 }
 
 type AnyObj = Record<string | symbol, any>;
 type Fn = (...args: any[]) => any;
-type Kind = "root" | "node" | "viewport" | "namespace";
+type Kind = "root" | "node" | "object" | "viewport" | "namespace";
 
 export function createSandbox(
   real: PluginAPI,
@@ -147,7 +162,8 @@ export function createSandbox(
       });
       return changed ? out : v;
     }
-    if (isNodeLike(v)) return nodeProxy(v);
+    if (isNodeLike(v)) return nodeProxy(v, nodeHandler);
+    if (isApiObject(v)) return nodeProxy(v, objectHandler);
     if (isThenable(v)) return v.then(wrap);
     return v;
   }
@@ -210,11 +226,12 @@ export function createSandbox(
     return function (...args: unknown[]) {
       guardMethod(kind, name);
       if (kind === "node" && recorder) {
-        if (name === "remove") recorder.removed(target as BaseNode);
         const touched = METHOD_TOUCHES[name];
         if (touched) for (const p of touched) recordBefore(target, p);
       }
       let result = fn.apply(target, args.map(unwrapArg));
+      // Only after the real remove() succeeded: a throwing remove records nothing.
+      if (kind === "node" && recorder && name === "remove") recorder.removed(target as BaseNode);
       if (CREATOR_RE.test(name)) result = noteCreated(result);
       return wrap(result);
     };
@@ -225,10 +242,19 @@ export function createSandbox(
       get(target, prop) {
         const value = target[prop];
         if (typeof prop !== "string") return value;
+        // Proxy invariant: a non-configurable, non-writable own data property
+        // must be reported as its real value.
+        const desc = Object.getOwnPropertyDescriptor(target, prop);
+        if (desc && !desc.configurable && "value" in desc && !desc.writable) return value;
         if (typeof value === "function") return wrapMethod(kind, target, prop, value);
         if (kind === "root" && value !== null && typeof value === "object") {
           if (prop === "viewport") return nsProxy(value, "viewport");
-          if (!isNodeLike(value) && !Array.isArray(value) && !isThenable(value)) {
+          if (
+            !isNodeLike(value) &&
+            !isApiObject(value) &&
+            !Array.isArray(value) &&
+            !isThenable(value)
+          ) {
             return nsProxy(value, "namespace");
           }
         }
@@ -253,6 +279,8 @@ export function createSandbox(
         } else if (kind === "node") {
           if (readOnly) throw readOnlyError(`setting node.${name}`);
           recordBefore(target, name);
+        } else if (kind === "object") {
+          if (readOnly) throw readOnlyError(`setting ${name}`);
         }
         target[prop] = unwrapOne(value);
         return true;
@@ -261,13 +289,14 @@ export function createSandbox(
   }
 
   const nodeHandler = makeHandler("node");
+  const objectHandler = makeHandler("object");
   const viewportHandler = makeHandler("viewport");
   const nsHandler = makeHandler("namespace");
 
-  function nodeProxy(node: object): object {
+  function nodeProxy(node: object, handler: ProxyHandler<AnyObj>): object {
     let p = nodeProxies.get(node);
     if (!p) {
-      p = new Proxy(node as AnyObj, nodeHandler);
+      p = new Proxy(node as AnyObj, handler);
       nodeProxies.set(node, p);
       proxyToTarget.set(p, node);
     }

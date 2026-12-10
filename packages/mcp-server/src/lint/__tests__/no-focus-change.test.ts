@@ -38,6 +38,14 @@ describe("no-focus-change rule", () => {
     ).toEqual([]);
   });
 
+  it("is silent on local variables and arrow params named currentPage / selection", () => {
+    expect(
+      noFocusChangeRule.check(
+        "const currentPage = figma.currentPage;\nlet currentPage = null;\npages.map(currentPage => currentPage.name);\nconst f = (selection) => selection.length;\nitems.map(s => s.selection => 1);\nconst names = nodes.map((n) => n.selection => n);"
+      )
+    ).toEqual([]);
+  });
+
   it("is registered in the default ruleset", () => {
     expect(runLint("figma.currentPage = p;").some((r) => r.ruleId === "no-focus-change")).toBe(
       true

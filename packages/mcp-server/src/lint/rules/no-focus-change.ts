@@ -2,12 +2,14 @@ import type { LintRule, LintResult } from "../types.js";
 
 // Calls that move the designer's page, selection or viewport. The plugin's
 // focus guard throws PLUGINOS_FOCUS_GUARD on these; the rule warns up front.
+// Assignments need a property access and exclude `==` / `=>`, so locals and
+// arrow params named currentPage / selection don't match.
 const PATTERNS: RegExp[] = [
   /\bsetCurrentPageAsync\s*\(/,
-  /\bcurrentPage\s*=(?!=)/,
-  /\bviewport\s*\.\s*(center|zoom)\s*=(?!=)/,
+  /\.\s*currentPage\s*=(?![=>])/,
+  /\bviewport\s*\.\s*(center|zoom)\s*=(?![=>])/,
   /\bscrollAndZoomIntoView\s*\(/,
-  /\.\s*selection\s*=(?!=)/,
+  /\.\s*selection\s*=(?![=>])/,
 ];
 
 const MESSAGE =

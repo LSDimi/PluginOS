@@ -293,3 +293,128 @@ describe("evaluation shape with the execute_figma prelude", () => {
     expect(real.createText).not.toHaveBeenCalled();
   });
 });
+
+describe("fix round 1", () => {
+  function makeVariables() {
+    const variable: any = {
+      id: "VariableID:1:1",
+      name: "color/bg",
+      resolvedType: "COLOR",
+      valuesByMode: {},
+      setValueForMode: vi.fn(),
+      remove: vi.fn(),
+    };
+    const collection: any = {
+      id: "VariableCollectionId:1:0",
+      name: "Tokens",
+      variableIds: [variable.id],
+      modes: [{ modeId: "1:0", name: "Light" }],
+      addMode: vi.fn(),
+      renameMode: vi.fn(),
+    };
+    return { variable, collection };
+  }
+
+  function figmaWithVariables() {
+    const base = makeFigma();
+    const v = makeVariables();
+    base.real.variables = {
+      getLocalVariablesAsync: vi.fn(async () => [v.variable]),
+      getLocalVariableCollectionsAsync: vi.fn(async () => [v.collection]),
+      getVariableByIdAsync: vi.fn(async () => v.variable),
+    };
+    return { ...base, ...v };
+  }
+
+  it("read-only blocks writes on variables and variable collections", async () => {
+    const { real, variable, collection } = figmaWithVariables();
+    const { figma } = createSandbox(real, { readOnly: true, allowFocus: false }) as any;
+    const [v] = await figma.variables.getLocalVariablesAsync();
+    const [c] = await figma.variables.getLocalVariableCollectionsAsync();
+    expect(v.name).toBe("color/bg");
+    expect(v.resolvedType).toBe("COLOR");
+    expect(c.variableIds).toEqual([variable.id]);
+    expect(() => {
+      v.name = "x";
+    }).toThrow(RO);
+    expect(() => v.setValueForMode("1:0", { r: 0, g: 0, b: 0 })).toThrow(RO);
+    expect(() => v.remove()).toThrow(RO);
+    expect(() => c.addMode("Dark")).toThrow(RO);
+    expect(() => c.renameMode("1:0", "Day")).toThrow(RO);
+    expect(variable.name).toBe("color/bg");
+    expect(variable.setValueForMode).not.toHaveBeenCalled();
+    expect(variable.remove).not.toHaveBeenCalled();
+    expect(collection.addMode).not.toHaveBeenCalled();
+    expect(collection.renameMode).not.toHaveBeenCalled();
+  });
+
+  it("variables are not reported to the recorder (node-only)", async () => {
+    const { real, variable } = figmaWithVariables();
+    const recorder = { before: vi.fn(), created: vi.fn(), removed: vi.fn() };
+    const { figma, unwrap } = createSandbox(real, {
+      readOnly: false,
+      allowFocus: false,
+      recorder,
+    }) as any;
+    const v = await figma.variables.getVariableByIdAsync(variable.id);
+    expect(unwrap(v)).toBe(variable);
+    v.name = "renamed";
+    v.remove();
+    expect(variable.name).toBe("renamed");
+    expect(variable.remove).toHaveBeenCalled();
+    expect(recorder.before).not.toHaveBeenCalled();
+    expect(recorder.removed).not.toHaveBeenCalled();
+  });
+
+  it("read-only blocks add*/edit*/rename* methods", () => {
+    const { real, rect } = makeFigma();
+    Object.assign(rect, {
+      addComponentProperty: vi.fn(),
+      editComponentProperty: vi.fn(),
+      addDevResourceAsync: vi.fn(async () => undefined),
+      editDevResourceAsync: vi.fn(async () => undefined),
+    });
+    const { figma } = createSandbox(real, { readOnly: true, allowFocus: false }) as any;
+    const n = figma.currentPage.children[0];
+    expect(() => n.addComponentProperty("Label", "TEXT", "x")).toThrow(RO);
+    expect(() => n.editComponentProperty("Label#1", { name: "y" })).toThrow(RO);
+    expect(() => n.addDevResourceAsync("https://example.com")).toThrow(RO);
+    expect(() => n.editDevResourceAsync("https://example.com", {})).toThrow(RO);
+    expect(rect.addComponentProperty).not.toHaveBeenCalled();
+    expect(rect.editDevResourceAsync).not.toHaveBeenCalled();
+  });
+
+  it("returns the real value for non-configurable, non-writable properties (Proxy invariant)", () => {
+    const { real, rect } = makeFigma();
+    const frozenChild = makeNode("FRAME");
+    const frozenFn = function () {
+      return 1;
+    };
+    Object.defineProperty(rect, "pinned", {
+      value: frozenChild,
+      writable: false,
+      configurable: false,
+      enumerable: true,
+    });
+    Object.defineProperty(rect, "pinnedFn", {
+      value: frozenFn,
+      writable: false,
+      configurable: false,
+    });
+    const { figma } = createSandbox(real, { readOnly: false, allowFocus: false }) as any;
+    const n = figma.currentPage.children[0];
+    expect(n.pinned).toBe(frozenChild);
+    expect(n.pinnedFn).toBe(frozenFn);
+  });
+
+  it("records removed only after the real remove() succeeds", () => {
+    const { real, rect } = makeFigma();
+    rect.remove = () => {
+      throw new Error("locked");
+    };
+    const recorder = { before: vi.fn(), created: vi.fn(), removed: vi.fn() };
+    const { figma } = createSandbox(real, { readOnly: false, allowFocus: false, recorder }) as any;
+    expect(() => figma.currentPage.children[0].remove()).toThrow("locked");
+    expect(recorder.removed).not.toHaveBeenCalled();
+  });
+});
