@@ -6,6 +6,7 @@ import { invalidVariableNameRule } from "./rules/invalid-variable-name.js";
 import { noHyphenatedPluginDataKeyRule } from "./rules/no-hyphenated-plugindata-key.js";
 import { noTextEncodersRule } from "./rules/no-text-encoders.js";
 import { preferHelpersRule } from "./rules/prefer-helpers.js";
+import { noFocusChangeRule } from "./rules/no-focus-change.js";
 
 const rules: LintRule[] = [];
 
@@ -31,5 +32,6 @@ registerRule(invalidVariableNameRule);
 registerRule(noHyphenatedPluginDataKeyRule);
 registerRule(noTextEncodersRule);
 registerRule(preferHelpersRule);
+registerRule(noFocusChangeRule);
 
 export type { LintResult, LintRule, LintSeverity } from "./types.js";

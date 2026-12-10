@@ -85,6 +85,14 @@ describe("execute_figma with lint + prelude", () => {
     expect(msg.code).toContain("return PluginOS.version;");
   });
 
+  it("sends readOnly: false by default", async () => {
+    const bridge = createMockBridge();
+    const client = await setupClient(bridge);
+    await client.callTool({ name: "execute_figma", arguments: { code: `return 1;` } });
+    const [msg] = (bridge.sendAndWait as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(msg.readOnly).toBe(false);
+  });
+
   it("returns empty lint array for clean scripts", async () => {
     const bridge = createMockBridge();
     const client = await setupClient(bridge);

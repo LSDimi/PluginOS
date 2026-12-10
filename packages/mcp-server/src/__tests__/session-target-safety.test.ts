@@ -209,6 +209,22 @@ describe("I2: lone-file auto-bind never binds a write to another session's file"
     expect(session.targetFileId).toBeNull();
   });
 
+  it("execute_figma with readOnly: true targets as a read and sends readOnly", async () => {
+    const b = bridgeWith([THEIRS]);
+    const registry = new SessionRegistry();
+    const steve = await connect(b.bridge, registry, "Steve");
+    await call(steve.client, "list_files", { use: "id-theirs" });
+    const { client, session } = await connect(b.bridge, registry, "Claude");
+
+    const r = await call(client, "execute_figma", { code: "return 1", readOnly: true });
+    expect(r.isError).toBeFalsy();
+    expect(session.targetFileId).toBeNull();
+    const send = b.bridge.sendAndWait as ReturnType<typeof vi.fn>;
+    const [msg, , fileId] = send.mock.calls[0];
+    expect(msg.readOnly).toBe(true);
+    expect(fileId).toBe("id-theirs");
+  });
+
   it("a lone file nobody targets still auto-binds (spec 6.3 step 3)", async () => {
     const b = bridgeWith([MINE]);
     const registry = new SessionRegistry();

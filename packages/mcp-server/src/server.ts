@@ -410,21 +410,34 @@ export function createPluginOSServer(
     "Execute arbitrary Figma Plugin API JavaScript code in the plugin sandbox. " +
       "Use this as a fallback when no pre-built operation covers your need. " +
       "The code runs in an async context with full access to the `figma` global. " +
-      "Return data via `return` statement. Max timeout 30 seconds.",
+      "Return data via `return` statement. Max timeout 30 seconds. " +
+      "Code may not change the user's page, selection or viewport (PLUGINOS_FOCUS_GUARD); " +
+      "use page.loadAsync() to read other pages.",
     {
       code: z.string().describe("JavaScript code to execute in Figma's Plugin API context"),
       timeout: z.number().optional().default(5000).describe("Timeout in ms (max 30000)"),
+      readOnly: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe("Reads only: any document write throws PLUGINOS_READ_ONLY."),
       file: z.string().optional().describe(FILE_ARG_TEXT),
       file_key: z.string().optional().describe("Deprecated alias for `file`."),
     },
-    async ({ code, timeout, file, file_key }, extra) => {
-      const t = await target(file ?? file_key, "write", extra.signal);
+    async ({ code, timeout, readOnly, file, file_key }, extra) => {
+      const t = await target(file ?? file_key, readOnly ? "read" : "write", extra.signal);
       if ("error" in t) return t.error;
       if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
       const safeTimeout = Math.min(timeout, 30000);
       const lint = runLint(code);
       const { wrapped } = wrapScript(code);
-      const msg = createExecuteMessage(wrapped, safeTimeout, sessionCtx(), checkpointsOn(), false);
+      const msg = createExecuteMessage(
+        wrapped,
+        safeTimeout,
+        sessionCtx(),
+        checkpointsOn(),
+        readOnly
+      );
       const startedAt = Date.now();
 
       try {

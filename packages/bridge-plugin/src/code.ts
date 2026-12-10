@@ -8,6 +8,7 @@ import { safeSerialize } from "./utils/serializer";
 import { handleOpenExternal } from "./handlers/open-external";
 import { getPat, setPat, clearPat } from "./utils/pat";
 import { createStatusReporter } from "./status";
+import { createSandbox } from "./sandbox/figma-proxy";
 
 // Show the UI (which handles WebSocket)
 figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
@@ -166,15 +167,19 @@ async function handleServerMessage(msg: any): Promise<void> {
       sendResult(id, true, out);
     } else if (type === "execute") {
       const { code, timeout } = msg;
-      const wrappedCode = `(async function() {\n${code}\n})()`;
+      // Agent code sees the sandbox proxy under the name `figma`: focus calls
+      // throw PLUGINOS_FOCUS_GUARD, and readOnly calls cannot write.
+      const sandbox = createSandbox(figma, { readOnly: msg.readOnly === true, allowFocus: false });
+      const wrappedCode = `(async function(figma) {\n${code}\n})`;
 
       const timeoutPromise = new Promise((_, reject) =>
         setTimeout(() => reject(new Error(`Execution timed out after ${timeout}ms`)), timeout)
       );
 
-      const codePromise = eval(wrappedCode);
+      const run = eval(wrappedCode) as (f: PluginAPI) => Promise<unknown>;
+      const codePromise = run(sandbox.figma);
       const result = await Promise.race([codePromise, timeoutPromise]);
-      sendResult(id, true, safeSerialize(result));
+      sendResult(id, true, safeSerialize(sandbox.unwrap(result)));
     }
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
