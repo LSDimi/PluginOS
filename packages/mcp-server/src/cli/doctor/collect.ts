@@ -127,28 +127,52 @@ function pluginosEntries(servers: unknown, prefix: string[]): PinEntry[] {
   return out;
 }
 
-/**
- * True for an npm spec of pluginos with no version: bare `pluginos` or a
- * non-version tag such as `pluginos@latest`. Local paths are not npm specs.
- */
-export function isUnpinnedNpmSpec(spec: string): boolean {
-  return /^pluginos(?:@[^/\\\s]*)?$/i.test(spec) && pinnedVersion(spec) === null;
+/** True for `pluginos@next`: the beta channel, which follows the newest beta. */
+export function isNextChannelSpec(spec: string): boolean {
+  return /^pluginos@next$/i.test(spec);
 }
 
-/** The version a spec pins (`pluginos@0.8.1` → `0.8.1`), or null when unpinned. */
+/**
+ * True for an npm spec of pluginos with no version: bare `pluginos` or a
+ * non-version tag such as `pluginos@latest`. The `next` channel is not
+ * unpinned (it is reported separately). Local paths are not npm specs.
+ */
+export function isUnpinnedNpmSpec(spec: string): boolean {
+  return (
+    /^pluginos(?:@[^/\\\s]*)?$/i.test(spec) &&
+    !isNextChannelSpec(spec) &&
+    pinnedVersion(spec) === null
+  );
+}
+
+/** The version a spec pins (`pluginos@1.0.0-beta.1` → `1.0.0-beta.1`), or null when unpinned. */
 export function pinnedVersion(spec: string): string | null {
-  const m = /pluginos@[~^=v]*(\d+(?:\.\d+){0,2})/i.exec(spec);
+  const m = /pluginos@[~^=v]*(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)/i.exec(spec);
   return m ? m[1] : null;
 }
 
 function parts(v: string): number[] {
-  return v.split(/[.+-]/).map((x) => Number(x) || 0);
+  return v
+    .split("-")[0]
+    .split(".")
+    .map((x) => Number(x) || 0);
 }
 
 export function majorOf(v: string): number {
   return parts(v)[0] ?? 0;
 }
 
+function prereleaseOf(v: string): string[] | null {
+  const i = v.indexOf("-");
+  return i < 0
+    ? null
+    : v
+        .slice(i + 1)
+        .split("+")[0]
+        .split(".");
+}
+
+/** Semver precedence: a prerelease sorts below its release; prerelease ids compare per semver. */
 export function olderThan(a: string, b: string): boolean {
   const pa = parts(a);
   const pb = parts(b);
@@ -156,6 +180,23 @@ export function olderThan(a: string, b: string): boolean {
     const x = pa[i] ?? 0;
     const y = pb[i] ?? 0;
     if (x !== y) return x < y;
+  }
+  const ra = prereleaseOf(a);
+  const rb = prereleaseOf(b);
+  if (!ra && !rb) return false;
+  if (!ra) return false;
+  if (!rb) return true;
+  for (let i = 0; i < Math.max(ra.length, rb.length); i++) {
+    const x = ra[i];
+    const y = rb[i];
+    if (x === undefined) return true;
+    if (y === undefined) return false;
+    if (x === y) continue;
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    if (nx && ny) return Number(x) < Number(y);
+    if (nx !== ny) return nx;
+    return x < y;
   }
   return false;
 }
@@ -169,6 +210,10 @@ function staleness(version: string, current: string): "error" | "warn" | null {
 
 function unpinnedMessage(file: string, e: { key: string; spec: string }, current: string): string {
   return `${file} runs "${e.key}" as ${e.spec} with no version; it starts whatever npm's latest PluginOS is (older than this ${current}), which runs its own pre-1.0 server.`;
+}
+
+function nextChannelMessage(file: string, e: { key: string; spec: string }): string {
+  return `${file} runs "${e.key}" as ${e.spec}, the beta channel; it starts the newest beta each time.`;
 }
 
 // --------------------------------------------------------------- scanners
@@ -416,6 +461,14 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
       }
     }
     for (const pin of p.pins) {
+      if (isNextChannelSpec(pin.spec)) {
+        findings.push({
+          id: `desktop-next:${p.name}:${pin.key}`,
+          severity: "info",
+          message: nextChannelMessage(join(p.dir, "claude_desktop_config.json"), pin),
+        });
+        continue;
+      }
       if (isUnpinnedNpmSpec(pin.spec)) {
         findings.push({
           id: `desktop-unpinned:${p.name}:${pin.key}`,
@@ -451,6 +504,14 @@ export async function collectReport(opts: CollectOptions): Promise<DoctorReport>
 
   // Claude Code
   for (const c of code) {
+    if (isNextChannelSpec(c.spec)) {
+      findings.push({
+        id: `claude-code-next:${c.file}:${c.jsonPath.join("/")}`,
+        severity: "info",
+        message: nextChannelMessage(c.file, c),
+      });
+      continue;
+    }
     if (isUnpinnedNpmSpec(c.spec)) {
       findings.push({
         id: `claude-code-unpinned:${c.file}:${c.jsonPath.join("/")}`,

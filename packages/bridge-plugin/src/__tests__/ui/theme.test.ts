@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach } from "vitest";
-import { applyTheme, attachThemeListener } from "../../ui/theme";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { applyTheme, attachThemeListener, detectInitialTheme } from "../../ui/theme";
 
 describe("theme detection", () => {
   beforeEach(() => {
@@ -36,5 +36,39 @@ describe("theme detection", () => {
       })
     );
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+  });
+
+  describe("detectInitialTheme", () => {
+    const win = window as unknown as Record<string, unknown>;
+    const origMatchMedia = window.matchMedia;
+    beforeEach(() => {
+      delete win.__POS_FIGMA_THEME__;
+      document.documentElement.classList.remove("figma-dark", "figma-light");
+      window.matchMedia = ((q: string) => ({
+        matches: q.includes("dark"),
+      })) as typeof window.matchMedia;
+    });
+    afterEach(() => {
+      delete win.__POS_FIGMA_THEME__;
+      document.documentElement.classList.remove("figma-dark", "figma-light");
+      window.matchMedia = origMatchMedia;
+    });
+
+    it("the bootloader global wins over matchMedia", () => {
+      win.__POS_FIGMA_THEME__ = "light";
+      expect(detectInitialTheme()).toBe("light");
+    });
+
+    it("falls back to the figma-dark / figma-light class", () => {
+      document.documentElement.classList.add("figma-light");
+      expect(detectInitialTheme()).toBe("light");
+      document.documentElement.classList.remove("figma-light");
+      document.documentElement.classList.add("figma-dark");
+      expect(detectInitialTheme()).toBe("dark");
+    });
+
+    it("falls back to matchMedia last", () => {
+      expect(detectInitialTheme()).toBe("dark");
+    });
   });
 });
