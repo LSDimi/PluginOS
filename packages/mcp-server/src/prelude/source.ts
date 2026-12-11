@@ -1,6 +1,8 @@
 // The JS source injected into every execute_figma script. Runs in Figma's plugin sandbox.
+// `var PluginOS` is local to the script's function, so each script keeps its
+// own helpers (and its own progress sender) even when scripts overlap.
 export const PRELUDE_SOURCE = `// --- PluginOS prelude ---
-;(function(){
+var PluginOS = (function(){
   var P = {};
   P.version = '__PRELUDE_VERSION__';
 
@@ -117,14 +119,15 @@ export const PRELUDE_SOURCE = `// --- PluginOS prelude ---
     }
   };
 
-  // Reports progress on a long script; the plugin sandbox defines
-  // __pluginosProgress (silent unless the daemon asked for progress).
+  // Reports progress on a long script. The plugin passes this script's own
+  // sender as the \`__pluginosProgress\` parameter (silent unless the daemon
+  // asked for progress); an older plugin passes none, so this is a no-op.
   P.progress = (done, total, message) => {
-    var report = globalThis.__pluginosProgress;
-    if (typeof report === 'function') report(done, total, message);
+    if (typeof __pluginosProgress === 'function') __pluginosProgress(done, total, message);
   };
 
   globalThis.PluginOS = P;
+  return P;
 })();
 // --- end prelude ---
 `;

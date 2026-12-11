@@ -207,7 +207,7 @@ describe("execute_figma __pluginosProgress", () => {
     vi.setSystemTime(20_000);
     const { id, p, progress } = exec(
       { progress: true },
-      "globalThis.__pluginosProgress(1, 4, 'a'); globalThis.__pluginosProgress(2, 4); return 1;"
+      "__pluginosProgress(1, 4, 'a'); __pluginosProgress(2, 4); return 1;"
     );
     const out = await p;
     expect(out.success).toBe(true);
@@ -216,15 +216,73 @@ describe("execute_figma __pluginosProgress", () => {
   });
 
   it("is silent without progress: true", async () => {
-    const { p, progress } = exec({}, "globalThis.__pluginosProgress(1, 4); return 1;");
+    const { p, progress } = exec({}, "__pluginosProgress(1, 4); return 1;");
     expect((await p).success).toBe(true);
     expect(progress()).toEqual([]);
   });
 
+  it("overlapping scripts: each one's progress reaches only its own request id", async () => {
+    const figma = (globalThis as any).figma;
+    const posted: any[] = [];
+    const post = (m: unknown) => posted.push(m);
+    const g = globalThis as any;
+    let releaseA!: () => void;
+    let releaseB!: () => void;
+    g.__gateA = new Promise<void>((r) => (releaseA = r));
+    g.__gateB = new Promise<void>((r) => (releaseB = r));
+    g.__startedA = vi.fn();
+    g.__startedB = vi.fn();
+    const idA = `ov${++seq}`;
+    const idB = `ov${++seq}`;
+    // A: a write (checkpoint await first). B: readOnly, starts while A runs
+    // and ends after it: lifetimes overlap without nesting.
+    const pA = handleExecuteMessage(
+      {
+        id: idA,
+        type: "execute",
+        code: "globalThis.__startedA(); await globalThis.__gateA; __pluginosProgress(1, 2, 'from A'); return 'A';",
+        timeout: 2000,
+        session: S,
+        progress: true,
+      },
+      figma,
+      { post }
+    );
+    await vi.waitFor(() => expect(g.__startedA).toHaveBeenCalled());
+    const pB = handleExecuteMessage(
+      {
+        id: idB,
+        type: "execute",
+        code: "globalThis.__startedB(); await globalThis.__gateB; __pluginosProgress(5, 9, 'from B'); return 'B';",
+        timeout: 2000,
+        session: S,
+        readOnly: true,
+        progress: true,
+      },
+      figma,
+      { post }
+    );
+    await vi.waitFor(() => expect(g.__startedB).toHaveBeenCalled());
+    releaseA();
+    expect((await pA).result).toBe("A");
+    releaseB();
+    const outB = await pB;
+    expect(outB.success, outB.error).toBe(true);
+    expect(outB.result).toBe("B");
+    const frames = posted
+      .filter((m) => m.type === "ws-send" && m.payload?.type === "PROGRESS")
+      .map((m) => m.payload);
+    expect(frames).toEqual([
+      { type: "PROGRESS", id: idA, done: 1, total: 2, message: "from A" },
+      { type: "PROGRESS", id: idB, done: 5, total: 9, message: "from B" },
+    ]);
+    expect("__pluginosProgress" in globalThis).toBe(false);
+  });
+
   it("is removed after the script ends", async () => {
-    const { p } = exec({ progress: true }, "return typeof globalThis.__pluginosProgress;");
+    const { p } = exec({ progress: true }, "return typeof __pluginosProgress;");
     expect((await p).result).toBe("function");
-    expect((globalThis as any).__pluginosProgress).toBeUndefined();
+    expect("__pluginosProgress" in globalThis).toBe(false);
   });
 });
 

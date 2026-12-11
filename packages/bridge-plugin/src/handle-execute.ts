@@ -56,15 +56,22 @@ export async function handleExecuteMessage(
 ): Promise<ResultEnvelope> {
   const { id, code, timeout } = msg;
   const req = track(id);
-  const g = globalThis as { __pluginosProgress?: unknown };
-  const previousProgress = g.__pluginosProgress;
   try {
     // Agent code sees the sandbox proxy under the name `figma`: focus calls
     // throw PLUGINOS_FOCUS_GUARD, readOnly calls cannot write, and write
     // calls are journaled best-effort (sandbox/execute.ts). A checkpoint is
     // taken first, except for readOnly calls.
-    const wrappedCode = `(async function(figma) {\n${code}\n})`;
-    const run = eval(wrappedCode) as (f: PluginAPI) => Promise<unknown>;
+    // PluginOS.progress (prelude) calls `__pluginosProgress`, bound per
+    // script as a parameter (never a global, so overlapping scripts cannot
+    // cross-route): the same throttled sender as ctx.progress, silent unless
+    // the request carried progress: true.
+    const wrappedCode = `(async function(figma, __pluginosProgress) {\n${code}\n})`;
+    const compiled = eval(wrappedCode) as (
+      f: PluginAPI,
+      progress: (done: number, total?: number, message?: string) => void
+    ) => Promise<unknown>;
+    const progress = createProgressSender(id, msg.progress === true, env.post);
+    const run = (f: PluginAPI): Promise<unknown> => compiled(f, progress);
     const readOnly = msg.readOnly === true;
     const checkpoint = readOnly
       ? null
@@ -75,9 +82,6 @@ export async function handleExecuteMessage(
         });
     // A CANCEL that arrived while the checkpoint was saved: the script never runs.
     if (req.isCancelled()) return { id, success: true, result: { ...CANCELLED_BEFORE_START } };
-    // PluginOS.progress (prelude) calls this: the same throttled sender as
-    // ctx.progress, silent unless the request carried progress: true.
-    g.__pluginosProgress = createProgressSender(id, msg.progress === true, env.post);
     const out = await runExecute(
       figma,
       { run, timeout, readOnly, session: msg.session },
@@ -94,8 +98,6 @@ export async function handleExecuteMessage(
   } catch (err) {
     return { id, success: false, error: err instanceof Error ? err.message : String(err) };
   } finally {
-    if (previousProgress === undefined) delete g.__pluginosProgress;
-    else g.__pluginosProgress = previousProgress;
     req.end();
   }
 }
