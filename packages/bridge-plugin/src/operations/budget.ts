@@ -85,7 +85,10 @@ export function scanOptions(ctx: OperationContext): ScanOptions {
   return {
     ctx,
     startIndex: Number.isFinite(start) && start > 0 ? Math.floor(start) : 0,
-    budgetMs: typeof budget === "number" ? Math.min(budget, SCAN_BUDGET_MS) : undefined,
+    budgetMs:
+      typeof budget === "number" && Number.isFinite(budget)
+        ? Math.min(Math.max(budget, 0), SCAN_BUDGET_MS)
+        : undefined,
   };
 }
 
@@ -94,5 +97,5 @@ export const START_PARAM = {
   type: "number",
   required: false,
   description:
-    "Resume a partial scan at this node index (from next_offset). Counts in a resumed result cover only the nodes scanned in that call.",
+    "Resume a partial scan at this node index (from next_offset). In a resumed result, finding counts cover only this call's nodes; scanned and next_offset are positions in the whole page.",
 } as const;

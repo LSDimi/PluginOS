@@ -122,6 +122,12 @@ describe("scanOptions budget clamp", () => {
     expect(r.partial).toBe(true);
     expect(r.nextOffset).toBe(4000);
   });
+  it("NaN, Infinity and negatives cannot disable or break the budget", () => {
+    const b = (v: number) => scanOptions({ params: { scan_budget_ms: v } } as any).budgetMs;
+    expect(b(NaN)).toBeUndefined();
+    expect(b(Infinity)).toBeUndefined();
+    expect(b(-5)).toBe(0);
+  });
   it("lower values are kept", () => {
     expect(scanOptions({ params: { scan_budget_ms: 5 } } as any).budgetMs).toBe(5);
   });
