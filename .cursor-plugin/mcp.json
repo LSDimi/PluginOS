@@ -2,7 +2,7 @@
   "mcpServers": {
     "pluginos": {
       "command": "npx",
-      "args": ["-y", "pluginos@1.0.0-beta.3"]
+      "args": ["-y", "pluginos@1.0.0-beta.4"]
     }
   }
 }

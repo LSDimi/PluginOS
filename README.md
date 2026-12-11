@@ -14,7 +14,7 @@ Traditional Figma MCP integrations register dozens of tools — each with a full
 
 PluginOS takes a fundamentally different approach:
 
-- **5 MCP tools, unlimited operations.** The server is a thin router. Operations are discovered dynamically, not hardcoded as tool schemas.
+- **6 MCP tools, unlimited operations.** The server is a thin router. Operations are discovered dynamically, not hardcoded as tool schemas.
 - **15x cheaper per workflow.** A complex multi-step task costs ~6,600 tokens vs ~105,000 with traditional approaches — 94% savings.
 - **Pre-summarized results.** Operations return structured summaries, not raw node dumps. Agents reason better with less noise.
 - **Extensible by design.** Add custom operations as simple manifest + execute pairs. No server changes needed.
@@ -49,13 +49,13 @@ Using Cursor or Claude Code CLI? Open the section below for the right config.
   "mcpServers": {
     "pluginos": {
       "command": "npx",
-      "args": ["-y", "pluginos@1.0.0-beta.3"]
+      "args": ["-y", "pluginos@1.0.0-beta.4"]
     }
   }
 }
 ```
 
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuMyJdfQ%3D%3D)
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuNCJdfQ%3D%3D)
 
 <!-- cursor-deeplink:end -->
 
@@ -94,7 +94,7 @@ Audit/lint/check operations default to `scope: "selection"`. Pass `scope: "page"
 If you installed PluginOS with Claude Code or Cursor, install the Figma plugin from the same version:
 
 ```bash
-npx -y pluginos@1.0.0-beta.3 install
+npx -y pluginos@1.0.0-beta.4 install
 ```
 
 Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.

@@ -1,6 +1,6 @@
 {
   "name": "@pluginos/claude-plugin",
-  "version": "1.0.0-beta.3",
+  "version": "1.0.0-beta.4",
   "private": true,
   "description": "Claude Code plugin for PluginOS — bundles MCP server registration and the pluginos-figma skill.",
   "scripts": {

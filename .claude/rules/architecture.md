@@ -5,7 +5,7 @@ paths:
 
 # Architecture
 
-PluginOS is a **token-efficient MCP bridge** between LLM agents and Figma. It exposes only 5 MCP tools instead of 80+, with operations discovered dynamically at ~230 tokens/call.
+PluginOS is a **token-efficient MCP bridge** between LLM agents and Figma. It exposes only 6 MCP tools instead of 80+, with operations discovered dynamically at ~230 tokens/call.
 
 ## Data Flow
 

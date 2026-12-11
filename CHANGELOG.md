@@ -2,7 +2,7 @@
 
 All notable changes to PluginOS are documented here. Versions are kept in lockstep across `mcp-server`, `shared`, `bridge-plugin`, and `claude-plugin` (see `scripts/check-version-lockstep.cjs`).
 
-## Unreleased
+## 1.0.0-beta.4 — 2026-12-11
 
 - **Tool surface.** Tools are registered with output schemas, annotations and the real package version. Every tool result is capped at 48 KB with a truncation `_hint`. `list_operations` is categories-first (`category: "all"` lists everything). Server instructions travel in the MCP initialize result, including a rule to run `overview` on an unfamiliar file; the Claude Code skill is slimmer.
 - **Progress and cancel.** New `PROGRESS` / `CANCEL` messages between daemon and plugin. The call timeout is now a 60 s idle timeout that each progress message resets; cancelling in the agent reaches the plugin. Progress notifications reach the client only when it sent a `progressToken`.
