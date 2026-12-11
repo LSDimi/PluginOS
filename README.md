@@ -168,8 +168,8 @@ Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge
 | `extract_css`            | export        | Extract CSS properties from nodes                                      |
 | `list_comments`          | collab        | List threaded file comments via REST (unresolved by default)           |
 | `reply_comment`          | collab        | Reply to a file comment via REST (confirm-gated)                       |
-| `overview`               | lint          | Map a file: pages, top-level frames, node counts (start here)          |
-| `screenshot`             | export        | PNG of selected or named nodes as image content (max side 800 px)      |
+| `overview`               | lint          | Map a file: pages, frames, components, variables, styles (start here)  |
+| `screenshot`             | export        | PNG of one node (node_id or first selected) as image (max 800 px)      |
 | `reveal`                 | collab        | Show nodes to the user (select and scroll); only when they ask         |
 | `checkpoint`             | collab        | Save a named version in the file's version history now                 |
 | `journal`                | collab        | List write-journal entries (this session's, or all sessions')          |
