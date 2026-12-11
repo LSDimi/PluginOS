@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import type { FileInfo, IPluginBridge } from "@pluginos/shared";
+import { CHECKPOINT_WAIT_MS, type FileInfo, type IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
 import { SessionRegistry } from "../sessions/session-registry.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -35,6 +35,7 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
         stale: false,
         lastUserActivityAt: 0,
         targetedBy: [],
+        features: ["safe-writes"],
       },
     ]),
     isConnected: vi.fn<IPluginBridge["isConnected"]>().mockReturnValue(true),
@@ -233,6 +234,37 @@ describe("run_operation tool", () => {
     await serverTransport.close();
   });
 
+  it("carries session id/label and checkpoints: true", async () => {
+    const bridge = createMockBridge();
+    const { client, clientTransport, serverTransport, session } = await setupClientServer(bridge);
+
+    await client.callTool({ name: "run_operation", arguments: { name: "lint_styles" } });
+
+    const sent = vi.mocked(bridge.sendAndWait).mock.lastCall![0] as any;
+    expect(sent.session).toEqual({ id: session.id, label: session.label });
+    expect(sent.checkpoints).toBe(true);
+
+    await clientTransport.close();
+    await serverTransport.close();
+  });
+
+  it("sends checkpoints: false when PLUGINOS_CHECKPOINTS=off", async () => {
+    vi.stubEnv("PLUGINOS_CHECKPOINTS", "off");
+    try {
+      const bridge = createMockBridge();
+      const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
+
+      await client.callTool({ name: "run_operation", arguments: { name: "lint_styles" } });
+
+      expect((vi.mocked(bridge.sendAndWait).mock.lastCall![0] as any).checkpoints).toBe(false);
+
+      await clientTransport.close();
+      await serverTransport.close();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("returns structured result on success", async () => {
     const bridge = createMockBridge({
       sendAndWait: vi.fn().mockResolvedValue({
@@ -370,8 +402,8 @@ describe("execute_figma tool", () => {
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
     // safeTimeout = Math.min(99999, 30000) = 30000
-    // bridge.sendAndWait called with safeTimeout + 2000 = 32000
-    expect(lastCall[1]).toBe(32000);
+    // bridge.sendAndWait called with safeTimeout + 2000 (+ the write's checkpoint allowance)
+    expect(lastCall[1]).toBe(32000 + CHECKPOINT_WAIT_MS);
 
     // Also verify the execute message itself has capped timeout
     const sentMsg = lastCall[0];
@@ -392,8 +424,8 @@ describe("execute_figma tool", () => {
     });
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
-    // default timeout = 5000, sendAndWait gets 5000 + 2000 = 7000
-    expect(lastCall[1]).toBe(7000);
+    // default timeout = 5000, sendAndWait gets 5000 + 2000 (+ the write's checkpoint allowance)
+    expect(lastCall[1]).toBe(7000 + CHECKPOINT_WAIT_MS);
 
     await clientTransport.close();
     await serverTransport.close();
@@ -776,5 +808,72 @@ describe("per-session file targets", () => {
     const res = (await client.callTool({ name: "get_status", arguments: {} })) as ToolResult;
     const status = JSON.parse(res.content[0].text);
     expect(status.session).toEqual({ label: "Test client", target: "id-a" });
+  });
+});
+
+// ─── write queue plumbing (Task 7) ──────────────────────────────────
+
+describe("write queue kind and same-file note", () => {
+  it("marks run_operation of a write op as a write and a read op as a read", async () => {
+    const bridge = createMockBridge();
+    const { client } = await setupClientServer(bridge);
+    await client.callTool({ name: "run_operation", arguments: { name: "set_fills", params: {} } });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("write");
+    await client.callTool({ name: "run_operation", arguments: { name: "lint_styles" } });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("read");
+    await client.callTool({ name: "run_operation", arguments: { name: "reveal" } });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("read");
+  });
+
+  it("marks execute_figma as a write unless readOnly", async () => {
+    const bridge = createMockBridge();
+    const { client } = await setupClientServer(bridge);
+    await client.callTool({ name: "execute_figma", arguments: { code: "return 1" } });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("write");
+    await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "return 1", readOnly: true },
+    });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("read");
+  });
+
+  it("appends the queue note to an existing run_operation _note", async () => {
+    const bridge = createMockBridge({
+      sendAndWait: vi.fn().mockResolvedValue({
+        id: "t",
+        type: "result",
+        success: true,
+        result: { ok: true, _note: "no checkpoint" },
+        queueNote: "Also edited by S1 in the last 5 min.",
+      }),
+    });
+    const { client } = await setupClientServer(bridge);
+    const r = (await client.callTool({
+      name: "run_operation",
+      arguments: { name: "set_fills", params: {} },
+    })) as ToolResult;
+    expect(JSON.parse(r.content[0].text)._note).toBe(
+      "no checkpoint Also edited by S1 in the last 5 min."
+    );
+  });
+
+  it("puts the queue note beside execute_figma's result, never inside it", async () => {
+    const bridge = createMockBridge({
+      sendAndWait: vi.fn().mockResolvedValue({
+        id: "t",
+        type: "result",
+        success: true,
+        result: { mine: 1 },
+        queueNote: "Also edited by S1 in the last 5 min.",
+      }),
+    });
+    const { client } = await setupClientServer(bridge);
+    const r = (await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "return 1" },
+    })) as ToolResult;
+    const parsed = JSON.parse(r.content[0].text);
+    expect(parsed.result).toEqual({ mine: 1 });
+    expect(parsed._note).toBe("Also edited by S1 in the last 5 min.");
   });
 });

@@ -77,6 +77,13 @@ Then in Figma: **Plugins → Development → Import plugin from manifest** → `
 
 ---
 
+## Undo agent changes
+
+- **`revert`.** Ask your agent to run `revert` (use `journal` to list entries first). It restores only values nobody changed since, reports the rest as `skipped`, and never recreates removed nodes or deletes work a human added to a created node.
+- **Checkpoints.** Before an agent session's first write to a file, and before every bulk apply, PluginOS saves a named version: `PluginOS · <session label> · <op>`. Restore it from Figma's version history (File → Show version history) to undo anything `revert` cannot, such as deleted nodes. Set `PLUGINOS_CHECKPOINTS=off` in the MCP server's environment to disable the automatic ones. In a view-only file saving fails; the write then fails with Figma's own error.
+- **Bulk writes** (over 25 nodes or more than 1 page) return a plan first and change nothing until the agent applies it with `plan_id`.
+- **Agents do not move your view.** `execute_figma` throws `PLUGINOS_FOCUS_GUARD` on page, selection or viewport changes; only the `reveal` op does that, when you ask. `execute_figma` with `readOnly: true` cannot write at all.
+
 ## Troubleshooting
 
 **Plugin shows "Not connected" forever.**
@@ -89,6 +96,9 @@ Manual equivalent: `npx pluginos@latest install` to refresh both halves.
 
 **Plugin shows "PluginOS 1.0 needs the updated Figma plugin".**
 An old (0.x) Figma plugin reached a 1.x server. Update the plugin (see Migrating from 0.x above). The same page appears if you still run a 0.x server alongside: update the plugin, or quit the 0.x app.
+
+**`PLUGINOS_READ_ONLY unavailable: update the PluginOS bridge plugin`.**
+After upgrading PluginOS, update the bridge plugin too: re-run `npx pluginos install` (or re-import the plugin from `~/.pluginos/bridge/manifest.json`), then reopen it in the file. Until then `readOnly: true` calls are refused in that file and nothing runs. `get_status` lists the files whose plugin needs the update under `pluginUpdateNeeded`.
 
 **Port conflict — "All PluginOS ports in use".**
 PluginOS scans plugin ports 9500–9510 and uses control port 9499 (override with `PLUGINOS_CONTROL_PORT`). Run `npx pluginos doctor` to see what is holding them.

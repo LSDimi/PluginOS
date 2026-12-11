@@ -354,12 +354,31 @@ describe("LinkManager", () => {
     expect(mgr.isHosting()).toBe(false);
 
     const sessions = [{ sessionId: "s1", label: "a", targetFileId: null }];
+    const plans = [
+      {
+        id: "plan_0000abcd",
+        sessionId: "s1",
+        fileId: "f1",
+        fileName: "One",
+        op: "rename_layers",
+        params: {},
+        plan: {
+          nodeIds: [],
+          pageIds: [],
+          summary: "",
+          sample: [],
+          fingerprint: "x",
+          nodeFingerprints: {},
+        },
+        createdAt: 1,
+      },
+    ];
     control!({ type: "HANDOVER_OFFER" });
-    control!({ type: "HANDOVER_STATE", sessions });
+    control!({ type: "HANDOVER_STATE", sessions, plans });
 
     await vi.waitFor(() => expect(mgr.isHosting()).toBe(true));
     await vi.waitFor(async () => expect(await mgr.waitForLink(10)).toBe(loopback.client));
-    expect(importState).toHaveBeenCalledWith(sessions);
+    expect(importState).toHaveBeenCalledWith(sessions, plans);
     expect(remote.sendControl).toHaveBeenCalledWith({ type: "HANDOVER_DONE" });
     expect(startDaemon).toHaveBeenCalledTimes(3);
     expect(remote.close).toHaveBeenCalled();

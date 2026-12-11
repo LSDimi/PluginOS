@@ -1,4 +1,4 @@
-import type { EditorType, StatusMessage } from "@pluginos/shared";
+import { SAFE_WRITES_FEATURE, type EditorType, type StatusMessage } from "@pluginos/shared";
 import { resolveFileId, restampFileId } from "./utils/file-identity";
 
 /**
@@ -23,6 +23,7 @@ export interface StatusReporter {
   buildStatus(restConfigured: boolean): StatusMessage;
   sendStatus(): Promise<void>;
   setVisibility(v: "visible" | "hidden"): Promise<void>;
+  isHidden(): boolean;
   onSelectionChange(): Promise<void>;
   onPageChange(): Promise<void>;
   handleRestamp(): Promise<void>;
@@ -46,6 +47,8 @@ export function createStatusReporter(figmaApi: PluginAPI, deps: StatusDeps): Sta
       visibility,
       lastUserActivityAt,
       rest_configured: restConfigured,
+      // Ruling 31: lets the daemon tell this plugin from one that ignores readOnly.
+      features: [SAFE_WRITES_FEATURE],
     };
   }
 
@@ -92,5 +95,13 @@ export function createStatusReporter(figmaApi: PluginAPI, deps: StatusDeps): Sta
     await sendStatus();
   }
 
-  return { buildStatus, sendStatus, setVisibility, onSelectionChange, onPageChange, handleRestamp };
+  return {
+    buildStatus,
+    sendStatus,
+    setVisibility,
+    isHidden: () => visibility === "hidden",
+    onSelectionChange,
+    onPageChange,
+    handleRestamp,
+  };
 }

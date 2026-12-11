@@ -6,6 +6,7 @@ import { withHint } from "@pluginos/shared";
 registerOperation({
   manifest: {
     name: "list_variables",
+    kind: "read" as const,
     description:
       "List all local variables and variable collections in the file, grouped by collection.",
     category: "tokens" as const,
@@ -60,6 +61,7 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "export_tokens",
+    kind: "read" as const,
     description:
       "Export all local variables as a structured JSON token map, compatible with Tokens Studio format.",
     category: "tokens" as const,

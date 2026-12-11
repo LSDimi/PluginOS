@@ -1,10 +1,32 @@
 import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
+import { nodesFromIds, planOver } from "./plan-util";
 
 // --- create_frame ---
+// Also the props the op records in the journal (all but "create").
+const CREATE_FRAME_TOUCHES = [
+  "create",
+  "name",
+  "width",
+  "height",
+  "x",
+  "y",
+  "layoutMode",
+  "primaryAxisSizingMode",
+  "counterAxisSizingMode",
+  "paddingTop",
+  "paddingBottom",
+  "paddingLeft",
+  "paddingRight",
+  "itemSpacing",
+  "fills",
+] as const;
+
 registerOperation({
   manifest: {
     name: "create_frame",
+    kind: "write" as const,
+    touches: CREATE_FRAME_TOUCHES,
     description:
       "Create a new frame on the current page with specified dimensions, position, and optional auto-layout.",
     category: "components" as const,
@@ -33,9 +55,24 @@ registerOperation({
     },
     returns: "{ nodeId, name, summary }",
   },
+  // One new frame on the current page: never bulk.
+  async plan(ctx: OperationContext) {
+    return {
+      nodeIds: [],
+      pageIds: [ctx.figma.currentPage.id],
+      summary: "Create 1 frame on 1 page.",
+      sample: [{ name: ctx.params.name }],
+    };
+  },
   async execute(ctx: OperationContext) {
-    var { params, figma, hexToRgb } = ctx;
+    var { params, figma, hexToRgb, journal } = ctx;
     var frame = figma.createFrame();
+    if (journal) {
+      journal.created(frame.id, frame);
+      for (var fp = 0; fp < CREATE_FRAME_TOUCHES.length; fp++) {
+        if (CREATE_FRAME_TOUCHES[fp] !== "create") journal.before(frame, CREATE_FRAME_TOUCHES[fp]);
+      }
+    }
     frame.name = params.name as string;
     frame.resize((params.width as number) || 100, (params.height as number) || 100);
     frame.x = (params.x as number) || 0;
@@ -89,6 +126,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "set_fills",
+    kind: "write" as const,
+    touches: ["fills"] as const,
     description: "Set the fill color of one or more nodes by ID.",
     category: "colors" as const,
     params: {
@@ -110,6 +149,12 @@ registerOperation({
     },
     returns: "{ updated, failed, summary }",
   },
+  async plan(ctx: OperationContext) {
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return "fills" in n;
+    });
+    return planOver(ctx, targets, "Set fills on", "nodes");
+  },
   async execute(ctx: OperationContext) {
     var { params, figma, hexToRgb } = ctx;
     var { r, g, b } = hexToRgb(params.color as string);
@@ -121,6 +166,7 @@ registerOperation({
       var id = (params.node_ids as string[])[i];
       var node = await figma.getNodeByIdAsync(id);
       if (node && "fills" in node) {
+        if (ctx.journal) ctx.journal.before(node, "fills");
         (node as GeometryMixin).fills = [
           { type: "SOLID", color: { r: r, g: g, b: b }, opacity: opacity },
         ];
@@ -148,6 +194,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "set_text",
+    kind: "write" as const,
+    touches: ["characters"] as const,
     description: "Set the text content of one or more text nodes by ID.",
     category: "content" as const,
     params: {
@@ -163,6 +211,12 @@ registerOperation({
       },
     },
     returns: "{ updated, failed, summary }",
+  },
+  async plan(ctx: OperationContext) {
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return n.type === "TEXT";
+    });
+    return planOver(ctx, targets, "Set text on", "text nodes");
   },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
@@ -182,6 +236,7 @@ registerOperation({
         } else {
           await figma.loadFontAsync(fontName);
         }
+        if (ctx.journal) ctx.journal.before(textNode, "characters");
         textNode.characters = params.text as string;
         updated++;
       } else {
@@ -205,6 +260,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "move_node",
+    kind: "write" as const,
+    touches: ["x", "y"] as const,
     description: "Move one or more nodes to a new position.",
     category: "layout" as const,
     params: {
@@ -216,6 +273,12 @@ registerOperation({
     },
     returns: "{ moved, summary }",
   },
+  async plan(ctx: OperationContext) {
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return "x" in n;
+    });
+    return planOver(ctx, targets, "Move", "nodes");
+  },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
     var moved = 0;
@@ -224,6 +287,10 @@ registerOperation({
       var node = await figma.getNodeByIdAsync(id);
       if (node && "x" in node) {
         var n = node as SceneNode;
+        if (ctx.journal) {
+          if (params.x !== undefined || params.dx !== undefined) ctx.journal.before(n, "x");
+          if (params.y !== undefined || params.dy !== undefined) ctx.journal.before(n, "y");
+        }
         if (params.x !== undefined) n.x = params.x as number;
         if (params.y !== undefined) n.y = params.y as number;
         if (params.dx !== undefined) n.x += params.dx as number;
@@ -240,6 +307,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "resize_node",
+    kind: "write" as const,
+    touches: ["width", "height"] as const,
     description: "Resize one or more nodes to new dimensions.",
     category: "layout" as const,
     params: {
@@ -248,6 +317,12 @@ registerOperation({
       height: { type: "number", required: false, description: "New height" },
     },
     returns: "{ resized, summary }",
+  },
+  async plan(ctx: OperationContext) {
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return "resize" in n;
+    });
+    return planOver(ctx, targets, "Resize", "nodes");
   },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
@@ -259,6 +334,10 @@ registerOperation({
         var n = node as SceneNode & { resize(w: number, h: number): void };
         var w = params.width !== undefined ? (params.width as number) : n.width;
         var h = params.height !== undefined ? (params.height as number) : n.height;
+        if (ctx.journal) {
+          ctx.journal.before(n, "width");
+          ctx.journal.before(n, "height");
+        }
         n.resize(w, h);
         resized++;
       }
@@ -272,21 +351,34 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "delete_node",
-    description: "Delete one or more nodes by ID.",
+    kind: "write" as const,
+    touches: ["remove"] as const,
+    description: "Delete one or more nodes by ID (never pages or the document).",
     category: "cleanup" as const,
     params: {
       node_ids: { type: "string[]", required: true, description: "Array of node IDs to delete" },
     },
-    returns: "{ deleted, not_found, summary }",
+    returns: "{ deleted, not_found, refused?, summary, _hint? }",
+  },
+  async plan(ctx: OperationContext) {
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return (n.type as string) !== "PAGE" && (n.type as string) !== "DOCUMENT";
+    });
+    return planOver(ctx, targets, "Delete", "nodes");
   },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
     var deleted = 0;
     var not_found = 0;
+    // Pages and the document are never deleted here (like clone_node).
+    var refused: string[] = [];
     for (var i = 0; i < (params.node_ids as string[]).length; i++) {
       var id = (params.node_ids as string[])[i];
       var node = await figma.getNodeByIdAsync(id);
-      if (node && node.id !== figma.currentPage.id) {
+      if (node && (node.type === "PAGE" || node.type === "DOCUMENT")) {
+        refused.push(id);
+      } else if (node) {
+        if (ctx.journal) ctx.journal.removed(node);
         node.remove();
         deleted++;
       } else {
@@ -294,12 +386,21 @@ registerOperation({
       }
     }
     figma.commitUndo();
-    return {
+    var out: Record<string, unknown> = {
       deleted: deleted,
       not_found: not_found,
       summary:
-        "Deleted " + deleted + " nodes." + (not_found ? " " + not_found + " not found." : ""),
+        "Deleted " +
+        deleted +
+        " nodes." +
+        (not_found ? " " + not_found + " not found." : "") +
+        (refused.length ? " " + refused.length + " refused (page or document)." : ""),
     };
+    if (refused.length) {
+      out.refused = refused;
+      out._hint = "delete_node does not delete pages or the document; nothing was done to them.";
+    }
+    return out;
   },
 });
 
@@ -307,6 +408,8 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "clone_node",
+    kind: "write" as const,
+    touches: ["create", "x", "y", "name"] as const,
     description: "Clone a node and optionally reposition the copy.",
     category: "components" as const,
     params: {
@@ -317,13 +420,25 @@ registerOperation({
     },
     returns: "{ cloneId, cloneName, summary }",
   },
+  async plan(ctx: OperationContext) {
+    var node = await ctx.figma.getNodeByIdAsync(ctx.params.node_id as string);
+    var source = node && node.type !== "DOCUMENT" && node.type !== "PAGE" ? [node] : [];
+    return planOver(ctx, source, "Clone", "node");
+  },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
-    var node = figma.getNodeById(params.node_id as string);
+    var node = await figma.getNodeByIdAsync(params.node_id as string);
     if (!node || node.type === "DOCUMENT" || node.type === "PAGE") {
       return { cloneId: null, cloneName: null, summary: "Node not found or not cloneable." };
     }
     var clone = (node as FrameNode).clone();
+    if (ctx.journal) {
+      // The copy's descendants are recorded so revert can remove them with it.
+      ctx.journal.created(clone.id, clone);
+      ctx.journal.before(clone, "x");
+      ctx.journal.before(clone, "y");
+      ctx.journal.before(clone, "name");
+    }
     if (params.x !== undefined) clone.x = params.x as number;
     if (params.y !== undefined) clone.y = params.y as number;
     if (params.new_name) clone.name = params.new_name as string;

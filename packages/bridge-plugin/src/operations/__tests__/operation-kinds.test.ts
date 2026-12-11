@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { READ_ONLY_OPS, MUTATING_OPS } from "@pluginos/shared";
+import {
+  READ_ONLY_OPS,
+  MUTATING_OPS,
+  JOURNALED_PROPS,
+  isReadOnlyOperation,
+} from "@pluginos/shared";
 import { listOperations } from "../index";
 
 // Every registered op must be classified, so a new op cannot silently be
@@ -16,5 +21,29 @@ describe("operation kind coverage", () => {
   it("the lists name no op that is not registered", () => {
     const names = new Set(listOperations().map((m) => m.name));
     for (const n of [...READ_ONLY_OPS, ...MUTATING_OPS]) expect(names.has(n)).toBe(true);
+  });
+
+  it("manifest.kind agrees with operation-kinds.ts", () => {
+    for (const m of listOperations()) {
+      const expected = isReadOnlyOperation(m.name, { dry_run: false }) ? "read" : "write";
+      expect(m.kind, m.name).toBe(expected);
+    }
+  });
+
+  it("every write op declares non-empty touches from the journaled set", () => {
+    const allowed = new Set<string>([...JOURNALED_PROPS, "create", "remove"]);
+    for (const m of listOperations().filter((x) => x.kind === "write")) {
+      // Ruling 23: revert is journaled:false but documents what it writes.
+      if (m.name === "revert") {
+        expect(m.touches, m.name).toEqual([...JOURNALED_PROPS, "remove"]);
+        continue;
+      }
+      if (m.journaled === false) {
+        expect(m.touches, m.name).toEqual([]);
+        continue;
+      }
+      expect(m.touches?.length ?? 0, m.name).toBeGreaterThan(0);
+      for (const t of m.touches!) expect(allowed.has(t), `${m.name}:${t}`).toBe(true);
+    }
   });
 });

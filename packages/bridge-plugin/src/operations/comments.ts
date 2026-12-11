@@ -79,6 +79,7 @@ interface RestComment {
 registerOperation({
   manifest: {
     name: "list_comments",
+    kind: "read" as const,
     description:
       "List Figma file comments via REST, threaded and joined to live node names/paths. Requires a Figma personal access token configured in the plugin's Setup tab.",
     category: "collab" as const,
@@ -166,6 +167,9 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "reply_comment",
+    kind: "write" as const,
+    touches: [] as const,
+    journaled: false as const,
     description:
       "Reply to a Figma file comment via REST, posting publicly as the configured user's Figma account. Requires confirm: true after reviewing the preview.",
     category: "collab" as const,

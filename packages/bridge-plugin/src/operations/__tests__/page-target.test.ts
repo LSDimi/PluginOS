@@ -2,7 +2,9 @@ import { describe, it, expect, vi } from "vitest";
 import { resolvePageTarget, createOperationContext } from "../context";
 
 function makeFigma(pages: Array<{ id: string; name: string; nodes: any[] }>) {
+  const loaded = new Set<string>();
   return {
+    loaded,
     mixed: Symbol("figma.mixed"),
     loadAllPagesAsync: vi.fn(async () => {}),
     root: {
@@ -10,7 +12,14 @@ function makeFigma(pages: Array<{ id: string; name: string; nodes: any[] }>) {
         type: "PAGE",
         id: p.id,
         name: p.name,
-        findAll: () => p.nodes,
+        loadAsync: vi.fn(async () => {
+          loaded.add(p.id);
+        }),
+        // Like dynamic-page Figma: an unloaded page cannot be searched.
+        findAll: () => {
+          if (!loaded.has(p.id)) throw new Error("page not loaded");
+          return p.nodes;
+        },
       })),
     },
     currentPage: { selection: [], findAll: () => [] },
@@ -28,6 +37,17 @@ describe("resolvePageTarget", () => {
     expect(res!.nodes).toHaveLength(1);
     expect(res!.pageName).toBe("Screens");
     expect(figma.setCurrentPageAsync).toBeUndefined();
+  });
+
+  it("loads only the target page, never figma.loadAllPagesAsync", async () => {
+    const figma = makeFigma([
+      { id: "1:0", name: "Screens", nodes: [{ id: "a" }] },
+      { id: "2:0", name: "Other", nodes: [] },
+    ]);
+    const res = await resolvePageTarget({ page_id: "1:0" }, figma);
+    expect(res!.nodes).toHaveLength(1);
+    expect(figma.loadAllPagesAsync).not.toHaveBeenCalled();
+    expect([...figma.loaded]).toEqual(["1:0"]);
   });
 
   it("returns an error value with available_pages when not found", async () => {

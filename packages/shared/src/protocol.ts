@@ -1,10 +1,18 @@
 // --- Message types: MCP Server → Plugin ---
 
+/** The MCP session a request comes from. */
+export interface SessionContext {
+  id: string;
+  label: string;
+}
+
 export interface RunOperationMessage {
   id: string;
   type: "run_operation";
   operation: string;
   params: Record<string, unknown>;
+  session: SessionContext;
+  checkpoints: boolean;
 }
 
 export interface ExecuteMessage {
@@ -12,6 +20,9 @@ export interface ExecuteMessage {
   type: "execute";
   code: string;
   timeout: number;
+  session: SessionContext;
+  checkpoints: boolean;
+  readOnly: boolean;
 }
 
 // --- Message types: Plugin → MCP Server ---
@@ -22,6 +33,14 @@ export interface ResultMessage {
   success: boolean;
   result?: unknown;
   error?: string;
+  /**
+   * execute_figma only: journal fields (`journal_entry`, `_hint`,
+   * `journal_error`) sent beside `result` so the script's value is never
+   * reshaped (Ruling 17).
+   */
+  meta?: Record<string, unknown>;
+  /** Added by the daemon's write queue (never by the plugin): another session wrote to this file recently. */
+  queueNote?: string;
 }
 
 export type EditorType = "figma" | "figjam" | "slides" | "buzz" | "dev";
@@ -35,6 +54,8 @@ export interface StatusMessage {
   visibility: "visible" | "hidden";
   lastUserActivityAt: number;
   rest_configured?: boolean;
+  /** Capabilities of this plugin build, e.g. "safe-writes". Absent from pre-1.0-beta.3 plugins. */
+  features?: string[];
 }
 
 export interface RestampedMessage {
@@ -99,13 +120,25 @@ export function isDiscoveryInfo(x: unknown): x is DiscoveryInfo {
   );
 }
 
+/**
+ * Who is attached to the daemon, sent to each file's socket (targetsThisFile
+ * is computed per file). `activity` is the running op's name, else "idle".
+ * Older plugin builds ignore the unknown type.
+ */
+export interface SessionsMessage {
+  type: "SESSIONS";
+  sessions: Array<{ label: string; targetsThisFile: boolean; activity: string | null }>;
+  lastEdit: { label: string; at: string; revertable: boolean } | null;
+}
+
 export type ServerToPluginMessage =
   | RunOperationMessage
   | ExecuteMessage
   | ServerHello
   | RestampMessage
   | PingMessage
-  | ErrorMessage;
+  | ErrorMessage
+  | SessionsMessage;
 export type PluginToServerMessage = ResultMessage | StatusMessage | RestampedMessage | PongMessage;
 export type ProtocolMessage = ServerToPluginMessage | PluginToServerMessage;
 
@@ -113,24 +146,39 @@ export type ProtocolMessage = ServerToPluginMessage | PluginToServerMessage;
 
 let counter = 0;
 
+const DEFAULT_SESSION: SessionContext = { id: "default", label: "Claude" };
+
 export function createRunOperationMessage(
   operation: string,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  session: SessionContext = DEFAULT_SESSION,
+  checkpoints: boolean = true
 ): RunOperationMessage {
   return {
     id: `req_${++counter}_${Date.now()}`,
     type: "run_operation",
     operation,
     params,
+    session,
+    checkpoints,
   };
 }
 
-export function createExecuteMessage(code: string, timeout: number = 5000): ExecuteMessage {
+export function createExecuteMessage(
+  code: string,
+  timeout: number = 5000,
+  session: SessionContext = DEFAULT_SESSION,
+  checkpoints: boolean = true,
+  readOnly: boolean = false
+): ExecuteMessage {
   return {
     id: `req_${++counter}_${Date.now()}`,
     type: "execute",
     code,
     timeout,
+    session,
+    checkpoints,
+    readOnly,
   };
 }
 

@@ -5,12 +5,18 @@ import type { OperationContext } from "./context";
 registerOperation({
   manifest: {
     name: "audit_text_styles",
+    kind: "read" as const,
     description:
       "Audit all text nodes for style consistency. Reports font family, size, weight, and line height usage with counts. Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "typography" as const,
     defaultScope: "selection",
     params: {
       scope: { type: "string", required: false, description: "'selection' (default) or 'page'" },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
+      },
       confirm: {
         type: "boolean",
         required: false,
@@ -83,10 +89,16 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "list_fonts",
+    kind: "read" as const,
     description: "List all fonts used in the file with usage counts.",
     category: "typography" as const,
     params: {
       scope: { type: "string", required: false, description: "'page' (default) or 'selection'" },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
+      },
     },
     returns: "{ fonts: Array<{family, styles, count}>, total_fonts, summary }",
   },

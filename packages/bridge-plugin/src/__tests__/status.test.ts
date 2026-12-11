@@ -46,6 +46,11 @@ describe("buildStatus", () => {
     });
   });
 
+  it('advertises features ["safe-writes"] (Ruling 31)', () => {
+    const { reporter } = setup(mockFigma());
+    expect(reporter.buildStatus(false).features).toEqual(["safe-writes"]);
+  });
+
   it("keeps one id across calls on a read-only file", () => {
     const { reporter } = setup(mockFigma({ readOnly: true }));
     const a = reporter.buildStatus(false).fileId;

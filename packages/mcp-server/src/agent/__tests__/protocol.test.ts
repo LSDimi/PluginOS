@@ -49,6 +49,19 @@ describe("agent protocol", () => {
     expect(parseAgentMessage('{"type":"HANDOVER_STATE"}')).toBeNull();
   });
 
+  it("carries plans on HANDOVER_STATE; a malformed plan list drops the plans, not the state", () => {
+    const sessions = [{ sessionId: "s1", label: "a", targetFileId: null }];
+    const plans = [{ id: "plan_0000abcd", sessionId: "s1", fileId: "f", op: "x", createdAt: 1 }];
+    expect(parseAgentMessage(JSON.stringify({ type: "HANDOVER_STATE", sessions, plans }))).toEqual({
+      type: "HANDOVER_STATE",
+      sessions,
+      plans,
+    });
+    expect(
+      parseAgentMessage(JSON.stringify({ type: "HANDOVER_STATE", sessions, plans: "nope" }))
+    ).toEqual({ type: "HANDOVER_STATE", sessions });
+  });
+
   it("wraps a JSON-RPC payload in an mcp frame", () => {
     const payload = { jsonrpc: "2.0", id: 1, method: "tools/list" };
     expect(createMcpFrame(payload)).toEqual({ type: "mcp", payload });

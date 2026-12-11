@@ -32,13 +32,13 @@ Agent B ──[MCP stdio]──→ pluginos (shim) ──[WS /agent, control por
 
 **Operation Registry** (`bridge-plugin/src/operations/registry.ts`): Operations self-register via `registerOperation()` and are imported in `operations/index.ts`. Each operation has a manifest (name, category, params, returns) and an async `execute` function with full `figma.*` access.
 
-**Two Execution Paths**: `run_operation` dispatches to pre-built operations (29 registered). `execute_figma` runs arbitrary JS in the plugin sandbox (fallback for custom logic, 5s default / 30s max timeout).
+**Two Execution Paths**: `run_operation` dispatches to pre-built operations (33 registered; write ops are journaled and gated by plans above 25 nodes or 1 page). `execute_figma` runs arbitrary JS in the plugin sandbox behind a focus guard, with `readOnly` and a best-effort journal (fallback for custom logic, 5s default / 30s max timeout).
 
 **Request Correlation**: Each WebSocket message gets a unique ID (`req_${++counter}_${Date.now()}`). Responses are matched back via a `Map<id, resolve/reject>` with timeout handling.
 
 **Port Auto-Discovery**: Server finds first available port in 9500-9510. Plugin scans the same range to connect. Reconnects with backoff `[1s, 3s, 5s, 10s]` for ~30s, then falls back to a quiet 15s slow poll that never gives up; the version-mismatch view stays sticky while polling continues.
 
-**Multi-File Support**: the bridge tracks connected files by stable file id (one socket per file). Each session resolves its own target (`targeting.ts`, spec 6.3): explicit `file`, its sticky target, the lone file if no other session targets it, else elicitation. Writes never fall back to the most recently active file; only untargeted reads do, with a `_target_note`. `execute_figma` is a write; `run_operation` is a read only for ops in `READ_ONLY_OPS` (`shared/src/operation-kinds.ts`, fail closed: unknown ops are writes). A missing sticky target (also when `file` names it) is waited for (10 s), never swapped, and errors never suggest another session's file; a different file name under the target's id on a new connection stops writes.
+**Multi-File Support**: the bridge tracks connected files by stable file id (one socket per file). Each session resolves its own target (`targeting.ts`, spec 6.3): explicit `file`, its sticky target, the lone file if no other session targets it, else elicitation. Writes never fall back to the most recently active file; only untargeted reads do, with a `_target_note`. `execute_figma` is a write unless `readOnly: true`; `run_operation` is a read only for ops in `READ_ONLY_OPS` (`shared/src/operation-kinds.ts`, fail closed: unknown ops are writes). A missing sticky target (also when `file` names it) is waited for (10 s), never swapped, and errors never suggest another session's file; a different file name under the target's id on a new connection stops writes.
 
 **Bootloader Pattern**: Plugin UI loads a minimal `bootloader.html` that fetches fresh `ui.html` from the HTTP server, allowing UI updates without plugin rebuild.
 

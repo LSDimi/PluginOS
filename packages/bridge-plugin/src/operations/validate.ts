@@ -36,12 +36,18 @@ const LEGEND: Record<CheckFinding["check"], string> = {
 registerOperation({
   manifest: {
     name: "validate_ds_compliance",
+    kind: "read" as const,
     description:
       "Full design-system compliance audit in ONE pass over the node set: variable-aware style lint, detached instances, default naming, WCAG AA contrast, and spacing grid. Returns findings bucketed by severity (P0 contrast, P1 raw colors, P2 detached+spacing, P3 naming). Replaces ~5 separate audit calls. Defaults to selection; pass scope: 'page' (optionally page_name/page_id) to scan a whole page.",
     category: "lint" as const,
     defaultScope: "selection",
     params: {
       scope: { type: "string", required: false, description: "'selection' (default) or 'page'" },
+      node_ids: {
+        type: "string[]",
+        required: false,
+        description: "Explicit node ids to act on; takes precedence over scope.",
+      },
       base_unit: {
         type: "number",
         required: false,

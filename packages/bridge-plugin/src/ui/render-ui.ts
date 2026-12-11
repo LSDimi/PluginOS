@@ -133,3 +133,54 @@ export function renderUI(state: AppState): void {
     }
   }
 }
+
+export type SessionsPayload = {
+  sessions: Array<{ label: string; targetsThisFile: boolean; activity: string | null }>;
+  lastEdit: { label: string; at: string; revertable: boolean } | null;
+};
+
+/** "just now" under a minute, then "N min ago", "N h ago", "N d ago". "" for an unparseable time. */
+export function relativeTime(iso: string, now: number = Date.now()): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const s = Math.max(0, Math.floor((now - t) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} h ago`;
+  return `${Math.floor(h / 24)} d ago`;
+}
+
+/**
+ * Session rows and the last-edit footer (spec 6.12). Labels are set with
+ * textContent only. Missing panel elements make this a no-op.
+ */
+export function renderSessions(
+  payload: SessionsPayload | null,
+  fileName: string,
+  now: number = Date.now()
+): void {
+  const block = document.getElementById("sessions-block");
+  const rows = document.getElementById("session-rows");
+  const footer = document.getElementById("last-edit");
+  if (!block || !rows || !footer) return;
+  const sessions = payload?.sessions ?? [];
+  block.hidden = sessions.length === 0;
+  rows.textContent = "";
+  for (const s of sessions) {
+    const row = document.createElement("div");
+    row.className = s.targetsThisFile ? "session-row targets" : "session-row";
+    const status = s.targetsThisFile
+      ? `${s.activity ?? "idle"} · target: ${fileName}`
+      : "not targeting this file";
+    row.textContent = `${s.targetsThisFile ? "●" : "○"} ${s.label} ${status}`;
+    rows.appendChild(row);
+  }
+  const le = payload?.lastEdit ?? null;
+  footer.hidden = le === null;
+  if (le) {
+    const when = relativeTime(le.at, now);
+    footer.textContent = `Last edit: ${le.label}${when ? ` · ${when}` : ""}${le.revertable ? " · revertable" : ""}`;
+  }
+}

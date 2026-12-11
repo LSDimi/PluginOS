@@ -42,6 +42,7 @@ async function main(): Promise<void> {
   const sessionId = randomUUID();
   // Sessions handed to us by a handover, for the daemon we are about to start.
   let carriedSessions: HandoverState["sessions"] = [];
+  let carriedPlans: NonNullable<HandoverState["plans"]> = [];
 
   const manager = new LinkManager({
     decideRole: () => decideRole({ controlPort }),
@@ -58,12 +59,17 @@ async function main(): Promise<void> {
         portRange,
         stateDir,
         importSessions: carriedSessions,
+        importPlans: carriedPlans,
       });
-      if (!("mode" in started)) carriedSessions = [];
+      if (!("mode" in started)) {
+        carriedSessions = [];
+        carriedPlans = [];
+      }
       return started;
     },
-    importState: (sessions) => {
+    importState: (sessions, plans) => {
       carriedSessions = sessions;
+      carriedPlans = plans ?? [];
     },
     onRelink: () => {
       void shimServer.sendToolListChanged().catch(() => {});

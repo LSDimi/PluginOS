@@ -1,4 +1,4 @@
-import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
+import { PLUGINOS_PROTOCOL, type PlanPayload } from "@pluginos/shared";
 
 // Shim <-> daemon attach protocol. agentProtocol is deliberately decoupled
 // from the package semver: it gates only this framing. v2 adds `protocol`
@@ -46,8 +46,26 @@ export interface HandoverOffer {
   type: "HANDOVER_OFFER";
 }
 
+/** A bulk-write plan awaiting its apply (see plans.ts). */
+export interface HandoverPlan {
+  id: string;
+  sessionId: string;
+  fileId: string;
+  /** The file's name when planned: the apply's identity check (a duplicate
+   *  that inherits the id under another name gets nothing). */
+  fileName: string | null;
+  /** Bridge connection the plan was made on; meaningless after a handover
+   *  (the new daemon numbers its own connections), so exported as null. */
+  connId?: number | null;
+  op: string;
+  params: Record<string, unknown>;
+  plan: PlanPayload;
+  /** Epoch ms: a plan keeps its age across a handover. */
+  createdAt: number;
+}
+
 /** Daemon → offered shim, right after the offer: the state the new daemon
- *  must carry over (sessions only for now; Task 5 fills it). */
+ *  must carry over (sessions, and the plans awaiting an apply). */
 export interface HandoverState {
   type: "HANDOVER_STATE";
   sessions: Array<{
@@ -57,6 +75,8 @@ export interface HandoverState {
     /** Optional: absent from older peers. */
     targetFileName?: string | null;
   }>;
+  /** Optional: absent from older peers. Validated entry by entry on import. */
+  plans?: HandoverPlan[];
 }
 
 /** Offered shim → daemon: acknowledges HANDOVER_STATE; the old daemon then
@@ -174,6 +194,7 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
     sessionLabel?: unknown;
     sessionId?: unknown;
     sessions?: unknown;
+    plans?: unknown;
     label?: unknown;
     clientSupportsElicitation?: unknown;
     targetFileId?: unknown;
@@ -215,7 +236,13 @@ export function parseAgentMessage(raw: string): AgentMessage | null {
   }
   if (msg.type === "HANDOVER_STATE") {
     if (Array.isArray(msg.sessions) && msg.sessions.every(isHandoverSession)) {
-      return { type: "HANDOVER_STATE", sessions: msg.sessions as HandoverState["sessions"] };
+      const state: HandoverState = {
+        type: "HANDOVER_STATE",
+        sessions: msg.sessions as HandoverState["sessions"],
+      };
+      // Plans are best effort: a malformed list loses the plans, not the handover.
+      if (Array.isArray(msg.plans)) state.plans = msg.plans as HandoverPlan[];
+      return state;
     }
     return null;
   }

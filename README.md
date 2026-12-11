@@ -135,7 +135,7 @@ Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge
 | **Fast**     | Built-in operation exists   | ~230 tokens | `run_operation("check_contrast", {scope: "page"})`           |
 | **Fallback** | Custom/one-off logic needed | ~700 tokens | `execute_figma("return figma.currentPage.findAll().length")` |
 
-## Available Operations (29)
+## Available Operations (33)
 
 | Operation                | Category      | Description                                                            |
 | ------------------------ | ------------- | ---------------------------------------------------------------------- |
@@ -152,7 +152,7 @@ Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge
 | `rename_layers`          | cleanup       | Batch rename layers                                                    |
 | `remove_hidden`          | cleanup       | Remove hidden layers                                                   |
 | `round_values`           | cleanup       | Round fractional values                                                |
-| `delete_node`            | cleanup       | Delete nodes by ID                                                     |
+| `delete_node`            | cleanup       | Delete nodes by ID (not pages)                                         |
 | `list_variables`         | tokens        | List all variables                                                     |
 | `export_tokens`          | tokens        | Export tokens as JSON                                                  |
 | `audit_spacing`          | layout        | Audit spacing values                                                   |
@@ -168,6 +168,20 @@ Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge
 | `extract_css`            | export        | Extract CSS properties from nodes                                      |
 | `list_comments`          | collab        | List threaded file comments via REST (unresolved by default)           |
 | `reply_comment`          | collab        | Reply to a file comment via REST (confirm-gated)                       |
+| `reveal`                 | collab        | Show nodes to the user (select and scroll); only when they ask         |
+| `checkpoint`             | collab        | Save a named version in the file's version history now                 |
+| `journal`                | collab        | List write-journal entries (this session's, or all sessions')          |
+| `revert`                 | collab        | Undo journaled writes; skips nodes a human changed since               |
+
+## Safe writes
+
+- **Plans for bulk writes.** A write over 25 nodes or more than 1 page changes nothing and returns a plan and `plan_id`. Review it, then `run_operation({ plan_id })` applies it. `PLAN_STALE` (a node changed since), `PLAN_EXPIRED` (older than 10 min) and `PLAN_NOT_FOUND` apply nothing.
+- **Focus guard.** `execute_figma` cannot change the user's page, selection or viewport: those calls throw `PLUGINOS_FOCUS_GUARD`. The `reveal` op is the one way to show something, and only in the file the user is working in (`REVEAL_NOT_ACTIVE_FILE` otherwise).
+- **`readOnly: true`** on `execute_figma` makes any write throw `PLUGINOS_READ_ONLY`, and takes no checkpoint. Use it for inspections. It needs the updated bridge plugin: against an older plugin the call is refused (`PLUGINOS_READ_ONLY unavailable`) and nothing runs.
+- **Checkpoints.** Before a session's first write to a file (and before every bulk apply), PluginOS saves a version-history entry named `PluginOS · <label> · <op>`. `PLUGINOS_CHECKPOINTS=off` disables the automatic ones. A failed checkpoint never blocks the write; the result says "no checkpoint".
+- **Journal and revert.** Writes are journaled best-effort in the file (last 20 entries per session). `journal` lists them; `revert` restores only values nobody changed since, reports the rest as `skipped`, never recreates removed nodes (it names the checkpoint instead), and keeps created nodes that now hold other work. `execute_figma` returns `journal_entry`, `_hint`, `_note` and `journal_error` beside `result`.
+- **One write at a time per file.** Writes to the same file run in order; reads are never blocked. A write result carries `_note` ("Also edited by …") when another session wrote to the file in the last 5 min.
+- The panel shows each session's rows and the last edit, with its revert state.
 
 ## Comments (REST)
 

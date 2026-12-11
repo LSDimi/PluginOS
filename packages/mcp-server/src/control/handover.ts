@@ -77,6 +77,8 @@ export interface HandoverDeps {
   /** No request in flight and write queues drained. */
   isIdle(): boolean;
   exportState(): HandoverState["sessions"];
+  /** Plans awaiting an apply (carried so they survive the handover). */
+  exportPlans?(): NonNullable<HandoverState["plans"]>;
   /** Stop accepting on the control and plugin ports (existing sockets stay). */
   closeListeners(): Promise<void>;
   /** Re-listen after a failed handover; the caller stays daemon. */
@@ -110,9 +112,9 @@ export class HandoverCoordinator {
     const acked = this.awaitAck(agentSocket);
     try {
       agentSocket.send(JSON.stringify({ type: "HANDOVER_OFFER" }));
-      agentSocket.send(
-        JSON.stringify({ type: "HANDOVER_STATE", sessions: this.deps.exportState() })
-      );
+      const state: HandoverState = { type: "HANDOVER_STATE", sessions: this.deps.exportState() };
+      if (this.deps.exportPlans) state.plans = this.deps.exportPlans();
+      agentSocket.send(JSON.stringify(state));
     } catch {
       acked.cancel();
       return "aborted";

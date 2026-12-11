@@ -1,5 +1,6 @@
-import type { RGB } from "@pluginos/shared";
+import type { RGB, SessionContext } from "@pluginos/shared";
 import { hexToRgb } from "@pluginos/shared";
+import type { Recorder } from "../sandbox/figma-proxy";
 
 export const MAX_RESULTS = 200;
 
@@ -29,6 +30,16 @@ export interface OperationContext {
   readonly MAX_RESULTS: number;
   /** Typed Figma plugin API */
   readonly figma: PluginAPI;
+  /** The MCP session this call comes from. */
+  readonly session: SessionContext;
+  /** `node_ids` that could not be found in this file. */
+  readonly missing: string[];
+  /**
+   * Write journal recorder, defined for journaled write ops. Ops call
+   * `before(node, prop)` before each journaled assignment, `created(id)` for
+   * new nodes, and `removed(node)` right before `node.remove()`.
+   */
+  readonly journal?: Recorder;
   /**
    * Set when a guard condition fires (e.g. no selection when scope defaults
    * to "selection" and nothing is selected, or page scan exceeds the node
@@ -45,7 +56,16 @@ export interface CreateOperationContextOptions {
   opName?: string;
   /** Nodes already resolved by the dispatcher (e.g. page targeting). */
   preResolvedNodes?: readonly SceneNode[];
+  /** `node_ids` that could not be resolved (from resolveNodeIds). */
+  missing?: string[];
+  /** The calling MCP session. */
+  session?: SessionContext;
+  /** Journal recorder for write ops. */
+  journal?: Recorder;
 }
+
+/** Session used when a message carries none (pre-1.0 servers). */
+export const NO_SESSION: SessionContext = { id: "unknown", label: "Claude" };
 
 export function createOperationContext(
   params: Record<string, unknown>,
@@ -80,6 +100,15 @@ export function createOperationContext(
         _hint: `Target page has ${_nodes.length} nodes. Re-call with confirm: true to proceed.`,
       };
     }
+  } else if (
+    explicitScope &&
+    scope === "selection" &&
+    figmaApi.currentPage.selection.length === 0
+  ) {
+    guard = {
+      error: `Nothing selected in ${figmaApi.root?.name ?? "this file"}`,
+      _hint: 'pass scope: "page" or node_ids',
+    };
   } else if (
     !explicitScope &&
     scope === "selection" &&
@@ -124,8 +153,53 @@ export function createOperationContext(
     hexToRgb,
     MAX_RESULTS,
     figma: figmaApi,
+    session: options?.session ?? NO_SESSION,
+    missing: options?.missing ?? [],
+    journal: options?.journal,
     guard,
   };
+}
+
+/**
+ * Resolve `params.node_ids` through figma.getNodeByIdAsync. Returns null when
+ * the caller passed none. Unknown ids are reported in `missing`.
+ */
+export async function resolveNodeIds(
+  params: Record<string, unknown>,
+  figmaApi: PluginAPI
+): Promise<{ nodes: SceneNode[]; missing: string[] } | null> {
+  const ids = params.node_ids;
+  if (!Array.isArray(ids) || ids.length === 0) return null;
+  const nodes: SceneNode[] = [];
+  const missing: string[] = [];
+  for (const id of ids) {
+    const node = typeof id === "string" ? await figmaApi.getNodeByIdAsync(id) : null;
+    if (node && node.type !== "DOCUMENT" && node.type !== "PAGE") nodes.push(node as SceneNode);
+    else missing.push(String(id));
+  }
+  return { nodes, missing };
+}
+
+/**
+ * createOperationContext plus `node_ids` resolution (async). `node_ids`
+ * takes precedence over `scope` and over page targeting.
+ */
+export async function createOperationContextAsync(
+  params: Record<string, unknown>,
+  defaultScope: "page" | "selection" = "page",
+  options?: CreateOperationContextOptions
+): Promise<OperationContext> {
+  const figmaApi = (globalThis as any).figma as PluginAPI | undefined;
+  if (!figmaApi) {
+    throw new Error("[PluginOS] figma global is not available in this runtime");
+  }
+  const byId = await resolveNodeIds(params, figmaApi);
+  if (!byId) return createOperationContext(params, defaultScope, options);
+  return createOperationContext(params, defaultScope, {
+    ...options,
+    preResolvedNodes: byId.nodes,
+    missing: byId.missing,
+  });
 }
 
 export interface PageResolution {
@@ -136,8 +210,9 @@ export interface PageResolution {
 }
 
 /**
- * When params carry page_name/page_id, load all pages and return the target
- * page's nodes WITHOUT changing figma.currentPage (viewport stays put).
+ * When params carry page_name/page_id, load only the target page
+ * (page.loadAsync; never figma.loadAllPagesAsync under dynamic-page) and
+ * return its nodes WITHOUT changing figma.currentPage (viewport stays put).
  * Returns null when no page targeting was requested.
  */
 export async function resolvePageTarget(
@@ -148,7 +223,6 @@ export async function resolvePageTarget(
   const pageId = typeof params.page_id === "string" ? params.page_id : undefined;
   if (!pageName && !pageId) return null;
 
-  await figmaApi.loadAllPagesAsync();
   const pages = figmaApi.root.children.filter((c) => c.type === "PAGE") as PageNode[];
   const target = pages.find(
     (p) => (pageId && p.id === pageId) || (pageName && p.name === pageName)
@@ -159,5 +233,31 @@ export async function resolvePageTarget(
       available_pages: pages.map((p) => p.name),
     };
   }
+  await target.loadAsync();
   return { nodes: target.findAll() as readonly SceneNode[], pageName: target.name };
+}
+
+/**
+ * Warn-on-empty: a page-scope scan that matches 0 nodes is almost always the
+ * wrong page. Skipped when node_ids were given and some were missing (the
+ * emptiness is then about the ids, reported as missing_node_ids).
+ */
+export function withEmptyPageHint(
+  result: unknown,
+  info: { usedPageScope: boolean; pageName?: string; nodeCount: number; missingCount: number }
+): unknown {
+  if (
+    info.usedPageScope &&
+    info.missingCount === 0 &&
+    info.nodeCount === 0 &&
+    result &&
+    typeof result === "object" &&
+    !(result as any)._hint
+  ) {
+    return {
+      ...(result as object),
+      _hint: `Page ${info.pageName ? `'${info.pageName}' ` : ""}has 0 nodes — likely the wrong page. Pass page_name to target a specific page.`,
+    };
+  }
+  return result;
 }

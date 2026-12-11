@@ -1,6 +1,5 @@
-import { getOperation, listOperations } from "./operations/index";
-import { createOperationContext, resolvePageTarget } from "./operations/context";
-import { safeSerialize } from "./utils/serializer";
+import { listOperations } from "./operations/index";
+import { handleExecuteMessage, handleRunOperationMessage } from "./handle-execute";
 import { handleOpenExternal } from "./handlers/open-external";
 import { getPat, setPat, clearPat } from "./utils/pat";
 import { createStatusReporter } from "./status";
@@ -91,92 +90,25 @@ figma.ui.onmessage = async (msg: any) => {
 };
 
 async function handleServerMessage(msg: any): Promise<void> {
-  const { id, type } = msg;
-
-  try {
-    if (type === "run_operation") {
-      const { operation, params } = msg;
-
-      // Special internal operation: list all operations
-      if (operation === "__list_operations") {
-        const manifests = listOperations(params?.category || undefined);
-        sendResult(id, true, manifests);
-        return;
-      }
-
-      const handler = getOperation(operation);
-      if (!handler) {
-        sendResult(id, false, undefined, `Unknown operation: '${operation}'`);
-        return;
-      }
-
-      const opParams = params || {};
-
-      // Resolve an explicit page target (page_name/page_id) without moving the
-      // viewport. Not-found returns a value, not a throw.
-      const pageRes = await resolvePageTarget(opParams, figma);
-      if (pageRes && pageRes.error) {
-        sendResult(id, true, { error: pageRes.error, available_pages: pageRes.available_pages });
-        return;
-      }
-
-      const startTime = Date.now();
-      const ctx = createOperationContext(opParams, handler.manifest.defaultScope ?? "page", {
-        opName: handler.manifest.name,
-        preResolvedNodes: pageRes ? pageRes.nodes : undefined,
-      });
-      if (ctx.guard) {
-        sendResult(id, true, ctx.guard);
-        return;
-      }
-      let result = await handler.execute(ctx);
-      const duration = Date.now() - startTime;
-
-      // Warn-on-empty: a page-scope scan that matches 0 nodes is almost always
-      // the wrong page (e.g. currentPage drifted). Surface a hint instead of a
-      // silent clean pass.
-      const scope =
-        typeof opParams.scope === "string"
-          ? opParams.scope
-          : (handler.manifest.defaultScope ?? "page");
-      const usedPageScope = pageRes != null || scope === "page";
-      if (
-        usedPageScope &&
-        result &&
-        typeof result === "object" &&
-        !(result as any)._hint &&
-        ctx.nodes.length === 0
-      ) {
-        result = {
-          ...(result as object),
-          _hint: `Page ${pageRes && pageRes.pageName ? `'${pageRes.pageName}' ` : ""}has 0 nodes — likely the wrong page. Pass page_name to target a specific page.`,
-        };
-      }
-
-      sendResult(id, true, { ...(safeSerialize(result) as object), _duration_ms: duration });
-    } else if (type === "execute") {
-      const { code, timeout } = msg;
-      const wrappedCode = `(async function() {\n${code}\n})()`;
-
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error(`Execution timed out after ${timeout}ms`)), timeout)
-      );
-
-      const codePromise = eval(wrappedCode);
-      const result = await Promise.race([codePromise, timeoutPromise]);
-      sendResult(id, true, safeSerialize(result));
-    }
-  } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    sendResult(id, false, undefined, errorMessage);
-  }
+  let env;
+  if (msg.type === "run_operation") {
+    env = await handleRunOperationMessage(msg, { isHidden: () => status.isHidden() });
+  } else if (msg.type === "execute") {
+    env = await handleExecuteMessage(msg, figma);
+  } else return;
+  sendResult(env.id, env.success, env.result, env.error, env.meta);
 }
 
-function sendResult(id: string, success: boolean, result?: unknown, error?: string): void {
-  figma.ui.postMessage({
-    type: "ws-send",
-    payload: { id, type: "result", success, result, error },
-  });
+function sendResult(
+  id: string,
+  success: boolean,
+  result?: unknown,
+  error?: string,
+  meta?: Record<string, string>
+): void {
+  const payload: Record<string, unknown> = { id, type: "result", success, result, error };
+  if (meta && Object.keys(meta).length > 0) payload.meta = meta;
+  figma.ui.postMessage({ type: "ws-send", payload });
 }
 
 // Catch unhandled promise rejections (safety net)

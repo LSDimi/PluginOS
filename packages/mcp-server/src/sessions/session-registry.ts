@@ -28,6 +28,23 @@ export class SessionRegistry {
     Set<(fileId: string | null, fileName: string | null) => void>
   >();
 
+  private changeListeners = new Set<() => void>();
+
+  /** Hear any attach, detach or target change (the panel's session rows). */
+  onChange(cb: () => void): () => void {
+    this.changeListeners.add(cb);
+    return () => this.changeListeners.delete(cb);
+  }
+
+  private changed(): void {
+    for (const cb of this.changeListeners) cb();
+  }
+
+  /** Every attached session, in attach order. */
+  list(): Session[] {
+    return [...this.sessions.values()];
+  }
+
   /** `id` lets a shim keep its identity across relinks and handovers. */
   create(label: string, id: string = randomUUID()): Session {
     const session: Session = {
@@ -39,6 +56,7 @@ export class SessionRegistry {
       clientSupportsElicitation: false,
     };
     this.sessions.set(id, session);
+    this.changed();
     return session;
   }
 
@@ -47,7 +65,7 @@ export class SessionRegistry {
   }
 
   remove(id: string): void {
-    this.sessions.delete(id);
+    if (this.sessions.delete(id)) this.changed();
   }
 
   /**
@@ -67,6 +85,7 @@ export class SessionRegistry {
     s.targetFileName = fileId ? fileName : null;
     s.targetConnId = fileId ? connId : null;
     for (const cb of this.targetListeners.get(id) ?? []) cb(fileId, s.targetFileName);
+    this.changed();
   }
 
   /** Hear target changes of one session (the daemon tells its shim). */
