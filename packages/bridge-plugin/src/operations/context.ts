@@ -1,5 +1,6 @@
 import type { RGB, SessionContext } from "@pluginos/shared";
 import { hexToRgb } from "@pluginos/shared";
+import type { Recorder } from "../sandbox/figma-proxy";
 
 export const MAX_RESULTS = 200;
 
@@ -34,6 +35,12 @@ export interface OperationContext {
   /** `node_ids` that could not be found in this file. */
   readonly missing: string[];
   /**
+   * Write journal recorder, defined for journaled write ops. Ops call
+   * `before(node, prop)` before each journaled assignment, `created(id)` for
+   * new nodes, and `removed(node)` right before `node.remove()`.
+   */
+  readonly journal?: Recorder;
+  /**
    * Set when a guard condition fires (e.g. no selection when scope defaults
    * to "selection" and nothing is selected, or page scan exceeds the node
    * threshold). Dispatcher short-circuits and returns this to the caller
@@ -53,9 +60,12 @@ export interface CreateOperationContextOptions {
   missing?: string[];
   /** The calling MCP session. */
   session?: SessionContext;
+  /** Journal recorder for write ops. */
+  journal?: Recorder;
 }
 
-const NO_SESSION: SessionContext = { id: "unknown", label: "Claude" };
+/** Session used when a message carries none (pre-1.0 servers). */
+export const NO_SESSION: SessionContext = { id: "unknown", label: "Claude" };
 
 export function createOperationContext(
   params: Record<string, unknown>,
@@ -145,6 +155,7 @@ export function createOperationContext(
     figma: figmaApi,
     session: options?.session ?? NO_SESSION,
     missing: options?.missing ?? [],
+    journal: options?.journal,
     guard,
   };
 }

@@ -2,25 +2,30 @@ import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
 
 // --- create_frame ---
+// Also the props the op records in the journal (all but "create").
+const CREATE_FRAME_TOUCHES = [
+  "create",
+  "name",
+  "width",
+  "height",
+  "x",
+  "y",
+  "layoutMode",
+  "primaryAxisSizingMode",
+  "counterAxisSizingMode",
+  "paddingTop",
+  "paddingBottom",
+  "paddingLeft",
+  "paddingRight",
+  "itemSpacing",
+  "fills",
+] as const;
+
 registerOperation({
   manifest: {
     name: "create_frame",
     kind: "write" as const,
-    touches: [
-      "create",
-      "name",
-      "width",
-      "height",
-      "x",
-      "y",
-      "layoutMode",
-      "paddingTop",
-      "paddingBottom",
-      "paddingLeft",
-      "paddingRight",
-      "itemSpacing",
-      "fills",
-    ] as const,
+    touches: CREATE_FRAME_TOUCHES,
     description:
       "Create a new frame on the current page with specified dimensions, position, and optional auto-layout.",
     category: "components" as const,
@@ -50,8 +55,14 @@ registerOperation({
     returns: "{ nodeId, name, summary }",
   },
   async execute(ctx: OperationContext) {
-    var { params, figma, hexToRgb } = ctx;
+    var { params, figma, hexToRgb, journal } = ctx;
     var frame = figma.createFrame();
+    if (journal) {
+      journal.created(frame.id);
+      for (var fp = 0; fp < CREATE_FRAME_TOUCHES.length; fp++) {
+        if (CREATE_FRAME_TOUCHES[fp] !== "create") journal.before(frame, CREATE_FRAME_TOUCHES[fp]);
+      }
+    }
     frame.name = params.name as string;
     frame.resize((params.width as number) || 100, (params.height as number) || 100);
     frame.x = (params.x as number) || 0;
@@ -139,6 +150,7 @@ registerOperation({
       var id = (params.node_ids as string[])[i];
       var node = await figma.getNodeByIdAsync(id);
       if (node && "fills" in node) {
+        if (ctx.journal) ctx.journal.before(node, "fills");
         (node as GeometryMixin).fills = [
           { type: "SOLID", color: { r: r, g: g, b: b }, opacity: opacity },
         ];
@@ -202,6 +214,7 @@ registerOperation({
         } else {
           await figma.loadFontAsync(fontName);
         }
+        if (ctx.journal) ctx.journal.before(textNode, "characters");
         textNode.characters = params.text as string;
         updated++;
       } else {
@@ -246,6 +259,10 @@ registerOperation({
       var node = await figma.getNodeByIdAsync(id);
       if (node && "x" in node) {
         var n = node as SceneNode;
+        if (ctx.journal) {
+          if (params.x !== undefined || params.dx !== undefined) ctx.journal.before(n, "x");
+          if (params.y !== undefined || params.dy !== undefined) ctx.journal.before(n, "y");
+        }
         if (params.x !== undefined) n.x = params.x as number;
         if (params.y !== undefined) n.y = params.y as number;
         if (params.dx !== undefined) n.x += params.dx as number;
@@ -283,6 +300,10 @@ registerOperation({
         var n = node as SceneNode & { resize(w: number, h: number): void };
         var w = params.width !== undefined ? (params.width as number) : n.width;
         var h = params.height !== undefined ? (params.height as number) : n.height;
+        if (ctx.journal) {
+          ctx.journal.before(n, "width");
+          ctx.journal.before(n, "height");
+        }
         n.resize(w, h);
         resized++;
       }
@@ -313,6 +334,7 @@ registerOperation({
       var id = (params.node_ids as string[])[i];
       var node = await figma.getNodeByIdAsync(id);
       if (node && node.id !== figma.currentPage.id) {
+        if (ctx.journal) ctx.journal.removed(node);
         node.remove();
         deleted++;
       } else {
@@ -347,11 +369,17 @@ registerOperation({
   },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
-    var node = figma.getNodeById(params.node_id as string);
+    var node = await figma.getNodeByIdAsync(params.node_id as string);
     if (!node || node.type === "DOCUMENT" || node.type === "PAGE") {
       return { cloneId: null, cloneName: null, summary: "Node not found or not cloneable." };
     }
     var clone = (node as FrameNode).clone();
+    if (ctx.journal) {
+      ctx.journal.created(clone.id);
+      ctx.journal.before(clone, "x");
+      ctx.journal.before(clone, "y");
+      ctx.journal.before(clone, "name");
+    }
     if (params.x !== undefined) clone.x = params.x as number;
     if (params.y !== undefined) clone.y = params.y as number;
     if (params.new_name) clone.name = params.new_name as string;

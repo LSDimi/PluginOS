@@ -1,6 +1,7 @@
 import { getOperation, listOperations } from "./operations/index";
 import {
   createOperationContextAsync,
+  NO_SESSION,
   resolvePageTarget,
   withEmptyPageHint,
 } from "./operations/context";
@@ -9,6 +10,8 @@ import { handleOpenExternal } from "./handlers/open-external";
 import { getPat, setPat, clearPat } from "./utils/pat";
 import { createStatusReporter } from "./status";
 import { createSandbox } from "./sandbox/figma-proxy";
+import { beginEntry, runWithJournal, shouldJournal } from "./journal/journal";
+import { createJournalStore } from "./journal/store";
 
 // Show the UI (which handles WebSocket)
 figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
@@ -128,6 +131,14 @@ async function handleServerMessage(msg: any): Promise<void> {
         return;
       }
 
+      // Journaled write ops record before/after values through ctx.journal
+      // (Ruling 2: ops with `journaled: false` and dry runs are not wrapped).
+      // Checkpoints (Task 6) are not taken yet: checkpoint is null.
+      const session = msg.session ?? NO_SESSION;
+      const writer = shouldJournal(handler.manifest, opParams)
+        ? beginEntry(session, handler.manifest.name, null)
+        : undefined;
+
       const startTime = Date.now();
       const ctx = await createOperationContextAsync(
         opParams,
@@ -136,13 +147,17 @@ async function handleServerMessage(msg: any): Promise<void> {
           opName: handler.manifest.name,
           preResolvedNodes: pageRes ? pageRes.nodes : undefined,
           session: msg.session,
+          journal: writer,
         }
       );
       if (ctx.guard) {
         sendResult(id, true, ctx.guard);
         return;
       }
-      let result = await handler.execute(ctx);
+      const run = await runWithJournal(writer, createJournalStore(figma), () =>
+        handler.execute(ctx)
+      );
+      let result = run.result;
       const duration = Date.now() - startTime;
 
       // Warn-on-empty: a page-scope scan that matches 0 nodes is almost always
@@ -161,6 +176,8 @@ async function handleServerMessage(msg: any): Promise<void> {
 
       let out: object = { ...(safeSerialize(result) as object), _duration_ms: duration };
       if (ctx.missing.length > 0) out = { ...out, missing_node_ids: ctx.missing };
+      if (run.entry) out = { ...out, journal_entry: run.entry.id };
+      if (run.journalError) out = { ...out, journal_error: run.journalError };
       if (status.isHidden() && scope === "selection" && !opParams.node_ids) {
         out = { ...out, _note: BACKGROUND_SELECTION_NOTE };
       }

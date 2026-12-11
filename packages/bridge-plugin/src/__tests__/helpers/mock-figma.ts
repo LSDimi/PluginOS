@@ -1,0 +1,180 @@
+// Shared in-memory `figma` mock for the safe-writes (Plan 2) tests.
+//
+// Provides root plugin data, scene nodes with plugin data, getNodeByIdAsync,
+// createFrame, a saveVersionHistoryAsync stub and figma.mixed. Nodes are plain
+// mutable objects (real Figma nodes are frozen with accessors on the
+// prototype; the code under test only reads/writes them through properties).
+
+export interface MockNode {
+  id: string;
+  type: string;
+  name: string;
+  parent: MockNode | null;
+  removed: boolean;
+  children?: MockNode[];
+  [prop: string]: any;
+}
+
+export interface MockFigma {
+  figma: any;
+  root: MockNode;
+  page: MockNode;
+  nodes: Map<string, MockNode>;
+  /** Root plugin data, exposed for assertions. */
+  rootData: Map<string, string>;
+  addNode(type: string, props?: Record<string, unknown>): MockNode;
+  /** Add another (non-current) page to the document. */
+  addPage(name: string): MockNode;
+  /** Every saveVersionHistoryAsync call (title, description). */
+  checkpoints: Array<{ title: string; description?: string }>;
+}
+
+function pluginDataMethods(target: Record<string, any>, data: Map<string, string>): void {
+  target.setPluginData = (key: string, value: string) => {
+    if (value === "") data.delete(key);
+    else data.set(key, String(value));
+  };
+  target.getPluginData = (key: string) => data.get(key) ?? "";
+  target.getPluginDataKeys = () => Array.from(data.keys());
+}
+
+export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } = {}): MockFigma {
+  let seq = 1;
+  const nodes = new Map<string, MockNode>();
+  const rootData = new Map<string, string>();
+  const checkpoints: Array<{ title: string; description?: string }> = [];
+  const mixed = Symbol("figma.mixed");
+
+  const root: MockNode = {
+    id: "0:0",
+    type: "DOCUMENT",
+    name: "Mock file",
+    parent: null,
+    removed: false,
+    children: [],
+  };
+  pluginDataMethods(root, rootData);
+
+  const page: MockNode = {
+    id: "0:1",
+    type: "PAGE",
+    name: "Page 1",
+    parent: root,
+    removed: false,
+    children: [],
+    selection: [],
+  };
+  pluginDataMethods(page, new Map());
+  root.children!.push(page);
+  page.appendChild = (child: MockNode) => {
+    if (child.parent && child.parent.children) {
+      child.parent.children = child.parent.children.filter((c) => c !== child);
+    }
+    child.parent = page;
+    page.children!.push(child);
+  };
+  page.findAll = () => Array.from(nodes.values()).filter((n) => !n.removed);
+
+  const extraPages = new Map<string, MockNode>();
+  function addPage(name: string): MockNode {
+    const p: MockNode = {
+      id: `0:${extraPages.size + 2}`,
+      type: "PAGE",
+      name,
+      parent: root,
+      removed: false,
+      children: [],
+    };
+    pluginDataMethods(p, new Map());
+    p.remove = () => {
+      p.removed = true;
+      root.children = root.children!.filter((c) => c !== p);
+    };
+    root.children!.push(p);
+    extraPages.set(p.id, p);
+    return p;
+  }
+
+  function addNode(type: string, props: Record<string, unknown> = {}): MockNode {
+    const id = `1:${++seq}`;
+    const node: MockNode = {
+      id,
+      type,
+      name: `${type} ${seq}`,
+      parent: page,
+      removed: false,
+      visible: true,
+      opacity: 1,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      rotation: 0,
+      fills: [{ type: "SOLID", color: { r: 1, g: 1, b: 1 }, opacity: 1 }],
+      strokes: [],
+      effects: [],
+      ...props,
+    };
+    if (type === "TEXT" && node.characters === undefined) node.characters = "";
+    if (type === "TEXT" && node.fontName === undefined) {
+      node.fontName = { family: "Inter", style: "Regular" };
+    }
+    pluginDataMethods(node, new Map());
+    node.resize = (w: number, h: number) => {
+      node.width = w;
+      node.height = h;
+    };
+    node.remove = () => {
+      node.removed = true;
+      if (node.parent && node.parent.children) {
+        node.parent.children = node.parent.children.filter((c) => c !== node);
+      }
+    };
+    node.clone = () => {
+      const copy = addNode(node.type, {});
+      for (const k of Object.keys(node)) {
+        if (typeof node[k] === "function" || k === "id" || k === "parent") continue;
+        copy[k] = JSON.parse(JSON.stringify(node[k] ?? null));
+      }
+      copy.removed = false;
+      return copy;
+    };
+    node.getStyledTextSegments = () => [{ fontName: node.fontName }];
+    nodes.set(id, node);
+    page.children!.push(node);
+    return node;
+  }
+
+  const figma: any = {
+    mixed,
+    root,
+    currentPage: page,
+    async getNodeByIdAsync(id: string) {
+      if (id === root.id) return root;
+      if (id === page.id) return page;
+      const extra = extraPages.get(id);
+      if (extra) return extra.removed ? null : extra;
+      const n = nodes.get(id);
+      return n && !n.removed ? n : null;
+    },
+    createFrame() {
+      return addNode("FRAME", { fills: [], layoutMode: "NONE" });
+    },
+    async loadFontAsync() {},
+    commitUndo() {},
+    async saveVersionHistoryAsync(title: string, description?: string) {
+      if (opts.saveVersionHistory === "reject") throw new Error("Cannot save version (view-only)");
+      checkpoints.push({ title, description });
+      return { id: `v${checkpoints.length}` };
+    },
+  };
+
+  return { figma, root, page, nodes, rootData, addNode, addPage, checkpoints };
+}
+
+/** Install a fresh mock as `globalThis.figma`. */
+export function installMockFigma(opts?: { saveVersionHistory?: "ok" | "reject" }): MockFigma {
+  const m = createMockFigma(opts);
+  (globalThis as any).figma = m.figma;
+  return m;
+}

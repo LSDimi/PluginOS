@@ -63,6 +63,7 @@ registerOperation({
       }
 
       if (newName !== node.name) {
+        if (ctx.journal) ctx.journal.before(node, "name");
         node.name = newName;
         renamed++;
       }
@@ -118,7 +119,10 @@ registerOperation({
     if (!dryRun) {
       for (const item of [...hidden].reverse()) {
         const node = await figma.getNodeByIdAsync(item.nodeId);
-        if (node) node.remove();
+        if (node) {
+          if (ctx.journal) ctx.journal.removed(node);
+          node.remove();
+        }
       }
       figma.commitUndo();
     }
@@ -186,7 +190,10 @@ registerOperation({
               before: val,
               after: Math.round(val),
             });
-            if (!dryRun) (node as any)[prop] = Math.round(val);
+            if (!dryRun) {
+              if (ctx.journal) ctx.journal.before(node, prop);
+              (node as any)[prop] = Math.round(val);
+            }
           }
         }
       }
@@ -213,6 +220,10 @@ registerOperation({
           });
         }
         if (!dryRun && (w !== Math.round(w) || h !== Math.round(h))) {
+          if (ctx.journal) {
+            ctx.journal.before(node, "width");
+            ctx.journal.before(node, "height");
+          }
           (node as any).resize(Math.round(w), Math.round(h));
         }
       }

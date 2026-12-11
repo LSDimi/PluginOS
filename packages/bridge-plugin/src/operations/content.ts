@@ -61,6 +61,7 @@ registerOperation({
         await figma.loadFontAsync(fontName);
       }
       var text = params.max_chars ? content.slice(0, params.max_chars as number) : content;
+      if (ctx.journal) ctx.journal.before(node, "characters");
       node.characters = text;
       populated++;
     }

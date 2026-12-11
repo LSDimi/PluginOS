@@ -50,6 +50,12 @@ export const JOURNALED_PROPS = [
   "componentProperties",
 ] as const;
 
+/** Node plugin data key stamped by every journaled write: JSON `{"label": string, "at": ISO-8601}`. */
+export const LAST_EDITED_BY_KEY = "pluginos/lastEditedBy";
+
+/** Root plugin data key prefix of the write journal: `pluginos/journal/<sessionId>/<n>` and `.../index`. */
+export const JOURNAL_KEY_PREFIX = "pluginos/journal/";
+
 /** A journaled property, or a structural change ("create" / "remove"). */
 export type JournaledProp = (typeof JOURNALED_PROPS)[number] | "create" | "remove";
 
