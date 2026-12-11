@@ -2,6 +2,14 @@
 
 All notable changes to PluginOS are documented here. Versions are kept in lockstep across `mcp-server`, `shared`, `bridge-plugin`, and `claude-plugin` (see `scripts/check-version-lockstep.cjs`).
 
+## Unreleased
+
+- **Safe writes.** Writes over 25 nodes or more than 1 page return a plan and `plan_id`; `run_operation({ plan_id })` applies it (`PLAN_STALE` / `PLAN_EXPIRED` / `PLAN_NOT_FOUND`). A version-history checkpoint `PluginOS · <label> · <op>` is saved once per session per file before the first write, and before every bulk apply (`PLUGINOS_CHECKPOINTS=off` disables the automatic ones).
+- **Focus guard.** `execute_figma` no longer changes the user's page, selection or viewport (`PLUGINOS_FOCUS_GUARD`); new `reveal` op for when the user asks to see something (`REVEAL_NOT_ACTIVE_FILE` outside the active file). `execute_figma` gains `readOnly: true` (`PLUGINOS_READ_ONLY`).
+- **Journal and revert.** Writes are journaled best-effort in the file (`journal_entry`, `_hint`, `_note`, `journal_error` come back beside `result`). New `journal`, `revert` and `checkpoint` ops; revert restores only values nobody changed since.
+- **Per-file write queue** with an "Also edited by …" note; reads are never blocked. Panel rows show sessions and the last edit.
+- Docs: README, INSTALL ("Undo agent changes"), skill and ops reference updated; ops count 29 → 33.
+
 ## 1.0.0-beta.1 — 2026-12-09
 
 - **One shared server for every session.** One daemon per machine, decided by binding control port 127.0.0.1:9499 (`PLUGINOS_CONTROL_PORT` override). Plugin ports 9500-9510; state in `~/.pluginos/v1/`. The pid/lock singleton is gone.

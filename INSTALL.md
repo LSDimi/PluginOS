@@ -77,6 +77,13 @@ Then in Figma: **Plugins → Development → Import plugin from manifest** → `
 
 ---
 
+## Undo agent changes
+
+- **`revert`.** Ask your agent to run `revert` (use `journal` to list entries first). It restores only values nobody changed since, reports the rest as `skipped`, and never recreates removed nodes or deletes work a human added to a created node.
+- **Checkpoints.** Before an agent session's first write to a file, and before every bulk apply, PluginOS saves a named version: `PluginOS · <session label> · <op>`. Restore it from Figma's version history (File → Show version history) to undo anything `revert` cannot, such as deleted nodes. Set `PLUGINOS_CHECKPOINTS=off` in the MCP server's environment to disable the automatic ones. In a view-only file saving fails; the write then fails with Figma's own error.
+- **Bulk writes** (over 25 nodes or more than 1 page) return a plan first and change nothing until the agent applies it with `plan_id`.
+- **Agents do not move your view.** `execute_figma` throws `PLUGINOS_FOCUS_GUARD` on page, selection or viewport changes; only the `reveal` op does that, when you ask. `execute_figma` with `readOnly: true` cannot write at all.
+
 ## Troubleshooting
 
 **Plugin shows "Not connected" forever.**

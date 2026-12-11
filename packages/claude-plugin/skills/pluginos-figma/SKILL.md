@@ -62,6 +62,13 @@ If any `pluginos.*` tool returns "No plugin connected" or times out:
 3. If the user relaunches the plugin mid-task, call `pluginos.wait_for_reconnect({ timeoutSec: 60 })`, then retry.
 4. Still no file after that, or `get_status` mentions legacy servers or stale pins: tell the user to run `npx pluginos doctor` in a terminal. Never suggest killing or restarting processes.
 
+## Safe writes
+
+- A write over 25 nodes or more than 1 page returns a plan and `plan_id`, changing nothing: show it, then `run_operation({ plan_id })` applies it (PLAN_STALE: someone edited a node; re-plan).
+- Undo your own changes with `revert` (see `journal`); it skips nodes a human changed since and never recreates deleted ones (use the named checkpoint).
+- `execute_figma` cannot change the page, selection or viewport (PLUGINOS_FOCUS_GUARD); call `reveal` only when the user asks to see something.
+- Pass `readOnly: true` to `execute_figma` for inspections.
+
 ## Don'ts
 
 - Don't call `list_operations` more than once per session; `references/operations.md` is canonical.
