@@ -7,6 +7,7 @@ import {
   CATEGORY_DESCRIPTIONS,
 } from "@pluginos/shared";
 import type { FileInfo, IPluginBridge } from "@pluginos/shared";
+import { WriteNotStartedError } from "./write-queue.js";
 import { wrapScript, PRELUDE_VERSION } from "./prelude/index.js";
 import { runLint } from "./lint/index.js";
 import type { Session, SessionRegistry } from "./sessions/session-registry.js";
@@ -84,7 +85,6 @@ function withNote(result: unknown, note: string | undefined): unknown {
  */
 const JOURNAL_META_KEYS = ["journal_entry", "_hint", "journal_error", "_note"] as const;
 
-/** execute_figma journal fields from the plugin's result meta (Ruling 17); other keys are dropped. */
 /** Append the same-file queue note to an existing `_note` (space-separated), never replace it. */
 function joinNote(existing: unknown, add: string | undefined): string | undefined {
   const base = typeof existing === "string" && existing ? existing : undefined;
@@ -92,6 +92,7 @@ function joinNote(existing: unknown, add: string | undefined): string | undefine
   return base ? `${base} ${add}` : add;
 }
 
+/** execute_figma journal fields from the plugin's result meta (Ruling 17); other keys are dropped. */
 function journalMeta(meta: unknown, queueNote?: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (meta !== null && typeof meta === "object") {
@@ -418,7 +419,7 @@ export function createPluginOSServer(
       const msg = createRunOperationMessage(name, params, sessionCtx(), checkpointsOn());
 
       try {
-        const result = await bridge.sendAndWait(msg, 30000, t.fileId, kind);
+        const result = await bridge.sendAndWait(msg, 30000, t.fileId, kind, extra.signal);
         if (result.success) {
           return {
             content: [
@@ -443,6 +444,9 @@ export function createPluginOSServer(
           isError: true,
         };
       } catch (err) {
+        if (err instanceof WriteNotStartedError) {
+          return errorResult(err.reason === "aborted" ? CANCELLED_TEXT : err.message);
+        }
         return {
           content: [
             {
@@ -496,7 +500,8 @@ export function createPluginOSServer(
           msg,
           safeTimeout + 2000,
           t.fileId,
-          readOnly ? "read" : "write"
+          readOnly ? "read" : "write",
+          extra.signal
         );
         const durationMs = Date.now() - startedAt;
         if (result.success) {
@@ -530,6 +535,9 @@ export function createPluginOSServer(
           isError: true,
         };
       } catch (err) {
+        if (err instanceof WriteNotStartedError) {
+          return errorResult(err.reason === "aborted" ? CANCELLED_TEXT : err.message);
+        }
         return {
           content: [
             {

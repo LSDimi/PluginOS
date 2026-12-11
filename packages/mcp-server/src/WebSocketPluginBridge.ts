@@ -379,14 +379,18 @@ export class WebSocketPluginBridge implements IPluginBridge {
     message: ServerToPluginMessage,
     timeout: number = 30000,
     fileId?: string,
-    kind: "read" | "write" = "read"
+    kind: "read" | "write" = "read",
+    signal?: AbortSignal
   ): Promise<ResultMessage> {
     if (kind === "read") return this.dispatch(message, timeout, fileId);
     // Queue key: the named file, else the lone connected one (dispatch rejects otherwise).
     const key = fileId ?? (this.files.size === 1 ? [...this.files.keys()][0]! : "");
-    const label = (message as RunOperationMessage | ExecuteMessage).session?.label ?? "";
-    const { value, note } = await this.writeQueue.run(key, label, () =>
-      this.dispatch(message, timeout, fileId)
+    const s = (message as RunOperationMessage | ExecuteMessage).session;
+    const { value, note } = await this.writeQueue.run(
+      key,
+      { id: s?.id ?? "", label: s?.label ?? "" },
+      () => this.dispatch(message, timeout, fileId),
+      { signal, waitMs: timeout, succeeded: (r) => r.success }
     );
     return note ? { ...value, queueNote: note } : value;
   }

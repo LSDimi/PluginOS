@@ -21,13 +21,22 @@ export interface BridgeStatus {
   rest: "configured" | "not_configured" | null;
 }
 
+/** The part of AbortSignal the bridge uses (shared has no DOM/Node typings). */
+export interface AbortSignalLike {
+  readonly aborted: boolean;
+  addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void;
+  removeEventListener(type: "abort", listener: () => void): void;
+}
+
 export interface IPluginBridge {
   sendAndWait(
     message: ServerToPluginMessage,
     timeout?: number,
     fileId?: string,
     /** "write" calls queue per file (one at a time, in order); "read" (default) bypasses the queue. */
-    kind?: "read" | "write"
+    kind?: "read" | "write",
+    /** Aborting drops a write still waiting in the queue (it never runs). */
+    signal?: AbortSignalLike
   ): Promise<ResultMessage>;
 
   /** True while any queued write is waiting or running (a daemon in that state is busy). */
