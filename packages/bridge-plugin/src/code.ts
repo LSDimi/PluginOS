@@ -1,11 +1,8 @@
 import { listOperations } from "./operations/index";
-import { NO_SESSION } from "./operations/context";
-import { dispatchRunOperation } from "./dispatch";
+import { handleExecuteMessage, handleRunOperationMessage } from "./handle-execute";
 import { handleOpenExternal } from "./handlers/open-external";
 import { getPat, setPat, clearPat } from "./utils/pat";
 import { createStatusReporter } from "./status";
-import { runExecute } from "./sandbox/execute";
-import { addNoCheckpointNote, ensureCheckpoint } from "./journal/checkpoint";
 
 // Show the UI (which handles WebSocket)
 figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
@@ -93,53 +90,13 @@ figma.ui.onmessage = async (msg: any) => {
 };
 
 async function handleServerMessage(msg: any): Promise<void> {
-  const { id, type } = msg;
-
-  try {
-    if (type === "run_operation") {
-      const { operation, params } = msg;
-
-      // Special internal operation: list all operations
-      if (operation === "__list_operations") {
-        const manifests = listOperations(params?.category || undefined);
-        sendResult(id, true, manifests);
-        return;
-      }
-
-      const out = await dispatchRunOperation(msg, { isHidden: () => status.isHidden() });
-      if (out.success) sendResult(id, true, out.result);
-      else sendResult(id, false, undefined, out.error);
-    } else if (type === "execute") {
-      const { code, timeout } = msg;
-      // Agent code sees the sandbox proxy under the name `figma`: focus calls
-      // throw PLUGINOS_FOCUS_GUARD, readOnly calls cannot write, and write
-      // calls are journaled best-effort (sandbox/execute.ts). A checkpoint is
-      // taken first, except for readOnly calls.
-      const wrappedCode = `(async function(figma) {\n${code}\n})`;
-      const run = eval(wrappedCode) as (f: PluginAPI) => Promise<unknown>;
-      const readOnly = msg.readOnly === true;
-      const checkpoint = readOnly
-        ? null
-        : await ensureCheckpoint(msg.session ?? NO_SESSION, "execute_figma", {
-            enabled: msg.checkpoints !== false,
-            force: false,
-          });
-      const out = await runExecute(
-        figma,
-        { run, timeout, readOnly, session: msg.session },
-        { checkpoint }
-      );
-      // Journal fields travel beside the result, never inside it (Ruling 17).
-      const meta = { ...out.meta };
-      if (!readOnly && msg.checkpoints !== false && !checkpoint) {
-        meta._note = addNoCheckpointNote(meta._note);
-      }
-      sendResult(id, true, out.value, undefined, meta);
-    }
-  } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    sendResult(id, false, undefined, errorMessage);
-  }
+  let env;
+  if (msg.type === "run_operation") {
+    env = await handleRunOperationMessage(msg, { isHidden: () => status.isHidden() });
+  } else if (msg.type === "execute") {
+    env = await handleExecuteMessage(msg, figma);
+  } else return;
+  sendResult(env.id, env.success, env.result, env.error, env.meta);
 }
 
 function sendResult(

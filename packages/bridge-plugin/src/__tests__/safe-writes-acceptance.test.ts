@@ -1,20 +1,15 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { installMockFigma, type MockFigma } from "./helpers/mock-figma";
-import { dispatchRunOperation } from "../dispatch";
-import { runExecute } from "../sandbox/execute";
-import { NO_SESSION } from "../operations/context";
-import { addNoCheckpointNote, ensureCheckpoint } from "../journal/checkpoint";
+import { handleExecuteMessage, handleRunOperationMessage } from "../handle-execute";
 import "../operations/index"; // self-register all ops
 
 // Spec acceptance tests 7 and 8 plus the checkpoint pass-through the Task 6
-// review deferred. code.ts cannot be imported (it calls showUI), so
-// `handleExecute` below mirrors its `type === "execute"` branch exactly and
-// runs it against the shared mock figma. The daemon half (the same messages
-// through a real bridge and MCP server) is
-// packages/mcp-server/src/__tests__/safe-writes.integration.test.ts (Ruling 3).
+// review deferred. They call handleExecuteMessage / handleRunOperationMessage,
+// the same functions code.ts sends results from (Ruling 29). The daemon half
+// is packages/mcp-server/src/__tests__/safe-writes.integration.test.ts.
 
 const S = { id: "s1", label: "Claude A" };
-const env = { isHidden: () => false };
+const hidden = { isHidden: () => false };
 
 let m: MockFigma;
 let seq = 0;
@@ -24,35 +19,17 @@ beforeEach(() => {
 });
 
 async function handleExecute(code: string, extra: Record<string, unknown> = {}) {
-  const msg: any = { id: `e${++seq}`, type: "execute", code, timeout: 2000, session: S, ...extra };
-  const run = eval(`(async function(figma) {\n${msg.code}\n})`);
-  const readOnly = msg.readOnly === true;
-  const checkpoint = readOnly
-    ? null
-    : await ensureCheckpoint(msg.session ?? NO_SESSION, "execute_figma", {
-        enabled: msg.checkpoints !== false,
-        force: false,
-      });
-  try {
-    const out = await runExecute(
-      (globalThis as any).figma,
-      { run, timeout: msg.timeout, readOnly, session: msg.session },
-      { checkpoint }
-    );
-    const meta: Record<string, string> = { ...out.meta };
-    if (!readOnly && msg.checkpoints !== false && !checkpoint) {
-      meta._note = addNoCheckpointNote(meta._note);
-    }
-    return { success: true as const, result: out.value, meta };
-  } catch (err) {
-    return { success: false as const, error: err instanceof Error ? err.message : String(err) };
-  }
+  const env = await handleExecuteMessage(
+    { id: `e${++seq}`, type: "execute", code, timeout: 2000, session: S, ...extra },
+    (globalThis as any).figma
+  );
+  return env;
 }
 
 async function runOp(operation: string, params: Record<string, unknown> = {}) {
-  const out = await dispatchRunOperation(
+  const out = await handleRunOperationMessage(
     { id: `r${++seq}`, type: "run_operation", operation, params, session: S },
-    env
+    hidden
   );
   if (!out.success) throw new Error(out.error);
   return out.result as any;
@@ -61,7 +38,7 @@ async function runOp(operation: string, params: Record<string, unknown> = {}) {
 describe("acceptance 7: focus guard", () => {
   it("execute_figma calling figma.setCurrentPageAsync fails with PLUGINOS_FOCUS_GUARD", async () => {
     const other = m.addPage("Other");
-    // The shared mock omits it; the guard must trip before it would run.
+    // The guard must trip before the mock's setCurrentPageAsync would run.
     let reached = false;
     m.figma.setCurrentPageAsync = async () => {
       reached = true;

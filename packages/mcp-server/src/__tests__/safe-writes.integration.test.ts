@@ -107,7 +107,7 @@ describe("safe writes through a real bridge", () => {
     delete process.env.PLUGINOS_CHECKPOINTS;
   });
 
-  it("test 7: a focus-guard error reaches the agent starting with PLUGINOS_FOCUS_GUARD", async () => {
+  it("acceptance 7 (daemon pass-through; the guard itself is tested plugin-side): a focus-guard error reaches the agent starting with PLUGINOS_FOCUS_GUARD", async () => {
     const res = (await client.callTool({
       name: "execute_figma",
       arguments: { code: "await figma.setCurrentPageAsync(p);" },
@@ -178,7 +178,7 @@ describe("safe writes through a real bridge", () => {
     expect(again.content[0].text).toMatch(/PLAN_NOT_FOUND/);
   });
 
-  it("test 8: revert's skipped nodes reach the agent", async () => {
+  it("acceptance 8 (daemon pass-through; the revert rule is tested plugin-side): revert's skipped nodes reach the agent", async () => {
     const res = (await client.callTool({
       name: "run_operation",
       arguments: { name: "revert", params: {} },

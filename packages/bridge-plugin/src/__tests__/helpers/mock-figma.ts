@@ -215,6 +215,7 @@ export function createMockFigma(opts: MockFigmaOptions = {}): MockFigma {
     },
     root,
     currentPage: page,
+    async setCurrentPageAsync() {},
     async getNodeByIdAsync(id: string) {
       if (id === root.id) return root;
       if (id === page.id) return page;
