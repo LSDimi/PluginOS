@@ -117,13 +117,13 @@ The agent calls `run_operation("check_contrast", {scope: "page"})` and gets back
 
 > "Create a 300x200 frame with auto-layout and add some text"
 
-The agent calls write operations to create frames, set text, and modify fills — all through the same 5-tool interface.
+The agent calls write operations to create frames, set text, and modify fills — all through the same 6-tool interface.
 
 ## How It Works
 
 ```
 Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge Plugin ──> Figma
-         5 tools           thin router        localhost      many operations  full API
+         6 tools           thin router        localhost      many operations  full API
          ~600 tokens       routes by name     ports 9500-    executes locally figma.*
          per turn          + params only      9510           returns summaries
 ```
@@ -135,7 +135,7 @@ Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge
 | **Fast**     | Built-in operation exists   | ~230 tokens | `run_operation("check_contrast", {scope: "page"})`           |
 | **Fallback** | Custom/one-off logic needed | ~700 tokens | `execute_figma("return figma.currentPage.findAll().length")` |
 
-## Available Operations (33)
+## Available Operations (35)
 
 | Operation                | Category      | Description                                                            |
 | ------------------------ | ------------- | ---------------------------------------------------------------------- |
@@ -168,10 +168,20 @@ Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge
 | `extract_css`            | export        | Extract CSS properties from nodes                                      |
 | `list_comments`          | collab        | List threaded file comments via REST (unresolved by default)           |
 | `reply_comment`          | collab        | Reply to a file comment via REST (confirm-gated)                       |
+| `overview`               | lint          | Map a file: pages, top-level frames, node counts (start here)          |
+| `screenshot`             | export        | PNG of selected or named nodes as image content (max side 800 px)      |
 | `reveal`                 | collab        | Show nodes to the user (select and scroll); only when they ask         |
 | `checkpoint`             | collab        | Save a named version in the file's version history now                 |
 | `journal`                | collab        | List write-journal entries (this session's, or all sessions')          |
 | `revert`                 | collab        | Undo journaled writes; skips nodes a human changed since               |
+
+## Long calls: progress, cancel and partial scans
+
+- **Progress and cancel.** Long operations report progress and can be cancelled from the agent. A call times out after 60 s with no progress; every progress message resets that clock. `execute_figma` takes `timeout` up to 120000 ms (default 5000) and scripts can call `PluginOS.progress(done, total, message)`.
+- **Partial scans.** The 10 page-scan operations stop after a 22 s budget and return `partial: true` plus `next_offset`; re-run with `start: <next_offset>` to continue. `scan_budget_ms` lowers the budget.
+- **Result cap.** Every tool result is capped at 48 KB; larger results are trimmed with a `_hint` telling the agent how to narrow.
+- **`overview` and `screenshot`.** `overview` maps an unfamiliar file (pages, top-level frames, counts) in one cheap call. `screenshot` returns a PNG as image content (longest side 800 px by default, 100-1600).
+- **Page helpers.** In `execute_figma`, `PluginOS.allPages()` and `PluginOS.pageByName()` load pages on demand; touching an unloaded page raises `PLUGINOS_PAGE_NOT_LOADED`.
 
 ## Safe writes
 
