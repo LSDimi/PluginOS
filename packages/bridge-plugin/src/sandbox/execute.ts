@@ -26,6 +26,9 @@ import { createSandbox, type Recorder } from "./figma-proxy";
 
 export const NOT_JOURNALED_MAX = 20;
 
+/** Parent calls that move nodes in the tree (`what` = "<method>()"). */
+const TREE_MOVE_RE = /^(appendChild|insertChild)\(\)$/;
+
 export interface ExecuteRequest {
   /** The compiled agent code: called with the sandboxed `figma`. */
   run: (figma: PluginAPI) => Promise<unknown>;
@@ -187,7 +190,17 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
       }
       addRemoved(node);
     },
-    untracked(node, what) {
+    untracked(node, what, args) {
+      // A tree move between nodes this entry created: revert removes them
+      // anyway, so there is nothing to journal. A moved pre-existing node
+      // (or a pre-existing parent) is still noted.
+      if (TREE_MOVE_RE.test(what) && created.indexOf(node.id) !== -1) {
+        const moved = (args ?? []).filter(
+          (a): a is { id: string } =>
+            a !== null && typeof a === "object" && typeof (a as any).id === "string"
+        );
+        if (moved.length > 0 && moved.every((c) => created.indexOf(c.id) !== -1)) return;
+      }
       note(`${what} on ${node.id}`);
     },
     pageLoaded: listen,

@@ -186,6 +186,17 @@ export function createMockFigma(opts: MockFigmaOptions = {}): MockFigma {
       }
       if (opts.strictRemoved) poisonRemoved(node);
     };
+    const adopt = (child: MockNode, index?: number) => {
+      if (child.parent && child.parent.children) {
+        child.parent.children = child.parent.children.filter((c) => c !== child);
+      }
+      child.parent = node;
+      node.children = node.children ?? [];
+      if (index === undefined) node.children.push(child);
+      else node.children.splice(index, 0, child);
+    };
+    node.appendChild = (child: MockNode) => adopt(child);
+    node.insertChild = (index: number, child: MockNode) => adopt(child, index);
     node.clone = () => {
       const copy = addNode(node.type, {});
       for (const k of Object.keys(node)) {

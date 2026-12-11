@@ -62,6 +62,32 @@ describe("execute_figma journal", () => {
     expect(n.cornerRadius).toBe(8);
   });
 
+  it("does not note appendChild/insertChild when parent and child were both created in the entry", async () => {
+    const out = await exec(async (figma) => {
+      const parent: any = figma.createFrame();
+      const a: any = figma.createFrame();
+      const b: any = figma.createFrame();
+      parent.appendChild(a);
+      parent.insertChild(0, b);
+      return null;
+    });
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.notJournaled).toEqual([]);
+    expect(out.meta._hint).toBeUndefined();
+  });
+
+  it("still notes appendChild/insertChild when an existing node moves into a created frame", async () => {
+    const existing = m.addNode("RECTANGLE");
+    const out = await exec(async (figma) => {
+      const parent: any = figma.createFrame();
+      const node: any = await figma.getNodeByIdAsync(existing.id);
+      parent.appendChild(node);
+      return parent.id;
+    });
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.notJournaled).toEqual([`appendChild() on ${out.value}`]);
+  });
+
   it("uses the checkpoint name in the hint when a checkpoint was taken", async () => {
     const n = m.addNode("RECTANGLE");
     const out = await runExecute(
