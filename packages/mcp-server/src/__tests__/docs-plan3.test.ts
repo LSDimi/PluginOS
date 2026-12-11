@@ -5,9 +5,13 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const read = (f: string) => readFileSync(join(root, f), "utf-8");
+// Plan 3 notes ship under "## Unreleased" until the beta.4 bump titles the section.
 const unreleased = () => {
   const c = read("CHANGELOG.md");
-  return c.slice(c.indexOf("## Unreleased"), c.indexOf("\n## ", c.indexOf("## Unreleased") + 5));
+  const start = c.search(/^## (Unreleased|1\.0\.0-beta\.4)\b/m);
+  if (start < 0) return "";
+  const end = c.indexOf("\n## ", start + 5);
+  return c.slice(start, end < 0 ? undefined : end);
 };
 const row = (op: string) =>
   read("README.md")
