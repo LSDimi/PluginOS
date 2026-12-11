@@ -1,5 +1,6 @@
 import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
+import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
 
 // --- audit_text_styles ---
 registerOperation({
@@ -23,9 +24,10 @@ registerOperation({
         description:
           "Set to true to proceed when page scan exceeds 500 nodes. Required when scope is 'page' on large pages.",
       },
+      start: START_PARAM,
     },
     returns:
-      "{ styles: Array<{font, size, weight, lineHeight, count}>, total_text_nodes, unique_styles, summary }",
+      "{ styles: Array<{font, size, weight, lineHeight, count}>, total_text_nodes, unique_styles, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     var { nodes, MAX_RESULTS, figma } = ctx;
@@ -44,33 +46,36 @@ registerOperation({
       }
     >();
 
-    for (var i = 0; i < textNodes.length; i++) {
-      var node = textNodes[i];
-      var fontName = node.fontName;
-      var font = fontName === figma.mixed ? "mixed" : fontName.family;
-      var size: number | string = node.fontSize === figma.mixed ? "mixed" : node.fontSize;
-      var weight: number | string = fontName === figma.mixed ? "mixed" : fontName.style;
-      var lh = node.lineHeight;
-      var lineHeight = "auto";
-      if (lh !== figma.mixed) {
-        if (lh.unit === "AUTO") lineHeight = "auto";
-        else if (lh.unit === "PIXELS") lineHeight = lh.value + "px";
-        else if (lh.unit === "PERCENT") lineHeight = lh.value + "%";
-      } else {
-        lineHeight = "mixed";
-      }
+    var scan = await budgetedScan(
+      textNodes,
+      function (node) {
+        var fontName = node.fontName;
+        var font = fontName === figma.mixed ? "mixed" : fontName.family;
+        var size: number | string = node.fontSize === figma.mixed ? "mixed" : node.fontSize;
+        var weight: number | string = fontName === figma.mixed ? "mixed" : fontName.style;
+        var lh = node.lineHeight;
+        var lineHeight = "auto";
+        if (lh !== figma.mixed) {
+          if (lh.unit === "AUTO") lineHeight = "auto";
+          else if (lh.unit === "PIXELS") lineHeight = lh.value + "px";
+          else if (lh.unit === "PERCENT") lineHeight = lh.value + "%";
+        } else {
+          lineHeight = "mixed";
+        }
 
-      var key = font + "|" + size + "|" + weight + "|" + lineHeight;
-      var entry = styleMap.get(key) || {
-        font: font,
-        size: size,
-        weight: weight,
-        lineHeight: lineHeight,
-        count: 0,
-      };
-      entry.count++;
-      styleMap.set(key, entry);
-    }
+        var key = font + "|" + size + "|" + weight + "|" + lineHeight;
+        var entry = styleMap.get(key) || {
+          font: font,
+          size: size,
+          weight: weight,
+          lineHeight: lineHeight,
+          count: 0,
+        };
+        entry.count++;
+        styleMap.set(key, entry);
+      },
+      scanOptions(ctx)
+    );
 
     var styles = Array.from(styleMap.values()).sort(function (a, b) {
       return b.count - a.count;
@@ -79,6 +84,7 @@ registerOperation({
       styles: styles.slice(0, MAX_RESULTS),
       total_text_nodes: textNodes.length,
       unique_styles: styles.length,
+      ...partialFields(scan),
       summary:
         textNodes.length + " text nodes using " + styles.length + " unique style combinations.",
     };

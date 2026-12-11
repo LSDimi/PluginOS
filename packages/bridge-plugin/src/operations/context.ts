@@ -4,6 +4,12 @@ import type { Recorder } from "../sandbox/figma-proxy";
 
 export const MAX_RESULTS = 200;
 
+/** Wall-clock budget for one scan call; Figma's plugin watchdog and the daemon timeout sit above it. */
+export const SCAN_BUDGET_MS = 22000;
+
+/** Nodes between budget/cancel/progress checks in budgetedScan. */
+export const SCAN_CHECK_INTERVAL = 2000;
+
 export const PAGE_SCAN_CONFIRM_THRESHOLD = 500;
 
 export const GUARDED_OPS = new Set<string>([

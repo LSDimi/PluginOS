@@ -7,6 +7,7 @@ import { collectInstanceComponentNames, checkDetached } from "./checks/detached"
 import { checkNaming } from "./checks/naming";
 import { checkContrast } from "./checks/contrast";
 import { checkSpacing } from "./checks/spacing";
+import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
 
 const SEVERITY_ORDER: Severity[] = ["P0", "P1", "P2", "P3"];
 
@@ -64,6 +65,7 @@ registerOperation({
         required: false,
         description: "With scope 'page': target a page by id.",
       },
+      start: START_PARAM,
       confirm: {
         type: "boolean",
         required: false,
@@ -71,7 +73,7 @@ registerOperation({
       },
     },
     returns:
-      "{ total_nodes, counts:{contrast,style,detached,spacing,naming}, by_severity:{P0,P1,P2,P3} each Array<{nodeId,nodeName,check,meta?}>, legend:{check->meaning}, summary }",
+      "{ total_nodes, counts:{contrast,style,detached,spacing,naming}, by_severity:{P0,P1,P2,P3} each Array<{nodeId,nodeName,check,meta?}>, legend:{check->meaning}, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     const { nodes, params, MAX_RESULTS } = ctx;
@@ -82,56 +84,60 @@ registerOperation({
     const buckets: Record<Severity, CheckFinding[]> = { P0: [], P1: [], P2: [], P3: [] };
     const counts = { contrast: 0, style: 0, detached: 0, spacing: 0, naming: 0 };
 
-    for (const node of nodes) {
-      try {
-        for (const f of checkStyleBinding(node)) {
-          buckets.P1.push(f);
-          counts.style++;
+    const scan = await budgetedScan(
+      nodes,
+      (node) => {
+        try {
+          for (const f of checkStyleBinding(node)) {
+            buckets.P1.push(f);
+            counts.style++;
+          }
+        } catch {
+          /* one node's check must not abort the pass */
         }
-      } catch {
-        /* one node's check must not abort the pass */
-      }
-      try {
-        for (const f of checkDetached(node, instanceNames)) {
-          buckets.P2.push(f);
-          counts.detached++;
+        try {
+          for (const f of checkDetached(node, instanceNames)) {
+            buckets.P2.push(f);
+            counts.detached++;
+          }
+        } catch {
+          /* ignore */
         }
-      } catch {
-        /* ignore */
-      }
-      try {
-        for (const f of checkNaming(node)) {
-          buckets.P3.push(f);
-          counts.naming++;
+        try {
+          for (const f of checkNaming(node)) {
+            buckets.P3.push(f);
+            counts.naming++;
+          }
+        } catch {
+          /* ignore */
         }
-      } catch {
-        /* ignore */
-      }
-      try {
-        const c = checkContrast(node);
-        if (c && !c.aa_pass) {
-          buckets.P0.push({
-            nodeId: c.nodeId,
-            nodeName: node.name,
-            nodeType: node.type,
-            check: "contrast",
-            detail: `Contrast ${c.ratio}:1 fails WCAG AA`,
-            meta: { ratio: c.ratio, font_size: c.font_size },
-          });
-          counts.contrast++;
+        try {
+          const c = checkContrast(node);
+          if (c && !c.aa_pass) {
+            buckets.P0.push({
+              nodeId: c.nodeId,
+              nodeName: node.name,
+              nodeType: node.type,
+              check: "contrast",
+              detail: `Contrast ${c.ratio}:1 fails WCAG AA`,
+              meta: { ratio: c.ratio, font_size: c.font_size },
+            });
+            counts.contrast++;
+          }
+        } catch {
+          /* ignore */
         }
-      } catch {
-        /* ignore */
-      }
-      try {
-        for (const f of checkSpacing(node, baseUnit).violations) {
-          buckets.P2.push(f);
-          counts.spacing++;
+        try {
+          for (const f of checkSpacing(node, baseUnit).violations) {
+            buckets.P2.push(f);
+            counts.spacing++;
+          }
+        } catch {
+          /* ignore */
         }
-      } catch {
-        /* ignore */
-      }
-    }
+      },
+      scanOptions(ctx)
+    );
 
     // Cap total findings across buckets, P0 first, then project to the compact
     // output shape (drop detail/nodeType; keep meta only when present).
@@ -151,12 +157,14 @@ registerOperation({
       counts,
       by_severity,
       legend: LEGEND,
-      summary: `Scanned ${nodes.length} nodes. ${total} findings: ${counts.contrast} contrast (P0), ${counts.style} style (P1), ${counts.detached} detached + ${counts.spacing} spacing (P2), ${counts.naming} naming (P3).`,
+      ...partialFields(scan),
+      summary: `Scanned ${scan.scanned} of ${nodes.length} nodes. ${total} findings: ${counts.contrast} contrast (P0), ${counts.style} style (P1), ${counts.detached} detached + ${counts.spacing} spacing (P2), ${counts.naming} naming (P3).`,
     };
     const hint =
       total > shown
         ? `Showing ${shown} of ${total} findings (capped at ${MAX_RESULTS}, highest severity first). 'counts' holds true totals; lower-severity buckets may be truncated — narrow 'scope' or call a single-category audit op for full detail.`
         : undefined;
-    return withHint(result, hint, []);
+    const partialHint = (result as { _hint?: string })._hint;
+    return withHint(result, [partialHint, hint].filter(Boolean).join(" ") || undefined, []);
   },
 });
