@@ -353,24 +353,31 @@ registerOperation({
     name: "delete_node",
     kind: "write" as const,
     touches: ["remove"] as const,
-    description: "Delete one or more nodes by ID.",
+    description: "Delete one or more nodes by ID (never pages or the document).",
     category: "cleanup" as const,
     params: {
       node_ids: { type: "string[]", required: true, description: "Array of node IDs to delete" },
     },
-    returns: "{ deleted, not_found, summary }",
+    returns: "{ deleted, not_found, refused?, summary, _hint? }",
   },
   async plan(ctx: OperationContext) {
-    return planOver(ctx, nodesFromIds(ctx), "Delete", "nodes");
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return (n.type as string) !== "PAGE" && (n.type as string) !== "DOCUMENT";
+    });
+    return planOver(ctx, targets, "Delete", "nodes");
   },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
     var deleted = 0;
     var not_found = 0;
+    // Pages and the document are never deleted here (like clone_node).
+    var refused: string[] = [];
     for (var i = 0; i < (params.node_ids as string[]).length; i++) {
       var id = (params.node_ids as string[])[i];
       var node = await figma.getNodeByIdAsync(id);
-      if (node && node.id !== figma.currentPage.id) {
+      if (node && (node.type === "PAGE" || node.type === "DOCUMENT")) {
+        refused.push(id);
+      } else if (node) {
         if (ctx.journal) ctx.journal.removed(node);
         node.remove();
         deleted++;
@@ -379,12 +386,21 @@ registerOperation({
       }
     }
     figma.commitUndo();
-    return {
+    var out: Record<string, unknown> = {
       deleted: deleted,
       not_found: not_found,
       summary:
-        "Deleted " + deleted + " nodes." + (not_found ? " " + not_found + " not found." : ""),
+        "Deleted " +
+        deleted +
+        " nodes." +
+        (not_found ? " " + not_found + " not found." : "") +
+        (refused.length ? " " + refused.length + " refused (page or document)." : ""),
     };
+    if (refused.length) {
+      out.refused = refused;
+      out._hint = "delete_node does not delete pages or the document; nothing was done to them.";
+    }
+    return out;
   },
 });
 

@@ -445,16 +445,22 @@ export function createPluginOSServer(
       if ("error" in t) return t.error;
       if (name === "reveal") {
         // Moves the user's view: only in the file they are working in.
+        // Only visible files compete: a background tab's activity says
+        // nothing about where the user is looking now.
         const files = bridge.listFiles();
         const mine = files.find((f) => f.fileId === t.fileId);
-        const newest = [...files].sort((a, b) => b.lastUserActivityAt - a.lastUserActivityAt)[0];
+        const newest = files
+          .filter((f) => !f.background)
+          .sort((a, b) => b.lastUserActivityAt - a.lastUserActivityAt)[0];
         if (
           !mine ||
           mine.background ||
-          (newest && newest.lastUserActivityAt > mine.lastUserActivityAt)
+          (newest &&
+            newest.fileId !== mine.fileId &&
+            newest.lastUserActivityAt > mine.lastUserActivityAt)
         ) {
-          const active =
-            (newest && !newest.background ? newest : files.find((f) => !f.background)) ?? mine;
+          // Never name the target itself as where the user is.
+          const active = newest && newest.fileId !== t.fileId ? newest : undefined;
           return errorResult(
             `REVEAL_NOT_ACTIVE_FILE: the user is in "${active?.fileName ?? "another file"}". ` +
               "Nothing was changed. reveal only works in the file the user is looking at."

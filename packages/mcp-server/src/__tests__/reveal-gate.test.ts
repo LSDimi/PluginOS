@@ -75,6 +75,22 @@ describe("reveal gate", () => {
     expect(bridge.sendAndWait).not.toHaveBeenCalled();
   });
 
+  it("a background file with newer activity does not block the visible target", async () => {
+    const bridge = bridgeWith([file("bg", "Background file", 500, true), file("me", "Mine", 200)]);
+    const r = await reveal(bridge, "me");
+    expect(r.isError).toBeFalsy();
+    expect(bridge.sendAndWait).toHaveBeenCalledTimes(1);
+  });
+
+  it("a background target is refused without naming itself as where the user is", async () => {
+    const bridge = bridgeWith([file("me", "Mine", 500, true), file("bg2", "Other bg", 100, true)]);
+    const r = await reveal(bridge, "me");
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain('REVEAL_NOT_ACTIVE_FILE: the user is in "another file"');
+    expect(r.content[0].text).not.toContain("Mine");
+    expect(bridge.sendAndWait).not.toHaveBeenCalled();
+  });
+
   it("sends when the target is the newest and visible", async () => {
     const bridge = bridgeWith([file("old", "Old file", 100), file("new", "New file", 200)]);
     const r = await reveal(bridge, "new");

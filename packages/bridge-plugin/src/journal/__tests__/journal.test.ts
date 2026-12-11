@@ -146,12 +146,27 @@ describe("journal: built-in write ops", () => {
     expect(w.commit().removed).toEqual([{ id: a.id, name: "R", type: "RECTANGLE" }]);
   });
 
-  it("delete_node on a page records notJournaled 'page removal'", async () => {
+  it("a page removed through the journal (execute_figma) records notJournaled 'page removal'", () => {
     const p2 = m.addPage("Old page");
-    const { entry } = await run("delete_node", { node_ids: [p2.id] });
-    expect(p2.removed).toBe(true);
-    expect(entry!.removed).toEqual([]);
-    expect(entry!.notJournaled).toEqual(["page removal"]);
+    const w = beginEntry(session, "execute_figma", null);
+    w.removed(p2 as any);
+    const entry = w.commit();
+    expect(entry.removed).toEqual([]);
+    expect(entry.notJournaled).toEqual(["page removal"]);
+  });
+
+  it("delete_node refuses pages and the document: nothing is removed, the result says why", async () => {
+    const p2 = m.addPage("Old page");
+    const a = m.addNode("RECTANGLE");
+    const { result, entry } = await run("delete_node", {
+      node_ids: [p2.id, m.figma.root.id, a.id],
+    });
+    expect(p2.removed).toBe(false);
+    expect(a.removed).toBe(true);
+    expect((result as any).deleted).toBe(1);
+    expect((result as any).refused).toEqual([p2.id, m.figma.root.id]);
+    expect((result as any)._hint).toMatch(/pages|document/);
+    expect(entry!.notJournaled).toEqual([]);
   });
 
   it("stamps lastEditedBy only after the entry is saved", async () => {

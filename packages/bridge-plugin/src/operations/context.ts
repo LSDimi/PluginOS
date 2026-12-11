@@ -210,8 +210,9 @@ export interface PageResolution {
 }
 
 /**
- * When params carry page_name/page_id, load all pages and return the target
- * page's nodes WITHOUT changing figma.currentPage (viewport stays put).
+ * When params carry page_name/page_id, load only the target page
+ * (page.loadAsync; never figma.loadAllPagesAsync under dynamic-page) and
+ * return its nodes WITHOUT changing figma.currentPage (viewport stays put).
  * Returns null when no page targeting was requested.
  */
 export async function resolvePageTarget(
@@ -222,7 +223,6 @@ export async function resolvePageTarget(
   const pageId = typeof params.page_id === "string" ? params.page_id : undefined;
   if (!pageName && !pageId) return null;
 
-  await figmaApi.loadAllPagesAsync();
   const pages = figmaApi.root.children.filter((c) => c.type === "PAGE") as PageNode[];
   const target = pages.find(
     (p) => (pageId && p.id === pageId) || (pageName && p.name === pageName)
@@ -233,6 +233,7 @@ export async function resolvePageTarget(
       available_pages: pages.map((p) => p.name),
     };
   }
+  await target.loadAsync();
   return { nodes: target.findAll() as readonly SceneNode[], pageName: target.name };
 }
 
