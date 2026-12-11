@@ -152,7 +152,7 @@ Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge
 | `rename_layers`          | cleanup       | Batch rename layers                                                    |
 | `remove_hidden`          | cleanup       | Remove hidden layers                                                   |
 | `round_values`           | cleanup       | Round fractional values                                                |
-| `delete_node`            | cleanup       | Delete nodes by ID                                                     |
+| `delete_node`            | cleanup       | Delete nodes by ID (not pages)                                         |
 | `list_variables`         | tokens        | List all variables                                                     |
 | `export_tokens`          | tokens        | Export tokens as JSON                                                  |
 | `audit_spacing`          | layout        | Audit spacing values                                                   |

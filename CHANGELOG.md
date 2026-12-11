@@ -9,6 +9,7 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 - **Journal and revert.** Writes are journaled best-effort in the file (`journal_entry`, `_hint`, `_note`, `journal_error` come back beside `result`). New `journal`, `revert` and `checkpoint` ops; revert restores only values nobody changed since.
 - **Per-file write queue** with an "Also edited by …" note; reads are never blocked. Panel rows show sessions and the last edit.
 - **After upgrading, update the bridge plugin** (re-run `npx pluginos install` or re-import the plugin). The plugin now advertises `features: ["safe-writes"]` in its status; against an older plugin the server refuses `readOnly: true` (`PLUGINOS_READ_ONLY unavailable: update the PluginOS bridge plugin …`) instead of running the code with writes on, and `get_status` lists such files under `pluginUpdateNeeded`. A write waits at most 8 s for its checkpoint, then goes ahead with "no checkpoint".
+- **`delete_node` no longer deletes pages or the document**; it returns them in `refused` with a `_hint`, because `revert` cannot bring a page back.
 - Docs: README, INSTALL ("Undo agent changes"), skill and ops reference updated; ops count 29 → 33.
 
 ## 1.0.0-beta.1 — 2026-12-09
