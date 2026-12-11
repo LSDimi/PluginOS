@@ -21,16 +21,16 @@ describe("execute_figma journal", () => {
   it("records x and fills set by the code, and returns journal_entry", async () => {
     const n = m.addNode("RECTANGLE", { x: 10 });
     const fillsBefore = JSON.parse(JSON.stringify(n.fills));
-    const out: any = await exec(async (figma) => {
+    const out = await exec(async (figma) => {
       const node: any = await figma.getNodeByIdAsync(n.id);
       node.x = 50;
       node.fills = [{ type: "SOLID", color: { r: 0, g: 0, b: 1 }, opacity: 1 }];
       return { ok: true };
     });
 
-    expect(out.ok).toBe(true);
-    expect(out.journal_entry).toBe("s1/1");
-    expect(out._hint).toBeUndefined();
+    // Ruling 17: the user's value is untouched; journal fields travel beside it.
+    expect(out.value).toEqual({ ok: true });
+    expect(out.meta).toEqual({ journal_entry: "s1/1" });
     const entry = store.get("s1/1")!;
     expect(entry.op).toBe("execute_figma");
     expect(entry.checkpoint).toBeNull();
@@ -50,20 +50,21 @@ describe("execute_figma journal", () => {
 
   it("notes a prop outside JOURNALED_PROPS in notJournaled and adds the hint", async () => {
     const n = m.addNode("RECTANGLE");
-    const out: any = await exec(async (figma) => {
+    const out = await exec(async (figma) => {
       const node: any = await figma.getNodeByIdAsync(n.id);
       node.cornerRadius = 8;
       return null;
     });
-    const entry = store.get(out.journal_entry)!;
+    expect(out.value).toBeNull();
+    const entry = store.get(out.meta.journal_entry as string)!;
     expect(entry.notJournaled).toEqual([`cornerRadius on ${n.id}`]);
-    expect(out._hint).toMatch(/^Some changes are not journaled/);
+    expect(out.meta._hint).toMatch(/^Some changes are not journaled/);
     expect(n.cornerRadius).toBe(8);
   });
 
   it("uses the checkpoint name in the hint when a checkpoint was taken", async () => {
     const n = m.addNode("RECTANGLE");
-    const out: any = await runExecute(
+    const out = await runExecute(
       m.figma,
       {
         run: async (figma) => {
@@ -75,20 +76,22 @@ describe("execute_figma journal", () => {
       },
       { store, checkpoint: "PluginOS · Claude A · execute_figma" }
     );
-    expect(out._hint).toBe(
+    expect(out.meta._hint).toBe(
       "Some changes are not journaled — restore checkpoint PluginOS · Claude A · execute_figma to undo them."
     );
-    expect(store.get(out.journal_entry)!.checkpoint).toBe("PluginOS · Claude A · execute_figma");
+    expect(store.get(out.meta.journal_entry as string)!.checkpoint).toBe(
+      "PluginOS · Claude A · execute_figma"
+    );
   });
 
   it("caps notJournaled at 20 items plus '… and N more'", async () => {
     const n = m.addNode("RECTANGLE");
-    const out: any = await exec(async (figma) => {
+    const out = await exec(async (figma) => {
       const node: any = await figma.getNodeByIdAsync(n.id);
       for (let i = 0; i < 25; i++) node[`custom${i}`] = i;
       return {};
     });
-    const nj = store.get(out.journal_entry)!.notJournaled;
+    const nj = store.get(out.meta.journal_entry as string)!.notJournaled;
     expect(nj).toHaveLength(21);
     expect(nj[0]).toBe(`custom0 on ${n.id}`);
     expect(nj[19]).toBe(`custom19 on ${n.id}`);
@@ -97,12 +100,14 @@ describe("execute_figma journal", () => {
 
   it("notes write methods the journal cannot record", async () => {
     const n = m.addNode("RECTANGLE");
-    const out: any = await exec(async (figma) => {
+    const out = await exec(async (figma) => {
       const node: any = await figma.getNodeByIdAsync(n.id);
       node.setPluginData("k", "v");
       return {};
     });
-    expect(store.get(out.journal_entry)!.notJournaled).toEqual([`setPluginData() on ${n.id}`]);
+    expect(store.get(out.meta.journal_entry as string)!.notJournaled).toEqual([
+      `setPluginData() on ${n.id}`,
+    ]);
   });
 
   it("commits a partial entry when the code throws, and still returns the error", async () => {
@@ -113,10 +118,24 @@ describe("execute_figma journal", () => {
         node.x = 99;
         throw new Error("boom");
       })
-    ).rejects.toThrow("boom (journal_entry s1/1, partial)");
+    ).rejects.toThrow(/^boom \(journal_entry s1\/1, partial\)$/);
     const entry = store.get("s1/1")!;
     expect(entry.partial).toBe(true);
     expect(entry.nodes[0]).toEqual({ id: n.id, before: { x: 1 }, after: { x: 99 } });
+    expect(m.listenerCount(m.page)).toBe(0);
+  });
+
+  it("appends the not-journaled hint to the error of a partial entry", async () => {
+    const n = m.addNode("RECTANGLE");
+    await expect(
+      exec(async (figma) => {
+        const node: any = await figma.getNodeByIdAsync(n.id);
+        node.cornerRadius = 3;
+        throw new Error("boom");
+      })
+    ).rejects.toThrow(
+      "boom (journal_entry s1/1, partial) Some changes are not journaled — no checkpoint was taken, so revert cannot undo them."
+    );
   });
 
   it("a throw before any write returns the plain error and saves nothing", async () => {
@@ -129,22 +148,97 @@ describe("execute_figma journal", () => {
   });
 
   it("puts figma.createFrame() in created (recorder and nodechange CREATE deduped)", async () => {
-    const out: any = await exec(async (figma) => {
+    const out = await exec(async (figma) => {
       const f = figma.createFrame();
       m.emitNodeChange(m.page, [
         { type: "CREATE", id: f.id, origin: "LOCAL", node: m.nodes.get(f.id) },
       ]);
       return f.id;
     });
-    // A non-object result is wrapped so the journal fields have somewhere to go.
-    expect(typeof out.result).toBe("string");
-    const entry = store.get(out.journal_entry)!;
-    expect(entry.created).toEqual([out.result]);
+    // Ruling 17: a non-object result stays as it is.
+    expect(typeof out.value).toBe("string");
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.created).toEqual([out.value]);
+  });
+
+  it("leaves a result with its own journal_entry key untouched", async () => {
+    const n = m.addNode("RECTANGLE");
+    const out = await exec(async (figma) => {
+      ((await figma.getNodeByIdAsync(n.id)) as any).x = 7;
+      return { journal_entry: "mine", _hint: "mine too" };
+    });
+    expect(out.value).toEqual({ journal_entry: "mine", _hint: "mine too" });
+    expect(out.meta).toEqual({ journal_entry: "s1/1" });
+  });
+
+  it("nets out a frame created and removed through the proxy (Ruling 18)", async () => {
+    const keep = m.addNode("RECTANGLE", { x: 0 });
+    const out = await exec(async (figma) => {
+      const f = figma.createFrame();
+      f.remove();
+      ((await figma.getNodeByIdAsync(keep.id)) as any).x = 1;
+      return {};
+    });
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.created).toEqual([]);
+    expect(entry.removed).toEqual([]);
+  });
+
+  it("nets out a node created and removed per CREATE + DELETE events (Ruling 18)", async () => {
+    const keep = m.addNode("RECTANGLE", { x: 0 });
+    const out = await exec(async (figma) => {
+      m.emitNodeChange(m.page, [
+        { type: "CREATE", id: "7:7", origin: "LOCAL", node: { id: "7:7" } },
+        { type: "DELETE", id: "7:7", origin: "LOCAL", node: { id: "7:7", removed: true } },
+      ]);
+      ((await figma.getNodeByIdAsync(keep.id)) as any).x = 1;
+      return {};
+    });
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.created).toEqual([]);
+    expect(entry.removed).toEqual([]);
+  });
+
+  it("an untouched scene node removed via the proxy keeps name/type though reads throw after remove", async () => {
+    m = installMockFigma({ strictRemoved: true });
+    store = createJournalStore(m.figma);
+    const n = m.addNode("ELLIPSE", { name: "Dot" });
+    const out = await exec(async (figma) => {
+      ((await figma.getNodeByIdAsync(n.id)) as any).remove();
+      return {};
+    });
+    expect(() => n.name).toThrow();
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.removed).toEqual([{ id: n.id, name: "Dot", type: "ELLIPSE" }]);
+  });
+
+  it("a page removed via the proxy is notJournaled 'page removal', not in removed", async () => {
+    m = installMockFigma({ strictRemoved: true });
+    store = createJournalStore(m.figma);
+    const p2 = m.addPage("Old page");
+    const out = await exec(async (figma) => {
+      ((await figma.getNodeByIdAsync(p2.id)) as any).remove();
+      return {};
+    });
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.removed).toEqual([]);
+    expect(entry.notJournaled).toEqual(["page removal"]);
+  });
+
+  it("a Variable prop set is noted as '<prop> on VariableID:…'", async () => {
+    const v = m.addVariable("brand/primary");
+    const out = await exec(async (figma) => {
+      const variable: any = await figma.variables.getVariableByIdAsync(v.id);
+      variable.name = "brand/main";
+      return {};
+    });
+    expect(v.name).toBe("brand/main");
+    expect(store.get(out.meta.journal_entry as string)!.notJournaled).toEqual([`name on ${v.id}`]);
   });
 
   it("takes created and removed ids from nodechange events alone", async () => {
     const gone = m.addNode("RECTANGLE", { name: "Old" });
-    const out: any = await exec(async () => {
+    const out = await exec(async () => {
       // Writes the sandbox cannot see (e.g. through a plugin API side effect).
       const made = m.addNode("ELLIPSE");
       m.emitNodeChange(m.page, [
@@ -153,14 +247,14 @@ describe("execute_figma journal", () => {
       ]);
       return {};
     });
-    const entry = store.get(out.journal_entry)!;
+    const entry = store.get(out.meta.journal_entry as string)!;
     expect(entry.created).toHaveLength(1);
     expect(entry.removed).toEqual([{ id: gone.id, name: "", type: "UNKNOWN" }]);
   });
 
   it("dedupes a removal reported by both remove() and a DELETE event, keeping name/type", async () => {
     const n = m.addNode("RECTANGLE", { name: "Box" });
-    const out: any = await exec(async (figma) => {
+    const out = await exec(async (figma) => {
       const node: any = await figma.getNodeByIdAsync(n.id);
       node.x = 5;
       node.remove();
@@ -169,13 +263,13 @@ describe("execute_figma journal", () => {
       ]);
       return {};
     });
-    const entry = store.get(out.journal_entry)!;
+    const entry = store.get(out.meta.journal_entry as string)!;
     expect(entry.removed).toEqual([{ id: n.id, name: "Box", type: "RECTANGLE" }]);
   });
 
   it("keeps name/type captured earlier when a touched node is deleted via event only", async () => {
     const n = m.addNode("TEXT", { name: "Label" });
-    const out: any = await exec(async (figma) => {
+    const out = await exec(async (figma) => {
       const node: any = await figma.getNodeByIdAsync(n.id);
       node.opacity = 0.5;
       m.emitNodeChange(m.page, [
@@ -183,24 +277,24 @@ describe("execute_figma journal", () => {
       ]);
       return {};
     });
-    expect(store.get(out.journal_entry)!.removed).toEqual([
+    expect(store.get(out.meta.journal_entry as string)!.removed).toEqual([
       { id: n.id, name: "Label", type: "TEXT" },
     ]);
   });
 
   it("ignores REMOTE changes from collaborators", async () => {
     const other = m.addNode("RECTANGLE");
-    const out: any = await exec(async () => {
+    const out = await exec(async () => {
       m.emitNodeChange(m.page, [{ type: "CREATE", id: other.id, origin: "REMOTE", node: other }]);
       return { read: true };
     });
-    expect(out).toEqual({ read: true });
+    expect(out).toEqual({ value: { read: true }, meta: {} });
     expect(store.list()).toEqual([]);
   });
 
   it("listens on pages the code loads, and removes every listener after commit", async () => {
     const p2 = m.addPage("Page 2");
-    const out: any = await exec(async (figma) => {
+    const out = await exec(async (figma) => {
       const page: any = await figma.getNodeByIdAsync(p2.id);
       await page.loadAsync();
       expect(m.listenerCount(p2)).toBe(1);
@@ -208,7 +302,7 @@ describe("execute_figma journal", () => {
       m.emitNodeChange(p2, [{ type: "CREATE", id: "9:9", origin: "LOCAL", node: { id: "9:9" } }]);
       return {};
     });
-    expect(store.get(out.journal_entry)!.created).toEqual(["9:9"]);
+    expect(store.get(out.meta.journal_entry as string)!.created).toEqual(["9:9"]);
     expect(m.listenerCount(p2)).toBe(0);
     expect(m.listenerCount(m.page)).toBe(0);
   });
@@ -216,7 +310,7 @@ describe("execute_figma journal", () => {
   it("a read-only call creates no entry and registers no listener", async () => {
     const n = m.addNode("RECTANGLE");
     const before = store.list();
-    const out: any = await exec(
+    const out = await exec(
       async (figma) => {
         expect(m.listenerCount(m.page)).toBe(0);
         const node: any = await figma.getNodeByIdAsync(n.id);
@@ -224,13 +318,13 @@ describe("execute_figma journal", () => {
       },
       { readOnly: true }
     );
-    expect(out).toEqual({ name: n.name });
+    expect(out).toEqual({ value: { name: n.name }, meta: {} });
     expect(store.list()).toEqual(before);
   });
 
   it("a write-capable call that only reads returns the raw result and saves nothing", async () => {
     const out = await exec(async () => 42);
-    expect(out).toBe(42);
+    expect(out).toEqual({ value: 42, meta: {} });
     expect(store.list()).toEqual([]);
   });
 
@@ -239,12 +333,11 @@ describe("execute_figma journal", () => {
     m.root.setPluginData = () => {
       throw new Error("view-only file");
     };
-    const out: any = await exec(async (figma) => {
+    const out = await exec(async (figma) => {
       ((await figma.getNodeByIdAsync(n.id)) as any).x = 3;
       return { done: true };
     });
-    expect(out.done).toBe(true);
-    expect(out.journal_entry).toBeUndefined();
-    expect(out.journal_error).toBe("view-only file");
+    expect(out.value).toEqual({ done: true });
+    expect(out.meta).toEqual({ journal_error: "view-only file" });
   });
 });

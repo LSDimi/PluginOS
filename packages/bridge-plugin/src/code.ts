@@ -190,12 +190,13 @@ async function handleServerMessage(msg: any): Promise<void> {
       // (Task 6) are not taken yet: checkpoint is null.
       const wrappedCode = `(async function(figma) {\n${code}\n})`;
       const run = eval(wrappedCode) as (f: PluginAPI) => Promise<unknown>;
-      const result = await runExecute(
+      const out = await runExecute(
         figma,
         { run, timeout, readOnly: msg.readOnly === true, session: msg.session },
         { checkpoint: null }
       );
-      sendResult(id, true, result);
+      // Journal fields travel beside the result, never inside it (Ruling 17).
+      sendResult(id, true, out.value, undefined, out.meta);
     }
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
@@ -203,11 +204,16 @@ async function handleServerMessage(msg: any): Promise<void> {
   }
 }
 
-function sendResult(id: string, success: boolean, result?: unknown, error?: string): void {
-  figma.ui.postMessage({
-    type: "ws-send",
-    payload: { id, type: "result", success, result, error },
-  });
+function sendResult(
+  id: string,
+  success: boolean,
+  result?: unknown,
+  error?: string,
+  meta?: Record<string, string>
+): void {
+  const payload: Record<string, unknown> = { id, type: "result", success, result, error };
+  if (meta && Object.keys(meta).length > 0) payload.meta = meta;
+  figma.ui.postMessage({ type: "ws-send", payload });
 }
 
 // Catch unhandled promise rejections (safety net)

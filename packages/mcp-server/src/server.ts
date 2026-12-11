@@ -82,6 +82,19 @@ function withNote(result: unknown, note: string | undefined): unknown {
  * resolves its file through the session's own target (spec 6.3), so two
  * sessions on one bridge never write to each other's file.
  */
+const JOURNAL_META_KEYS = ["journal_entry", "_hint", "journal_error"] as const;
+
+/** execute_figma journal fields from the plugin's result meta (Ruling 17); other keys are dropped. */
+function journalMeta(meta: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (meta === null || typeof meta !== "object") return out;
+  for (const k of JOURNAL_META_KEYS) {
+    const v = (meta as Record<string, unknown>)[k];
+    if (typeof v === "string") out[k] = v;
+  }
+  return out;
+}
+
 export function createPluginOSServer(
   bridge: IPluginBridge,
   session: Session,
@@ -469,6 +482,7 @@ export function createPluginOSServer(
                 text: JSON.stringify(
                   {
                     result: result.result,
+                    ...journalMeta(result.meta),
                     lint,
                     preludeVersion: PRELUDE_VERSION,
                     durationMs,

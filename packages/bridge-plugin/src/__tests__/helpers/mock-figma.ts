@@ -34,6 +34,33 @@ export interface MockFigma {
   emitNodeChange(page: MockNode, changes: Array<Record<string, unknown>>): void;
   /** Number of `nodechange` listeners registered on the page. */
   listenerCount(page: MockNode): number;
+  /** Add a local Variable, reachable through figma.variables.getVariableByIdAsync. */
+  addVariable(name: string): { id: string; name: string; resolvedType: string };
+}
+
+export interface MockFigmaOptions {
+  saveVersionHistory?: "ok" | "reject";
+  /**
+   * Like real Figma: after remove(), reading or writing any prop of the node
+   * except `id` and `removed` throws.
+   */
+  strictRemoved?: boolean;
+}
+
+function poisonRemoved(node: Record<string, any>): void {
+  for (const key of Object.keys(node)) {
+    if (key === "id" || key === "removed") continue;
+    Object.defineProperty(node, key, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        throw new Error(`The node with id "${node.id}" does not exist`);
+      },
+      set() {
+        throw new Error(`The node with id "${node.id}" does not exist`);
+      },
+    });
+  }
 }
 
 type Listener = (event: unknown) => void;
@@ -60,7 +87,7 @@ function pluginDataMethods(target: Record<string, any>, data: Map<string, string
   target.getPluginDataKeys = () => Array.from(data.keys());
 }
 
-export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } = {}): MockFigma {
+export function createMockFigma(opts: MockFigmaOptions = {}): MockFigma {
   let seq = 1;
   const nodes = new Map<string, MockNode>();
   const rootData = new Map<string, string>();
@@ -114,6 +141,7 @@ export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } =
     p.remove = () => {
       p.removed = true;
       root.children = root.children!.filter((c) => c !== p);
+      if (opts.strictRemoved) poisonRemoved(p);
     };
     root.children!.push(p);
     extraPages.set(p.id, p);
@@ -154,6 +182,7 @@ export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } =
       if (node.parent && node.parent.children) {
         node.parent.children = node.parent.children.filter((c) => c !== node);
       }
+      if (opts.strictRemoved) poisonRemoved(node);
     };
     node.clone = () => {
       const copy = addNode(node.type, {});
@@ -170,8 +199,20 @@ export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } =
     return node;
   }
 
+  const variables = new Map<string, { id: string; name: string; resolvedType: string }>();
+  function addVariable(name: string) {
+    const v = { id: `VariableID:1:${variables.size + 1}`, name, resolvedType: "COLOR" };
+    variables.set(v.id, v);
+    return v;
+  }
+
   const figma: any = {
     mixed,
+    variables: {
+      async getVariableByIdAsync(id: string) {
+        return variables.get(id) ?? null;
+      },
+    },
     root,
     currentPage: page,
     async getNodeByIdAsync(id: string) {
@@ -217,11 +258,12 @@ export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } =
     checkpoints,
     emitNodeChange,
     listenerCount,
+    addVariable,
   };
 }
 
 /** Install a fresh mock as `globalThis.figma`. */
-export function installMockFigma(opts?: { saveVersionHistory?: "ok" | "reject" }): MockFigma {
+export function installMockFigma(opts?: MockFigmaOptions): MockFigma {
   const m = createMockFigma(opts);
   (globalThis as any).figma = m.figma;
   return m;

@@ -77,7 +77,8 @@ export function cloneValue(value: unknown, mixed: unknown): unknown {
   return json === undefined ? undefined : JSON.parse(json);
 }
 
-function safeRead(node: any, prop: string): unknown {
+/** Read a prop; undefined when the read throws (e.g. a removed node on real Figma). */
+export function safeRead(node: any, prop: string): unknown {
   try {
     return node[prop];
   } catch {

@@ -4,14 +4,22 @@
 //   - created/removed ids come from the proxy (create*/remove()) and from
 //     NodeChangeEvent CREATE/DELETE on the current page and on every page the
 //     code loads (page.loadAsync()), deduped by id; REMOTE changes are ignored;
+//     an id both created and removed in one call is dropped from both;
 //   - any other write is listed in `notJournaled` ("<prop> on <id>",
 //     "<method>() on <id>"), at most 20 items, then "… and N more".
 // Commit, save and stamp follow runWithJournal (partial entry on throw, the
-// error names the entry, a failed save becomes `journal_error`).
+// error names the entry, a failed save becomes `journal_error`). The script's
+// value is never reshaped: journal fields come back as `meta` (Ruling 17).
 import type { SessionContext } from "@pluginos/shared";
 import { NO_SESSION } from "../operations/context";
 import { safeSerialize } from "../utils/serializer";
-import { beginEntry, isSceneNode, runWithJournal, type JournalWriter } from "../journal/journal";
+import {
+  beginEntry,
+  isSceneNode,
+  runWithJournal,
+  safeRead,
+  type JournalWriter,
+} from "../journal/journal";
 import { createJournalStore, type JournalStore } from "../journal/store";
 import { createSandbox, type Recorder } from "./figma-proxy";
 
@@ -37,39 +45,49 @@ export function notJournaledHint(checkpoint: string | null): string {
     : "Some changes are not journaled — no checkpoint was taken, so revert cannot undo them.";
 }
 
-function safeRead(node: any, prop: string): unknown {
-  try {
-    return node[prop];
-  } catch {
-    return undefined;
-  }
-}
-
 interface ExecuteRecorder extends Recorder {
   /** Listen to a page's nodechange (once per page). */
   listen(page: any): void;
-  /** Stop taking events and flush the "… and N more" marker. Call before commit. */
+  /**
+   * Stop taking events, then hand created/removed to the writer, netting out
+   * ids found in both (Ruling 18), and flush the "… and N more" marker.
+   * Call once, before commit.
+   */
   finish(): void;
   /** Remove every listener (after commit). */
   close(): void;
   hasNotJournaled(): boolean;
 }
 
+interface NodeInfo {
+  name?: string;
+  type?: string;
+  scene: boolean;
+}
+
 function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
-  const info = new Map<string, { name?: string; type?: string }>();
+  const info = new Map<string, NodeInfo>();
   const notes = new Set<string>();
   let overflow = 0;
   let closed = false;
   const pages = new Map<any, (event: any) => void>();
+  const created: string[] = [];
+  const removed = new Map<string, BaseNode>();
 
-  function remember(node: any): void {
-    if (!node || typeof node.id !== "string" || info.has(node.id)) return;
-    const name = safeRead(node, "name");
+  /** Capture name/type/scene while the node is readable; keep earlier values otherwise. */
+  function remember(node: any, scene?: boolean): void {
+    if (!node || typeof node.id !== "string") return;
     const type = safeRead(node, "type");
-    info.set(node.id, {
-      name: typeof name === "string" ? name : undefined,
-      type: typeof type === "string" ? type : undefined,
-    });
+    if (typeof type === "string") {
+      const name = safeRead(node, "name");
+      info.set(node.id, {
+        name: typeof name === "string" ? name : undefined,
+        type,
+        scene: scene ?? isSceneNode(node),
+      });
+    } else if (!info.has(node.id)) {
+      info.set(node.id, { scene: scene === true });
+    }
   }
 
   function note(what: string): void {
@@ -79,17 +97,22 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
     else overflow++;
   }
 
-  /** A removed scene node: only `id` is safe to read; fall back to what was seen earlier. */
-  function removedStub(node: any): BaseNode {
+  function addCreated(id: string): void {
+    if (created.indexOf(id) === -1) created.push(id);
+  }
+
+  /** A removed scene node: only `id` is safe to read; use what was captured earlier. */
+  function addRemoved(node: any): void {
+    if (removed.has(node.id)) return;
     const known = info.get(node.id);
-    const name = safeRead(node, "name");
-    const type = safeRead(node, "type");
-    return {
+    const name = known?.name ?? safeRead(node, "name");
+    const type = known?.type ?? safeRead(node, "type");
+    removed.set(node.id, {
       id: node.id,
-      name: typeof name === "string" ? name : (known?.name ?? ""),
-      type: typeof type === "string" ? type : (known?.type ?? "UNKNOWN"),
+      name: typeof name === "string" ? name : "",
+      type: typeof type === "string" ? type : "UNKNOWN",
       parent: null,
-    } as unknown as BaseNode;
+    } as unknown as BaseNode);
   }
 
   function onNodeChange(event: any): void {
@@ -97,10 +120,12 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
     for (const change of event.nodeChanges) {
       if (!change || typeof change.id !== "string" || change.origin === "REMOTE") continue;
       if (change.type === "CREATE") {
-        remember(change.node);
-        writer.created(change.id);
+        // nodechange reports scene nodes of the page only.
+        if (change.node) remember(change.node, true);
+        addCreated(change.id);
       } else if (change.type === "DELETE") {
-        writer.removed(removedStub(change.node ?? { id: change.id }));
+        // A DELETE'd node is already removed: only its id is safe to read.
+        addRemoved({ id: change.id });
       }
     }
   }
@@ -127,23 +152,28 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
         note(safeRead(node, "type") === "PAGE" ? "page creation" : `created ${id}`);
         return;
       }
+      if (node) remember(node, true);
+      addCreated(id);
+    },
+    beforeRemove(node) {
       remember(node);
-      writer.created(id);
     },
     removed(n) {
       const node = n as any;
       if (!node || typeof node.id !== "string") return;
-      if (!("parent" in node)) {
-        note(`removed ${node.id}`);
-        return;
-      }
-      const type = safeRead(node, "type");
+      const known = info.get(node.id);
+      const type = known?.type ?? safeRead(node, "type");
       if (type === "DOCUMENT") return;
       if (type === "PAGE") {
         note("page removal");
         return;
       }
-      writer.removed(removedStub(node));
+      // Styles and other non-scene objects (Ruling 9).
+      if (!(known ? known.scene : "parent" in node)) {
+        note(`removed ${node.id}`);
+        return;
+      }
+      addRemoved(node);
     },
     untracked(node, what) {
       note(`${what} on ${node.id}`);
@@ -151,8 +181,11 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
     pageLoaded: listen,
     listen,
     finish() {
+      if (closed) return;
       // Events after this point belong to no entry (the commit follows).
       closed = true;
+      for (const id of created) if (!removed.has(id)) writer.created(id);
+      for (const [id, stub] of removed) if (created.indexOf(id) === -1) writer.removed(stub);
       if (overflow > 0) writer.notJournaled(`… and ${overflow} more`);
       overflow = 0;
     },
@@ -190,29 +223,27 @@ function withTimeout<T>(p: Promise<T>, timeout: number): Promise<T> {
   );
 }
 
-/** Attach journal fields: merged into a plain-object result, else `{ result, ... }`. */
-function withMeta(value: unknown, meta: Record<string, unknown>): unknown {
-  if (Object.keys(meta).length === 0) return value;
-  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    return { ...(value as object), ...meta };
-  }
-  return { result: value, ...meta };
+export interface ExecuteOutcome {
+  /** The script's serialized return value, never reshaped (Ruling 17). */
+  value: unknown;
+  /** Journal fields sent beside the value: journal_entry, _hint, journal_error. */
+  meta: Record<string, string>;
 }
 
 /**
- * Run execute_figma code. Resolves to the serialized result (plus
- * journal_entry / _hint / journal_error); rejects with the code's error, whose
- * message names the partial journal entry when one was saved.
+ * Run execute_figma code. Resolves to the serialized value plus journal meta;
+ * rejects with the code's error, whose message names the partial journal entry
+ * when one was saved (and carries the not-journaled hint when relevant).
  */
 export async function runExecute(
   real: PluginAPI,
   req: ExecuteRequest,
   deps: ExecuteDeps = {}
-): Promise<unknown> {
+): Promise<ExecuteOutcome> {
   if (req.readOnly === true) {
     const sandbox = createSandbox(real, { readOnly: true, allowFocus: false });
     const value = await withTimeout(req.run(sandbox.figma), req.timeout);
-    return safeSerialize(sandbox.unwrap(value));
+    return { value: safeSerialize(sandbox.unwrap(value)), meta: {} };
   }
 
   const checkpoint = deps.checkpoint ?? null;
@@ -226,23 +257,35 @@ export async function runExecute(
   recorder.listen(real.currentPage);
 
   try {
-    const run = await runWithJournal(writer, store, async () => {
-      try {
-        return await withTimeout(req.run(sandbox.figma), req.timeout);
-      } finally {
-        // nodechange is batched: let pending events arrive before commit.
-        await Promise.resolve();
-        await Promise.resolve();
-        recorder.finish();
+    let run;
+    try {
+      run = await runWithJournal(writer, store, async () => {
+        try {
+          return await withTimeout(req.run(sandbox.figma), req.timeout);
+        } finally {
+          // nodechange is batched: let pending events arrive before commit.
+          await Promise.resolve();
+          await Promise.resolve();
+          recorder.finish();
+        }
+      });
+    } catch (err) {
+      if (recorder.hasNotJournaled() && err instanceof Error) {
+        try {
+          err.message = `${err.message} ${notJournaledHint(checkpoint)}`;
+        } catch {
+          // a frozen error keeps its own message
+        }
       }
-    });
-    const meta: Record<string, unknown> = {};
+      throw err;
+    }
+    const meta: Record<string, string> = {};
     if (run.entry) {
       meta.journal_entry = run.entry.id;
       if (recorder.hasNotJournaled()) meta._hint = notJournaledHint(checkpoint);
     }
     if (run.journalError) meta.journal_error = run.journalError;
-    return withMeta(safeSerialize(sandbox.unwrap(run.result)), meta);
+    return { value: safeSerialize(sandbox.unwrap(run.result)), meta };
   } finally {
     recorder.close();
   }

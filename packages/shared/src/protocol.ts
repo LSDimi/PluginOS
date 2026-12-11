@@ -33,6 +33,12 @@ export interface ResultMessage {
   success: boolean;
   result?: unknown;
   error?: string;
+  /**
+   * execute_figma only: journal fields (`journal_entry`, `_hint`,
+   * `journal_error`) sent beside `result` so the script's value is never
+   * reshaped (Ruling 17).
+   */
+  meta?: Record<string, unknown>;
 }
 
 export type EditorType = "figma" | "figjam" | "slides" | "buzz" | "dev";

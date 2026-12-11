@@ -21,6 +21,12 @@ export interface Recorder {
   created(id: string, node?: BaseNode): void;
   removed(node: BaseNode): void;
   /**
+   * Called right before a node's remove(), while its props are still readable
+   * (real Figma only allows reading `id` afterwards). removed() follows only if
+   * the remove succeeded.
+   */
+  beforeRemove?(node: BaseNode): void;
+  /**
    * A write the journal cannot record (execute_figma): a property outside
    * JOURNALED_PROPS (`what` = prop name) or a write method without a known
    * effect on journaled props (`what` = "<method>()"). Called after the write.
@@ -252,6 +258,7 @@ export function createSandbox(
       if (kind === "node" && recorder) {
         const touched = METHOD_TOUCHES[name];
         if (touched) for (const p of touched) recordBefore(target, p);
+        if (name === "remove" && recorder.beforeRemove) recorder.beforeRemove(target as BaseNode);
       }
       let result = fn.apply(target, args.map(unwrapArg));
       // Only after the real remove() succeeded: a throwing remove records nothing.
