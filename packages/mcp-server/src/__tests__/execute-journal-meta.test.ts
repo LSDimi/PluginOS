@@ -113,4 +113,18 @@ describe("execute_figma journal meta (Ruling 17)", () => {
     expect(Array.isArray(payload.lint)).toBe(true);
     expect(payload.journal_entry).toBe("s1/1");
   });
+
+  it("forwards a string _note beside result and keeps lint", async () => {
+    const client = await setupClient(
+      createMockBridge({ result: 1, meta: { _note: "no checkpoint (saving a version failed)" } })
+    );
+    const res = (await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "return 1;" },
+    })) as ToolResult;
+    const payload = JSON.parse(res.content[0].text);
+    expect(payload.result).toBe(1);
+    expect(payload._note).toBe("no checkpoint (saving a version failed)");
+    expect(Array.isArray(payload.lint)).toBe(true);
+  });
 });

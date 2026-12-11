@@ -82,7 +82,7 @@ function withNote(result: unknown, note: string | undefined): unknown {
  * resolves its file through the session's own target (spec 6.3), so two
  * sessions on one bridge never write to each other's file.
  */
-const JOURNAL_META_KEYS = ["journal_entry", "_hint", "journal_error"] as const;
+const JOURNAL_META_KEYS = ["journal_entry", "_hint", "journal_error", "_note"] as const;
 
 /** execute_figma journal fields from the plugin's result meta (Ruling 17); other keys are dropped. */
 function journalMeta(meta: unknown): Record<string, string> {

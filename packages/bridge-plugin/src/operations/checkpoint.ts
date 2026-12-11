@@ -16,6 +16,7 @@ registerOperation({
     returns: "{ checkpoint: string } | { checkpoint: null, error, _hint }",
   },
   async execute(ctx: OperationContext) {
+    // Deliberately ignores PLUGINOS_CHECKPOINTS=off: the user asked for this one explicitly.
     const title = await ensureCheckpoint(ctx.session, "checkpoint", { enabled: true, force: true });
     if (!title) {
       return {
