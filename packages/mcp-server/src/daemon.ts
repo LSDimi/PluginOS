@@ -25,6 +25,7 @@ import {
 } from "./control/handover.js";
 import type { HandoverState } from "./agent/protocol.js";
 import { getPackageVersion } from "./version.js";
+import { PlanStore } from "./plans.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -51,6 +52,8 @@ export interface DaemonOptions {
   /** Sessions carried over from the previous daemon by a handover; their
    *  shims re-attach by sessionId and keep their sticky targets. */
   importSessions?: HandoverState["sessions"];
+  /** Plans carried over by a handover (they keep their age). */
+  importPlans?: HandoverState["plans"];
 }
 
 export interface DaemonHandle {
@@ -131,6 +134,9 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
   const pluginServer = createHttpServer({ discovery, ui: loadUiContent });
   const sessions = new SessionRegistry();
   sessions.import(opts.importSessions ?? []);
+  // One plan store per daemon, like the write queue.
+  const plans = new PlanStore();
+  plans.import(opts.importPlans ?? []);
   const bridge = new WebSocketPluginBridge({
     httpServer: pluginServer,
     portRange: opts.portRange,
@@ -142,7 +148,9 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
     bridge,
     packageVersion,
     sessions,
-    createDiagnoser({ portRange: opts.portRange, controlPort: opts.controlPort })
+    createDiagnoser({ portRange: opts.portRange, controlPort: opts.controlPort }),
+    undefined,
+    plans
   );
   agentEndpoint.register(controlRouter);
 
@@ -231,6 +239,7 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
   const coordinator = new HandoverCoordinator({
     isIdle: () => agentEndpoint.isIdle(),
     exportState: () => sessions.export(),
+    exportPlans: () => plans.export(),
     closeListeners: async () => {
       stopListening(controlServer);
       stopListening(pluginServer);

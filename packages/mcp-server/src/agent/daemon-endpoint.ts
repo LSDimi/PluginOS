@@ -2,6 +2,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { PLUGINOS_PROTOCOL, type IPluginBridge } from "@pluginos/shared";
 import type { Diagnosis } from "../diagnose/scan.js";
 import { createPluginOSServer } from "../server.js";
+import { PlanStore } from "../plans.js";
 import { WsJsonRpcTransport } from "./ws-json-rpc-transport.js";
 import { isAllowedAgentOrigin, type UpgradeRouter } from "./upgrade-router.js";
 import { compareVersions } from "../control/handover.js";
@@ -64,7 +65,9 @@ export class AgentEndpoint {
     readonly sessions: SessionRegistry = new SessionRegistry(),
     private diagnose?: () => Promise<Diagnosis>,
     /** How long a call waits for a reconnecting target (default 10 s). */
-    private targetWaitMs?: number
+    private targetWaitMs?: number,
+    /** The daemon's plan store, shared by every session (bulk-write plans). */
+    private plans: PlanStore = new PlanStore()
   ) {
     this.wss.on("connection", (ws: WebSocket) => this.handleConnection(ws));
   }
@@ -146,6 +149,7 @@ export class AgentEndpoint {
       getAgentCount: () => this.count,
       diagnose: this.diagnose,
       targetWaitMs: this.targetWaitMs,
+      plans: this.plans,
     });
     const transport = new WsJsonRpcTransport(ws);
     transport.onControl = (msg) => {

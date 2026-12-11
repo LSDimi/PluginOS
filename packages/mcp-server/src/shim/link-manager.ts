@@ -20,7 +20,7 @@ export interface LinkManagerDeps {
   reprobeMs?: number;
   /** Receives the sessions carried over by a handover, before startDaemon()
    *  is called to take the role (the new daemon must import them). */
-  importState?: (sessions: HandoverState["sessions"]) => void;
+  importState?: (sessions: HandoverState["sessions"], plans?: HandoverState["plans"]) => void;
   /** Our hosted daemon handed its role over after stdio closed: nothing is
    *  left for this process to serve. */
   onReleased?: () => void;
@@ -193,7 +193,7 @@ export class LinkManager {
     if (this.handingOver || this.daemon || this.stopped || this.link !== link) return;
     this.handingOver = true;
     try {
-      this.deps.importState?.(state.sessions);
+      this.deps.importState?.(state.sessions, state.plans);
       link.sendControl?.({ type: "HANDOVER_DONE" });
       for (let i = 0; i < HANDOVER_BIND_ATTEMPTS && !this.stopped; i++) {
         const started = await this.deps.startDaemon();

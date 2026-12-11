@@ -79,9 +79,53 @@ export interface OperationManifest {
   defaultScope?: "page" | "selection";
 }
 
+/** What a write would touch, computed without mutating anything (plan-then-apply). */
+export interface OperationPlan {
+  nodeIds: string[];
+  pageIds: string[];
+  summary: string;
+  sample: unknown[];
+}
+
+/** A write is bulk (planned first) above this many nodes... */
+export const BULK_NODE_LIMIT = 25;
+/** ...or above this many pages. */
+export const BULK_PAGE_LIMIT = 1;
+/** How long a plan stays applicable. */
+export const PLAN_TTL_MS = 600_000;
+/** Most sample items a plan returns. */
+export const PLAN_SAMPLE_SIZE = 5;
+
+/** True when a plan must be reviewed before it is applied. */
+export function isBulkPlan(plan: { nodeIds: unknown[]; pageIds: unknown[] }): boolean {
+  return plan.nodeIds.length > BULK_NODE_LIMIT || plan.pageIds.length > BULK_PAGE_LIMIT;
+}
+
+/**
+ * The plugin's answer to a bulk write: `{ _plan }`, nothing changed.
+ * `fingerprint` hashes the current values of the op's `touches` on `nodeIds`;
+ * `nodeFingerprints` holds the per-node hashes so a stale apply can name the
+ * nodes that changed.
+ */
+export interface PlanPayload extends OperationPlan {
+  fingerprint: string;
+  nodeFingerprints: Record<string, string>;
+}
+
+/** `params._apply` of a plan's apply call. */
+export interface PlanApply {
+  fingerprint: string;
+  nodeFingerprints?: Record<string, string>;
+}
+
 export interface OperationExecutor<TContext = unknown> {
   manifest: OperationManifest;
   execute: (ctx: TContext) => Promise<unknown>;
+  /**
+   * Write ops: what `execute` would touch, without mutating. Ops that define
+   * it go through the plan gate (Ruling 1: revert and checkpoint define none).
+   */
+  plan?: (ctx: TContext) => Promise<OperationPlan>;
 }
 
 export interface OperationResult {

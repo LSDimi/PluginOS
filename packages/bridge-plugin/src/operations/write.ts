@@ -1,5 +1,6 @@
 import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
+import { nodesFromIds, planOver } from "./plan-util";
 
 // --- create_frame ---
 // Also the props the op records in the journal (all but "create").
@@ -53,6 +54,15 @@ registerOperation({
       },
     },
     returns: "{ nodeId, name, summary }",
+  },
+  // One new frame on the current page: never bulk.
+  async plan(ctx: OperationContext) {
+    return {
+      nodeIds: [],
+      pageIds: [ctx.figma.currentPage.id],
+      summary: "Create 1 frame on 1 page.",
+      sample: [{ name: ctx.params.name }],
+    };
   },
   async execute(ctx: OperationContext) {
     var { params, figma, hexToRgb, journal } = ctx;
@@ -139,6 +149,12 @@ registerOperation({
     },
     returns: "{ updated, failed, summary }",
   },
+  async plan(ctx: OperationContext) {
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return "fills" in n;
+    });
+    return planOver(ctx, targets, "Set fills on", "nodes");
+  },
   async execute(ctx: OperationContext) {
     var { params, figma, hexToRgb } = ctx;
     var { r, g, b } = hexToRgb(params.color as string);
@@ -196,6 +212,12 @@ registerOperation({
     },
     returns: "{ updated, failed, summary }",
   },
+  async plan(ctx: OperationContext) {
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return n.type === "TEXT";
+    });
+    return planOver(ctx, targets, "Set text on", "text nodes");
+  },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
     var updated = 0;
@@ -251,6 +273,12 @@ registerOperation({
     },
     returns: "{ moved, summary }",
   },
+  async plan(ctx: OperationContext) {
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return "x" in n;
+    });
+    return planOver(ctx, targets, "Move", "nodes");
+  },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
     var moved = 0;
@@ -290,6 +318,12 @@ registerOperation({
     },
     returns: "{ resized, summary }",
   },
+  async plan(ctx: OperationContext) {
+    var targets = nodesFromIds(ctx).filter(function (n) {
+      return "resize" in n;
+    });
+    return planOver(ctx, targets, "Resize", "nodes");
+  },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
     var resized = 0;
@@ -325,6 +359,9 @@ registerOperation({
       node_ids: { type: "string[]", required: true, description: "Array of node IDs to delete" },
     },
     returns: "{ deleted, not_found, summary }",
+  },
+  async plan(ctx: OperationContext) {
+    return planOver(ctx, nodesFromIds(ctx), "Delete", "nodes");
   },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;
@@ -366,6 +403,11 @@ registerOperation({
       new_name: { type: "string", required: false, description: "Name for the clone" },
     },
     returns: "{ cloneId, cloneName, summary }",
+  },
+  async plan(ctx: OperationContext) {
+    var node = await ctx.figma.getNodeByIdAsync(ctx.params.node_id as string);
+    var source = node && node.type !== "DOCUMENT" && node.type !== "PAGE" ? [node] : [];
+    return planOver(ctx, source, "Clone", "node");
   },
   async execute(ctx: OperationContext) {
     var { params, figma } = ctx;

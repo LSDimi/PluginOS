@@ -1,17 +1,10 @@
-import { getOperation, listOperations } from "./operations/index";
-import {
-  createOperationContextAsync,
-  NO_SESSION,
-  resolvePageTarget,
-  withEmptyPageHint,
-} from "./operations/context";
-import { safeSerialize } from "./utils/serializer";
+import { listOperations } from "./operations/index";
+import { NO_SESSION } from "./operations/context";
+import { dispatchRunOperation } from "./dispatch";
 import { handleOpenExternal } from "./handlers/open-external";
 import { getPat, setPat, clearPat } from "./utils/pat";
 import { createStatusReporter } from "./status";
 import { runExecute } from "./sandbox/execute";
-import { beginEntry, runWithJournal, shouldJournal } from "./journal/journal";
-import { createJournalStore } from "./journal/store";
 import { addNoCheckpointNote, ensureCheckpoint } from "./journal/checkpoint";
 
 // Show the UI (which handles WebSocket)
@@ -99,9 +92,6 @@ figma.ui.onmessage = async (msg: any) => {
   }
 };
 
-const BACKGROUND_SELECTION_NOTE =
-  'This file is in a background tab; the selection may be stale. Prefer node_ids or scope: "page".';
-
 async function handleServerMessage(msg: any): Promise<void> {
   const { id, type } = msg;
 
@@ -116,83 +106,9 @@ async function handleServerMessage(msg: any): Promise<void> {
         return;
       }
 
-      const handler = getOperation(operation);
-      if (!handler) {
-        sendResult(id, false, undefined, `Unknown operation: '${operation}'`);
-        return;
-      }
-
-      const opParams = params || {};
-
-      // Resolve an explicit page target (page_name/page_id) without moving the
-      // viewport. Not-found returns a value, not a throw.
-      const pageRes = await resolvePageTarget(opParams, figma);
-      if (pageRes && pageRes.error) {
-        sendResult(id, true, { error: pageRes.error, available_pages: pageRes.available_pages });
-        return;
-      }
-
-      // Journaled write ops record before/after values through ctx.journal
-      // (Ruling 2: ops with `journaled: false` and dry runs are not wrapped).
-      // A journaled write first ensures the session's checkpoint (once per
-      // session per file); a failed or disabled checkpoint never blocks it.
-      const session = msg.session ?? NO_SESSION;
-      const checkpointsOn = msg.checkpoints !== false;
-      const journaled = shouldJournal(handler.manifest, opParams);
-      const checkpoint = journaled
-        ? await ensureCheckpoint(session, handler.manifest.name, {
-            enabled: checkpointsOn,
-            force: false,
-          })
-        : null;
-      const writer = journaled ? beginEntry(session, handler.manifest.name, checkpoint) : undefined;
-
-      const startTime = Date.now();
-      const ctx = await createOperationContextAsync(
-        opParams,
-        handler.manifest.defaultScope ?? "page",
-        {
-          opName: handler.manifest.name,
-          preResolvedNodes: pageRes ? pageRes.nodes : undefined,
-          session: msg.session,
-          journal: writer,
-        }
-      );
-      if (ctx.guard) {
-        sendResult(id, true, ctx.guard);
-        return;
-      }
-      const run = await runWithJournal(writer, createJournalStore(figma), () =>
-        handler.execute(ctx)
-      );
-      let result = run.result;
-      const duration = Date.now() - startTime;
-
-      // Warn-on-empty: a page-scope scan that matches 0 nodes is almost always
-      // the wrong page (e.g. currentPage drifted). Surface a hint instead of a
-      // silent clean pass.
-      const scope =
-        typeof opParams.scope === "string"
-          ? opParams.scope
-          : (handler.manifest.defaultScope ?? "page");
-      result = withEmptyPageHint(result, {
-        usedPageScope: pageRes != null || scope === "page",
-        pageName: pageRes ? pageRes.pageName : undefined,
-        nodeCount: ctx.nodes.length,
-        missingCount: ctx.missing.length,
-      });
-
-      let out: object = { ...(safeSerialize(result) as object), _duration_ms: duration };
-      if (ctx.missing.length > 0) out = { ...out, missing_node_ids: ctx.missing };
-      if (run.entry) out = { ...out, journal_entry: run.entry.id };
-      if (run.journalError) out = { ...out, journal_error: run.journalError };
-      if (status.isHidden() && scope === "selection" && !opParams.node_ids) {
-        out = { ...out, _note: BACKGROUND_SELECTION_NOTE };
-      }
-      if (journaled && checkpointsOn && !checkpoint) {
-        out = { ...out, _note: addNoCheckpointNote((out as any)._note) };
-      }
-      sendResult(id, true, out);
+      const out = await dispatchRunOperation(msg, { isHidden: () => status.isHidden() });
+      if (out.success) sendResult(id, true, out.result);
+      else sendResult(id, false, undefined, out.error);
     } else if (type === "execute") {
       const { code, timeout } = msg;
       // Agent code sees the sandbox proxy under the name `figma`: focus calls

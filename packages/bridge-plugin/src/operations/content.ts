@@ -1,5 +1,6 @@
 import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
+import { loadPagesOf, planOver } from "./plan-util";
 
 var LOREM =
   "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.";
@@ -37,6 +38,16 @@ registerOperation({
       },
     },
     returns: "{ populated, summary }",
+  },
+  async plan(ctx: OperationContext) {
+    await loadPagesOf(ctx.figma, ctx.nodes);
+    var pattern = ctx.params.name_pattern
+      ? new RegExp(ctx.params.name_pattern as string, "i")
+      : null;
+    var targets = ctx.nodes.filter(function (n) {
+      return n.type === "TEXT" && (!pattern || pattern.test(n.name));
+    });
+    return planOver(ctx, targets, "Populate", "text nodes");
   },
   async execute(ctx: OperationContext) {
     var { nodes, params, figma } = ctx;
