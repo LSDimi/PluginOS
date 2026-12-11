@@ -5,6 +5,10 @@ describe("SERVER_INSTRUCTIONS", () => {
   it("fits the budget", () => {
     expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(2500);
   });
+  it("routes list_operations categories-first, never 'once per session'", () => {
+    expect(SERVER_INSTRUCTIONS).not.toMatch(/once per session/);
+    expect(SERVER_INSTRUCTIONS).toContain("categories first, then the one category you need");
+  });
   it.each([
     "get_status",
     "list_files",

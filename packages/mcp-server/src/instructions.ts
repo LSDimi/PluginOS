@@ -4,7 +4,7 @@
  */
 export const SERVER_INSTRUCTIONS = `PluginOS drives Figma through a bridge plugin.
 
-Tool routing: call get_status first to confirm the bridge is connected. Then use list_operations (once per session, categories first), run_operation to execute an operation, and execute_figma only when no operation fits. Avoid raw mcp__Figma__* tools; use them only on no_operation_available when execute_figma cannot do the job, or for Code Connect.
+Tool routing: call get_status first to confirm the bridge is connected. Then use list_operations (categories first, then the one category you need; don't repeat calls), run_operation to execute an operation, and execute_figma only when no operation fits. Avoid raw mcp__Figma__* tools; use them only on no_operation_available when execute_figma cannot do the job, or for Code Connect.
 
 Targeting: pick the file by name with list_files {use: "<name>"} (sticky) or file: "<name>" on run_operation/execute_figma. Pass file on writes; match a pasted Figma URL by name via list_files. With several files open and no target, writes ask or error and reads use the most recent file. Never write to a file the user did not choose. Cross-file operations are unsupported.
 

@@ -17,7 +17,7 @@ The server's instructions carry the targeting, scope, confirm, hint and safe-wri
 
 ## Don'ts
 
-- Call `list_operations` at most once per session; `references/operations.md` is canonical.
+- Call `list_operations` categories first, then the one category you need; don't repeat calls. `references/operations.md` is canonical.
 - Don't chain more than 3 ops without a user-visible checkpoint.
 - Don't use `execute_figma` when a registered op fits.
 
