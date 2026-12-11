@@ -19,12 +19,23 @@ describe("execute: page-not-loaded error rewrite", () => {
       `throw new Error("Cannot access children on a page that has not been explicitly loaded. Call loadAsync() first.");`
     );
     expect(r.success).toBe(false);
-    expect(r.error).toBe(NOT_LOADED);
+    expect(r.error!.startsWith(NOT_LOADED)).toBe(true);
+    expect(r.error).toContain(
+      "(original: Cannot access children on a page that has not been explicitly loaded. Call loadAsync() first.)"
+    );
   });
 
   it("rewrites a loadAsync() mention", async () => {
     const r = await exec(`throw new Error("Please call page.loadAsync() before findAll");`);
-    expect(r.error).toBe(NOT_LOADED);
+    expect(r.error!.startsWith(NOT_LOADED)).toBe(true);
+    expect(r.error).toContain("(original: Please call page.loadAsync() before findAll)");
+  });
+
+  it("keeps only the first line, capped at 200 chars", async () => {
+    const r = await exec(`throw new Error("loadAsync() " + "x".repeat(300) + "\\nsecond line");`);
+    expect(r.error!.startsWith(NOT_LOADED)).toBe(true);
+    expect(r.error).not.toContain("second line");
+    expect(r.error!.length).toBeLessThan(NOT_LOADED.length + 220);
   });
 
   it("leaves other errors untouched", async () => {

@@ -52,11 +52,11 @@ const PAGE_NOT_LOADED_RE = /has not been explicitly loaded|loadAsync\(\)/;
 const PAGE_NOT_LOADED_TEXT =
   "PLUGINOS_PAGE_NOT_LOADED: that page isn't loaded yet. Call 'await page.loadAsync()' first, or use 'await PluginOS.pageByName(name)' / 'await PluginOS.allPages()'.";
 
-/** Figma's raw "page not loaded" errors become one actionable code. */
+/** Figma's raw "page not loaded" errors become one actionable code; the original first line is kept. */
 function rewritePageError(message: string): string {
-  return PAGE_NOT_LOADED_RE.test(message) && !message.startsWith("PLUGINOS_")
-    ? PAGE_NOT_LOADED_TEXT
-    : message;
+  if (!PAGE_NOT_LOADED_RE.test(message) || message.startsWith("PLUGINOS_")) return message;
+  const original = message.split("\n")[0].slice(0, 200);
+  return `${PAGE_NOT_LOADED_TEXT} (original: ${original})`;
 }
 
 /** The `execute` message: sandboxed, focus-guarded, journaled, checkpointed. */
