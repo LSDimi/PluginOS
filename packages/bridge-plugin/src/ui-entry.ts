@@ -7,7 +7,13 @@ import { connectWithHello, readHello, type HelloInfo } from "./ui/connect";
 import { copyText } from "./ui/clipboard";
 import { discoverDaemons } from "./discovery";
 import { answerPing, serverErrorText, startVisibilityReporting } from "./ui/presence";
-import { renderUI, formatElapsed, type AppState } from "./ui/render-ui";
+import {
+  renderUI,
+  renderSessions,
+  formatElapsed,
+  type AppState,
+  type SessionsPayload,
+} from "./ui/render-ui";
 import { nextReconnectDelay, shouldShowConnecting, BACKOFF_WINDOW_MS } from "./ui/reconnect-policy";
 import {
   VERSION,
@@ -36,6 +42,20 @@ let cachedOpsCount: number | undefined;
 let cachedOpsNames: string[] | undefined;
 let currentState: AppState = { kind: "disconnected" };
 let elapsedTimer: number | null = null;
+let lastSessions: SessionsPayload | null = null;
+let sessionsTimer: number | null = null;
+
+/** Draw the session rows; the footer's relative time refreshes every 30 s while shown. */
+function showSessions(payload: SessionsPayload | null): void {
+  lastSessions = payload;
+  renderSessions(payload, cachedFileName);
+  if (payload?.lastEdit && sessionsTimer === null) {
+    sessionsTimer = window.setInterval(() => renderSessions(lastSessions, cachedFileName), 30_000);
+  } else if (!payload?.lastEdit && sessionsTimer !== null) {
+    window.clearInterval(sessionsTimer);
+    sessionsTimer = null;
+  }
+}
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -382,6 +402,13 @@ function attachSocketHandlers(socket: WebSocket, port: number): void {
       recordHistory({ op: "server", status: "error", durationMs: 0, params: {}, error: text });
       return;
     }
+    if (msg?.type === "SESSIONS") {
+      // Local display only, never forwarded to code.ts.
+      if (Array.isArray(msg.sessions)) {
+        showSessions({ sessions: msg.sessions, lastEdit: msg.lastEdit ?? null });
+      }
+      return;
+    }
     if (msg?.type === "OP_START") {
       showRunning(true, msg.op, msg.params);
       // OP_START/OP_END are local-only telemetry, never forwarded to code.ts.
@@ -404,6 +431,7 @@ function attachSocketHandlers(socket: WebSocket, port: number): void {
 
   socket.addEventListener("close", () => {
     if (activeSocket === socket) activeSocket = null;
+    showSessions(null);
     parent.postMessage({ pluginMessage: { type: "ws-disconnected" } }, "*");
     if (currentState.kind !== "mismatch") setStatus("connecting", "Reconnecting…");
     scheduleReconnect();
@@ -460,6 +488,7 @@ function attachPluginMessageListener(): void {
     if (!msg) return;
     if (msg.type === "FILE_NAME") {
       cachedFileName = msg.name ?? "—";
+      if (lastSessions) renderSessions(lastSessions, cachedFileName);
       if (currentState.kind === "connected") {
         setState({ ...currentState, file: { ...currentState.file, name: cachedFileName } });
       }

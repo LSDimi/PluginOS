@@ -118,13 +118,25 @@ export function isDiscoveryInfo(x: unknown): x is DiscoveryInfo {
   );
 }
 
+/**
+ * Who is attached to the daemon, sent to each file's socket (targetsThisFile
+ * is computed per file). `activity` is the running op's name, else "idle".
+ * Older plugin builds ignore the unknown type.
+ */
+export interface SessionsMessage {
+  type: "SESSIONS";
+  sessions: Array<{ label: string; targetsThisFile: boolean; activity: string | null }>;
+  lastEdit: { label: string; at: string; revertable: boolean } | null;
+}
+
 export type ServerToPluginMessage =
   | RunOperationMessage
   | ExecuteMessage
   | ServerHello
   | RestampMessage
   | PingMessage
-  | ErrorMessage;
+  | ErrorMessage
+  | SessionsMessage;
 export type PluginToServerMessage = ResultMessage | StatusMessage | RestampedMessage | PongMessage;
 export type ProtocolMessage = ServerToPluginMessage | PluginToServerMessage;
 

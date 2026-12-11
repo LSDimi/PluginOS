@@ -63,6 +63,10 @@
       .x { color: var(--po-error); }
       .activity-empty { font-size: 11.5px; color: var(--po-text-muted); padding: 6px 0; }
 
+      .session-row { font-size: 11.5px; line-height: 1.7; color: var(--po-text-sub); overflow-wrap: anywhere; }
+      .session-row.targets { color: var(--po-text); }
+      #last-edit { font-size: 11px; margin-top: 6px; color: var(--po-text-muted); }
+
       .running-card { background: var(--po-accent-soft); border: 1px solid var(--po-border); border-radius: var(--po-radius); padding: 14px; }
       .running-op { font-family: var(--po-font-mono); font-size: 13px; font-weight: 500; margin-bottom: 4px; color: var(--po-accent); }
       .running-params { font-family: var(--po-font-mono); font-size: 11px; margin-bottom: 12px; opacity: .7; color: var(--po-text); }
@@ -223,6 +227,12 @@
           <summary><strong>Operations</strong> &nbsp; <span id="ops-count">—</span></summary>
           <div id="ops-list" class="mono" style="margin-top: 6px; max-height: 180px; overflow-y: auto; font-size: 11px; line-height: 1.7; opacity: 0.8;"></div>
         </details>
+      </div>
+
+      <div id="sessions-block" hidden>
+        <div class="divider"></div>
+        <div id="session-rows"></div>
+        <div id="last-edit" hidden></div>
       </div>
 
       <div id="running-block" hidden>

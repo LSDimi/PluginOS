@@ -11,6 +11,7 @@ import type {
   FileInfo,
   ServerHello,
   ErrorMessage,
+  SessionsMessage,
 } from "@pluginos/shared";
 import { parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { describeFiles, NO_PLUGIN_TEXT, notConnectedText } from "./targeting.js";
@@ -73,6 +74,13 @@ export class WebSocketPluginBridge implements IPluginBridge {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   /** Last time each socket said anything (any message counts as alive). */
   private lastSeen = new Map<WebSocket, number>();
+  /** Running op names per session id, oldest first (the panel shows the newest). */
+  private running = new Map<string, string[]>();
+  /** Last committed journal entry per file, for the panel footer. */
+  private lastEdits = new Map<string, NonNullable<SessionsMessage["lastEdit"]>>();
+  /** Last SESSIONS frame sent per socket: identical frames are skipped. */
+  private lastSessionsFrame = new WeakMap<WebSocket, string>();
+  private broadcastScheduled = false;
 
   constructor(options?: WebSocketServerOptions) {
     this.options = {
@@ -81,6 +89,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
     this.heartbeatMs = options?.heartbeatMs ?? 30_000;
     this.staleAfterMs = options?.staleAfterMs ?? 120_000;
     this.registry = options?.registry ?? null;
+    this.registry?.onChange(() => this.scheduleSessionsBroadcast());
     this.httpServer = options?.httpServer ?? null;
     if (this.httpServer) {
       this.router = new UpgradeRouter(this.httpServer);
@@ -293,6 +302,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
             editorType: status.editorType ?? "figma",
             background: status.visibility === "hidden",
           });
+          this.scheduleSessionsBroadcast();
         }
       });
 
@@ -312,6 +322,72 @@ export class WebSocketPluginBridge implements IPluginBridge {
         }
       });
     });
+  }
+
+  /** One frame per burst: changes in the same tick share a broadcast. */
+  private scheduleSessionsBroadcast(): void {
+    if (this.broadcastScheduled) return;
+    this.broadcastScheduled = true;
+    queueMicrotask(() => {
+      this.broadcastScheduled = false;
+      this.broadcastSessions();
+    });
+  }
+
+  private broadcastSessions(): void {
+    const sessions = this.registry?.list() ?? [];
+    for (const f of this.files.values()) {
+      if (f.ws.readyState !== WebSocket.OPEN) continue;
+      const msg: SessionsMessage = {
+        type: "SESSIONS",
+        sessions: sessions.map((s) => ({
+          label: s.label,
+          targetsThisFile: s.targetFileId === f.fileId,
+          activity: this.running.get(s.id)?.at(-1) ?? "idle",
+        })),
+        lastEdit: this.lastEdits.get(f.fileId) ?? null,
+      };
+      const frame = JSON.stringify(msg);
+      if (this.lastSessionsFrame.get(f.ws) === frame) continue;
+      this.lastSessionsFrame.set(f.ws, frame);
+      try {
+        f.ws.send(frame);
+      } catch {
+        // socket closing: the next status or reconnect resends
+      }
+    }
+  }
+
+  /** Mark `name` as running for the session until `fn` settles (reads and writes both count). */
+  private async tracked<T>(sessionId: string, name: string, fn: () => Promise<T>): Promise<T> {
+    if (!sessionId) return fn();
+    const list = this.running.get(sessionId) ?? [];
+    list.push(name);
+    this.running.set(sessionId, list);
+    this.scheduleSessionsBroadcast();
+    try {
+      return await fn();
+    } finally {
+      const i = list.indexOf(name);
+      if (i >= 0) list.splice(i, 1);
+      if (list.length === 0) this.running.delete(sessionId);
+      this.scheduleSessionsBroadcast();
+    }
+  }
+
+  /**
+   * A journal commit shows in the result (`journal_entry`, beside `result` for
+   * execute_figma, or in a failed run's partial note). The result does not
+   * say whether the entry was truncated, so it counts as revertable.
+   */
+  private noteJournalCommit(fileKey: string, label: string, r: ResultMessage): void {
+    const inResult = (r.result as { journal_entry?: unknown } | null | undefined)?.journal_entry;
+    const inMeta = r.meta?.journal_entry;
+    const inError = r.error ? /journal_entry (\S+?)[,)]/.exec(r.error)?.[1] : undefined;
+    const id = [inResult, inMeta, inError].find((v) => typeof v === "string" && v !== "");
+    if (!id) return;
+    this.lastEdits.set(fileKey, { label, at: new Date().toISOString(), revertable: true });
+    this.scheduleSessionsBroadcast();
   }
 
   isConnected(fileId?: string): boolean {
@@ -382,14 +458,25 @@ export class WebSocketPluginBridge implements IPluginBridge {
     kind: "read" | "write" = "read",
     signal?: AbortSignal
   ): Promise<ResultMessage> {
-    if (kind === "read") return this.dispatch(message, timeout, fileId);
+    const s = (message as RunOperationMessage | ExecuteMessage).session;
+    const name =
+      message.type === "execute"
+        ? "execute_figma"
+        : ((message as RunOperationMessage).operation ?? message.type);
+    const sessionId = s?.id ?? "";
+    if (kind === "read")
+      return this.tracked(sessionId, name, () => this.dispatch(message, timeout, fileId));
     // Queue key: the named file, else the lone connected one (dispatch rejects otherwise).
     const key = fileId ?? (this.files.size === 1 ? [...this.files.keys()][0]! : "");
-    const s = (message as RunOperationMessage | ExecuteMessage).session;
     const { value, note } = await this.writeQueue.run(
       key,
-      { id: s?.id ?? "", label: s?.label ?? "" },
-      () => this.dispatch(message, timeout, fileId),
+      { id: sessionId, label: s?.label ?? "" },
+      () =>
+        this.tracked(sessionId, name, async () => {
+          const r = await this.dispatch(message, timeout, fileId);
+          this.noteJournalCommit(key, s?.label ?? "", r);
+          return r;
+        }),
       { signal, waitMs: timeout, succeeded: (r) => r.success }
     );
     return note ? { ...value, queueNote: note } : value;
