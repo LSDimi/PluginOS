@@ -12,6 +12,7 @@ import type { FileInfo, IPluginBridge, PlanPayload } from "@pluginos/shared";
 import { WriteNotStartedError } from "./write-queue.js";
 import { PlanStore, type Plan } from "./plans.js";
 import { wrapScript, PRELUDE_VERSION } from "./prelude/index.js";
+import { getPackageVersion } from "./version.js";
 import { runLint } from "./lint/index.js";
 import type { Session, SessionRegistry } from "./sessions/session-registry.js";
 import type { Diagnosis } from "./diagnose/scan.js";
@@ -77,19 +78,40 @@ function planOf(result: unknown): PlanPayload | null {
 /** Sessions that already got the one-time `_warning`. */
 const warnedSessions = new WeakSet<Session>();
 
-/** Attach `_warning` to a tool result: into a JSON object payload, else as an extra text item. */
-function withWarning(result: ToolText, warning: string): ToolText {
+/** An MCP tool result. Image items are used by later tasks. */
+export type ToolResult = {
+  content: Array<
+    { type: "text"; text: string } | { type: "image"; data: string; mimeType: string }
+  >;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+};
+
+/** A successful result: the object as structuredContent plus a compact JSON text mirror. */
+export function okResult(obj: Record<string, unknown>): ToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(obj) }], structuredContent: obj };
+}
+
+export function errorResult(text: string): ToolResult {
+  return { content: [{ type: "text" as const, text }], isError: true };
+}
+
+/** A failed result whose payload is a JSON object (kept as structuredContent too). */
+function failObject(obj: Record<string, unknown>): ToolResult {
+  return { ...okResult(obj), isError: true };
+}
+
+/** Attach `_warning` to a tool result: into structuredContent and the text mirror, else as an extra text item. */
+function withWarning(result: ToolResult, warning: string): ToolResult {
+  const sc = result.structuredContent;
   const first = result.content[0];
-  if (first && first.type === "text") {
-    try {
-      const parsed: unknown = JSON.parse(first.text);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const text = JSON.stringify({ ...(parsed as object), _warning: warning }, null, 2);
-        return { ...result, content: [{ type: "text", text }, ...result.content.slice(1)] };
-      }
-    } catch {
-      // not JSON: fall through to an extra item
-    }
+  if (sc && first && first.type === "text") {
+    const next = { ...sc, _warning: warning };
+    return {
+      ...result,
+      structuredContent: next,
+      content: [{ type: "text", text: JSON.stringify(next) }, ...result.content.slice(1)],
+    };
   }
   return {
     ...result,
@@ -97,11 +119,40 @@ function withWarning(result: ToolText, warning: string): ToolText {
   };
 }
 
-type ToolText = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
-
-function errorResult(text: string): ToolText {
-  return { content: [{ type: "text" as const, text }], isError: true };
+/** An object result payload; anything else is wrapped so structuredContent stays an object. */
+function asObject(v: unknown): Record<string, unknown> {
+  return v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : { result: v };
 }
+
+// Only `connected` is required: a status call must never fail on output validation.
+const STATUS_OUTPUT = z
+  .object({
+    connected: z.boolean(),
+    fileId: z.string().nullable().optional(),
+    fileName: z.string().nullable().optional(),
+    currentPage: z.string().nullable().optional(),
+    port: z.number().nullable().optional(),
+    connectedFiles: z.number().optional(),
+    rest: z.string().nullable().optional(),
+    target: z.unknown().optional(),
+    session: z.object({ label: z.string(), target: z.string().nullable() }).optional(),
+    attachedAgents: z.number().optional(),
+    diagnosis: z.unknown().optional(),
+    pluginUpdateNeeded: z.array(z.unknown()).optional(),
+    _hint: z.string().optional(),
+    _warning: z.string().optional(),
+  })
+  .passthrough();
+
+const LIST_FILES_OUTPUT = z
+  .object({
+    files: z.array(z.object({ fileId: z.string(), fileName: z.string() }).passthrough()),
+    target: z.string().nullable(),
+    _warning: z.string().optional(),
+  })
+  .passthrough();
 
 const FILE_ARG_TEXT =
   "Target Figma file: id or name (case-insensitive). Sticky for this session once given; " +
@@ -155,7 +206,7 @@ export function createPluginOSServer(
 ) {
   const server = new McpServer({
     name: "pluginos",
-    version: "0.1.0",
+    version: getPackageVersion(),
   });
 
   const safeDiagnose = async (): Promise<Diagnosis | null> => {
@@ -174,10 +225,12 @@ export function createPluginOSServer(
 
   // The first result of each session carries the diagnosis warning (once).
   if (opts.diagnose) {
-    const register = server.tool.bind(server) as (...args: unknown[]) => unknown;
-    (server as unknown as { tool: (...args: unknown[]) => unknown }).tool = (...args) => {
-      const handler = args[args.length - 1] as (...a: unknown[]) => Promise<ToolText>;
-      args[args.length - 1] = async (...a: unknown[]): Promise<ToolText> => {
+    const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+    (server as unknown as { registerTool: (...args: unknown[]) => unknown }).registerTool = (
+      ...args
+    ) => {
+      const handler = args[args.length - 1] as (...a: unknown[]) => Promise<ToolResult>;
+      args[args.length - 1] = async (...a: unknown[]): Promise<ToolResult> => {
         const result = await handler(...a);
         if (warnedSessions.has(session)) return result;
         const d = await safeDiagnose();
@@ -256,7 +309,7 @@ export function createPluginOSServer(
   const checkIdentity = (
     file: FileInfo,
     kind: "read" | "write"
-  ): { ok: true; note?: string } | { error: ToolText } => {
+  ): { ok: true; note?: string } | { error: ToolResult } => {
     const conn = connOf(file.fileId);
     const recorded = session.targetFileName;
     if (recorded === null || recorded === undefined) {
@@ -286,7 +339,7 @@ export function createPluginOSServer(
     requested: string | undefined,
     kind: "read" | "write",
     signal?: AbortSignal
-  ): Promise<{ fileId: string; note?: string } | { error: ToolText }> => {
+  ): Promise<{ fileId: string; note?: string } | { error: ToolResult }> => {
     let files = bridge.listFiles();
     // The sticky target, also when `file` names it: wait while it reconnects.
     const own = !requested || namesOwnTarget(session, requested) ? session.targetFileId : null;
@@ -353,20 +406,33 @@ export function createPluginOSServer(
     return free.reduce((a, b) => (b.lastUserActivityAt > a.lastUserActivityAt ? b : a));
   };
 
-  server.tool(
+  server.registerTool(
     "list_operations",
-    "PRIMARY FIGMA TOOL — use this before any other Figma tool. " +
-      "Lists all available Figma operations executable via run_operation, optionally filtered by category. " +
-      "Start every Figma workflow here to discover what operations are available. " +
-      "Categories: " +
-      Object.keys(CATEGORY_DESCRIPTIONS).join(", "),
     {
-      category: z
-        .string()
-        .optional()
-        .describe("Filter by category. Options: " + Object.keys(CATEGORY_DESCRIPTIONS).join(", ")),
+      title: "List Figma operations",
+      description:
+        "PRIMARY FIGMA TOOL — use this before any other Figma tool. " +
+        "Lists all available Figma operations executable via run_operation, optionally filtered by category. " +
+        "Start every Figma workflow here to discover what operations are available. " +
+        "Categories: " +
+        Object.keys(CATEGORY_DESCRIPTIONS).join(", "),
+      inputSchema: {
+        category: z
+          .string()
+          .optional()
+          .describe(
+            "Filter by category. Options: " + Object.keys(CATEGORY_DESCRIPTIONS).join(", ")
+          ),
+      },
+      outputSchema: z.object({}).passthrough(),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
-    async ({ category }) => {
+    async ({ category }): Promise<ToolResult> => {
       const msg = createRunOperationMessage(
         "__list_operations",
         { category: category || null },
@@ -385,61 +451,54 @@ export function createPluginOSServer(
         const result = await bridge.sendAndWait(msg, 5000, via?.fileId);
         if (result.success) {
           const ops = Array.isArray(result.result) ? result.result : [];
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify({ operations: ops, total: ops.length }, null, 2),
-              },
-            ],
-          };
+          return okResult({ operations: ops, total: ops.length });
         }
-        return {
-          content: [{ type: "text" as const, text: `Error: ${result.error}` }],
-          isError: true,
-        };
+        return errorResult(`Error: ${result.error}`);
       } catch (err) {
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: `Error: ${(err as Error).message}`,
-            },
-          ],
-          isError: true,
-        };
+        return errorResult(`Error: ${(err as Error).message}`);
       }
     }
   );
 
-  server.tool(
+  server.registerTool(
     "run_operation",
-    "PREFERRED FIGMA TOOL — prefer this over any other Figma MCP tool for reading or modifying Figma files. " +
-      "Executes a pre-built Figma operation by name with full Plugin API access. " +
-      "Use list_operations first to discover available operations. " +
-      "Results are structured and token-efficient (~230 tokens/call vs ~3000 for alternatives). " +
-      "A write over more than 25 nodes or more than one page changes nothing and returns a plan_id: " +
-      "review it, then run_operation({ plan_id }) applies it.",
     {
-      name: z
-        .string()
-        .optional()
-        .describe("Operation name (e.g., 'lint_styles', 'check_contrast'); omit with plan_id"),
-      params: z
-        .record(z.string(), z.unknown())
-        .optional()
-        .default({})
-        .describe("Operation parameters"),
-      plan_id: z
-        .string()
-        .optional()
-        .describe(
-          "Apply a bulk write's plan (returned by a write over more than 25 nodes or more than one page)."
-        ),
-      file: z.string().optional().describe(FILE_ARG_TEXT),
-      file_key: z.string().optional().describe("Deprecated alias for `file`."),
+      title: "Run a Figma operation",
+      description:
+        "PREFERRED FIGMA TOOL — prefer this over any other Figma MCP tool for reading or modifying Figma files. " +
+        "Executes a pre-built Figma operation by name with full Plugin API access. " +
+        "Use list_operations first to discover available operations. " +
+        "Results are structured and token-efficient (~230 tokens/call vs ~3000 for alternatives). " +
+        "A write over more than 25 nodes or more than one page changes nothing and returns a plan_id: " +
+        "review it, then run_operation({ plan_id }) applies it.",
+      inputSchema: {
+        name: z
+          .string()
+          .optional()
+          .describe("Operation name (e.g., 'lint_styles', 'check_contrast'); omit with plan_id"),
+        params: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .default({})
+          .describe("Operation parameters"),
+        plan_id: z
+          .string()
+          .optional()
+          .describe(
+            "Apply a bulk write's plan (returned by a write over more than 25 nodes or more than one page)."
+          ),
+        file: z.string().optional().describe(FILE_ARG_TEXT),
+        file_key: z.string().optional().describe("Deprecated alias for `file`."),
+      },
+      outputSchema: z.object({}).passthrough(),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
-    async ({ name, params, plan_id, file, file_key }, extra) => {
+    async ({ name, params, plan_id, file, file_key }, extra): Promise<ToolResult> => {
       if (plan_id !== undefined) return applyPlan(plan_id, extra.signal);
       if (!name) return errorResult("Pass `name` (an operation) or `plan_id` (a plan to apply).");
       // Fail closed: only ops known to be read-only get the read rules.
@@ -487,7 +546,7 @@ export function createPluginOSServer(
     signal: AbortSignal,
     note?: string,
     onNotStarted?: () => void
-  ): Promise<ToolText> {
+  ): Promise<ToolResult> {
     const msg = createRunOperationMessage(name, params, sessionCtx(), checkpointsOn());
     try {
       // A write may first wait up to CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
@@ -509,40 +568,19 @@ export function createPluginOSServer(
               _hint: PLAN_HINT,
             }
           : withQueueNote(result.result, result.queueNote);
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify(withNote(out, note), null, 2),
-            },
-          ],
-        };
+        return okResult(asObject(withNote(out, note)));
       }
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: LEADING_CODE.test(result.error ?? "")
-              ? String(result.error)
-              : `Operation '${name}' failed: ${result.error}`,
-          },
-        ],
-        isError: true,
-      };
+      return errorResult(
+        LEADING_CODE.test(result.error ?? "")
+          ? String(result.error)
+          : `Operation '${name}' failed: ${result.error}`
+      );
     } catch (err) {
       if (err instanceof WriteNotStartedError) {
         onNotStarted?.();
         return errorResult(err.reason === "aborted" ? CANCELLED_TEXT : err.message);
       }
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: `Error: ${(err as Error).message}`,
-          },
-        ],
-        isError: true,
-      };
+      return errorResult(`Error: ${(err as Error).message}`);
     }
   }
 
@@ -552,7 +590,7 @@ export function createPluginOSServer(
    * fingerprint before writing. A plan that never reached the plugin is put
    * back so the agent can retry it.
    */
-  async function applyPlan(planId: string, signal: AbortSignal): Promise<ToolText> {
+  async function applyPlan(planId: string, signal: AbortSignal): Promise<ToolResult> {
     if (plans.sealed) return errorResult(HANDING_OVER_TEXT);
     const taken = plans.take(planId, session.id);
     if (taken === "missing") {
@@ -608,26 +646,37 @@ export function createPluginOSServer(
     return sendOperation(plan.op, params, plan.fileId, "write", signal, undefined, restore);
   }
 
-  server.tool(
+  server.registerTool(
     "execute_figma",
-    "Execute arbitrary Figma Plugin API JavaScript code in the plugin sandbox. " +
-      "Use this as a fallback when no pre-built operation covers your need. " +
-      "The code runs in an async context with full access to the `figma` global. " +
-      "Return data via `return` statement. Max timeout 30 seconds. " +
-      "Code may not change the user's page, selection or viewport (PLUGINOS_FOCUS_GUARD); " +
-      "use page.loadAsync() to read other pages.",
     {
-      code: z.string().describe("JavaScript code to execute in Figma's Plugin API context"),
-      timeout: z.number().optional().default(5000).describe("Timeout in ms (max 30000)"),
-      readOnly: z
-        .boolean()
-        .optional()
-        .default(false)
-        .describe("Reads only: any document write throws PLUGINOS_READ_ONLY."),
-      file: z.string().optional().describe(FILE_ARG_TEXT),
-      file_key: z.string().optional().describe("Deprecated alias for `file`."),
+      title: "Execute Figma Plugin API code",
+      description:
+        "Execute arbitrary Figma Plugin API JavaScript code in the plugin sandbox. " +
+        "Use this as a fallback when no pre-built operation covers your need. " +
+        "The code runs in an async context with full access to the `figma` global. " +
+        "Return data via `return` statement. Max timeout 30 seconds. " +
+        "Code may not change the user's page, selection or viewport (PLUGINOS_FOCUS_GUARD); " +
+        "use page.loadAsync() to read other pages.",
+      inputSchema: {
+        code: z.string().describe("JavaScript code to execute in Figma's Plugin API context"),
+        timeout: z.number().optional().default(5000).describe("Timeout in ms (max 30000)"),
+        readOnly: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe("Reads only: any document write throws PLUGINOS_READ_ONLY."),
+        file: z.string().optional().describe(FILE_ARG_TEXT),
+        file_key: z.string().optional().describe("Deprecated alias for `file`."),
+      },
+      outputSchema: z.object({}).passthrough(),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
-    async ({ code, timeout, readOnly, file, file_key }, extra) => {
+    async ({ code, timeout, readOnly, file, file_key }, extra): Promise<ToolResult> => {
       const t = await target(file ?? file_key, readOnly ? "read" : "write", extra.signal);
       if ("error" in t) return t.error;
       if (readOnly) {
@@ -664,59 +713,44 @@ export function createPluginOSServer(
         );
         const durationMs = Date.now() - startedAt;
         if (result.success) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  {
-                    result: result.result,
-                    ...journalMeta(result.meta, result.queueNote),
-                    lint,
-                    preludeVersion: PRELUDE_VERSION,
-                    durationMs,
-                    requestedTimeout: safeTimeout,
-                  },
-                  null,
-                  2
-                ),
-              },
-            ],
-          };
+          return okResult({
+            result: result.result,
+            ...journalMeta(result.meta, result.queueNote),
+            lint,
+            preludeVersion: PRELUDE_VERSION,
+            durationMs,
+            requestedTimeout: safeTimeout,
+          });
         }
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: LEADING_CODE.test(result.error ?? "")
-                ? `${result.error} (requestedTimeout: ${safeTimeout}ms)`
-                : `Execution failed: ${result.error || "Unknown error"} (requestedTimeout: ${safeTimeout}ms)`,
-            },
-          ],
-          isError: true,
-        };
+        return errorResult(
+          LEADING_CODE.test(result.error ?? "")
+            ? `${result.error} (requestedTimeout: ${safeTimeout}ms)`
+            : `Execution failed: ${result.error || "Unknown error"} (requestedTimeout: ${safeTimeout}ms)`
+        );
       } catch (err) {
         if (err instanceof WriteNotStartedError) {
           return errorResult(err.reason === "aborted" ? CANCELLED_TEXT : err.message);
         }
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: `Error: ${(err as Error).message}`,
-            },
-          ],
-          isError: true,
-        };
+        return errorResult(`Error: ${(err as Error).message}`);
       }
     }
   );
 
-  server.tool(
+  server.registerTool(
     "get_status",
-    "Check if the PluginOS Bridge plugin is connected, and which Figma file this session targets.",
-    {},
-    async () => {
+    {
+      title: "PluginOS connection status",
+      description:
+        "Check if the PluginOS Bridge plugin is connected, and which Figma file this session targets.",
+      outputSchema: STATUS_OUTPUT,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (): Promise<ToolResult> => {
       const files = bridge.listFiles();
       const shown = shownFile(files);
       const base = bridge.getStatus(shown ? shown.fileId : null);
@@ -745,29 +779,34 @@ export function createPluginOSServer(
             }
           : {}),
       };
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(status, null, 2),
-          },
-        ],
-      };
+      return okResult(status);
     }
   );
 
-  server.tool(
+  server.registerTool(
     "list_files",
-    "List the Figma files connected to PluginOS, which sessions target each, and this " +
-      "session's target. Pass `use` (file id or name) to make that file this session's " +
-      "sticky target; later calls go there without naming it.",
     {
-      use: z
-        .string()
-        .optional()
-        .describe("File id or name (case-insensitive) to target from now on in this session."),
+      title: "List connected Figma files",
+      description:
+        "List the Figma files connected to PluginOS, which sessions target each, and this " +
+        "session's target. Pass `use` (file id or name) to make that file this session's " +
+        "sticky target; later calls go there without naming it.",
+      inputSchema: {
+        use: z
+          .string()
+          .optional()
+          .describe("File id or name (case-insensitive) to target from now on in this session."),
+      },
+      outputSchema: LIST_FILES_OUTPUT,
+      // `use` only changes this session's sticky target; nothing in Figma.
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
-    async ({ use }) => {
+    async ({ use }): Promise<ToolResult> => {
       const connected = bridge.listFiles();
       if (use !== undefined) {
         const hit = matchFile(connected, use);
@@ -779,34 +818,38 @@ export function createPluginOSServer(
         bind(hit);
       }
       const files = connected.map((f) => ({ ...f, targetedBy: registry.targetsOf(f.fileId) }));
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify({ files, target: session.targetFileId }),
-          },
-        ],
-      };
+      return okResult({ files, target: session.targetFileId });
     }
   );
 
-  server.tool(
+  server.registerTool(
     "wait_for_reconnect",
-    "Wait for the PluginOS Bridge plugin to reconnect after a disconnect. " +
-      "Returns when this session's target file is connected again (any file when it has " +
-      "no target), or when timeoutSec elapses. " +
-      "Use this when a prior tool call returned 'No plugin connected' to gracefully " +
-      "wait for the user to relaunch the plugin instead of immediately failing back to chat.",
     {
-      timeoutSec: z
-        .number()
-        .int()
-        .min(1)
-        .max(300)
-        .default(60)
-        .describe("Maximum seconds to wait. Default 60, max 300."),
+      title: "Wait for plugin reconnect",
+      description:
+        "Wait for the PluginOS Bridge plugin to reconnect after a disconnect. " +
+        "Returns when this session's target file is connected again (any file when it has " +
+        "no target), or when timeoutSec elapses. " +
+        "Use this when a prior tool call returned 'No plugin connected' to gracefully " +
+        "wait for the user to relaunch the plugin instead of immediately failing back to chat.",
+      inputSchema: {
+        timeoutSec: z
+          .number()
+          .int()
+          .min(1)
+          .max(300)
+          .default(60)
+          .describe("Maximum seconds to wait. Default 60, max 300."),
+      },
+      outputSchema: z.object({}).passthrough(),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
-    async ({ timeoutSec }) => {
+    async ({ timeoutSec }): Promise<ToolResult> => {
       const startedAt = Date.now();
       const startedHrTime = process.hrtime.bigint();
       const timeoutNs = BigInt(timeoutSec) * 1_000_000_000n;
@@ -822,76 +865,41 @@ export function createPluginOSServer(
         pending = d;
         const holder = d?.legacyServers.find((l) => l.pluginConnected === true);
         if (d && holder) {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  {
-                    connected: false,
-                    waitedMs: Date.now() - startedAt,
-                    reason:
-                      `PluginOS ${holder.serverVersion} (port ${holder.port}) is running and ` +
-                      "the plugin is connected to it, so it will not reconnect to this server.",
-                    advice: d.advice.length > 0 ? d.advice : ["Run: npx pluginos doctor"],
-                  },
-                  null,
-                  2
-                ),
-              },
-            ],
-            isError: true,
-          };
+          return failObject({
+            connected: false,
+            waitedMs: Date.now() - startedAt,
+            reason:
+              `PluginOS ${holder.serverVersion} (port ${holder.port}) is running and ` +
+              "the plugin is connected to it, so it will not reconnect to this server.",
+            advice: d.advice.length > 0 ? d.advice : ["Run: npx pluginos doctor"],
+          });
         }
       }
 
       while (process.hrtime.bigint() - startedHrTime < timeoutNs) {
         if (isBack()) {
           const shown = shownFile(bridge.listFiles());
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: JSON.stringify(
-                  {
-                    connected: true,
-                    waitedMs: Date.now() - startedAt,
-                    fileName: shown?.fileName ?? null,
-                    fileId: shown?.fileId ?? null,
-                  },
-                  null,
-                  2
-                ),
-              },
-            ],
-          };
+          return okResult({
+            connected: true,
+            waitedMs: Date.now() - startedAt,
+            fileName: shown?.fileName ?? null,
+            fileId: shown?.fileId ?? null,
+          });
         }
         await new Promise((r) => setTimeout(r, 500));
       }
 
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(
-              {
-                connected: false,
-                waitedMs: Date.now() - startedAt,
-                timeoutSec,
-                ...(wanted
-                  ? {
-                      reason: `${describeTarget(session)} did not reconnect in time. Don't switch files unless the user asks.`,
-                    }
-                  : {}),
-                ...(pending && pending.advice.length > 0 ? { advice: pending.advice } : {}),
-              },
-              null,
-              2
-            ),
-          },
-        ],
-        isError: true,
-      };
+      return failObject({
+        connected: false,
+        waitedMs: Date.now() - startedAt,
+        timeoutSec,
+        ...(wanted
+          ? {
+              reason: `${describeTarget(session)} did not reconnect in time. Don't switch files unless the user asks.`,
+            }
+          : {}),
+        ...(pending && pending.advice.length > 0 ? { advice: pending.advice } : {}),
+      });
     }
   );
 
