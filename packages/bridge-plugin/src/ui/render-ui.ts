@@ -1,3 +1,4 @@
+import { MAC_FINDER_TIP, ALREADY_IMPORTED_NOTE, agentUpgradePrompt } from "@pluginos/shared";
 // packages/bridge-plugin/src/ui/render-ui.ts
 
 export type RunningOp = {
@@ -27,6 +28,10 @@ export type AppState =
       serverVersion: string;
       pluginVersion: string;
       command?: string;
+      /** Real absolute manifest path from the server's hello; absent from an older daemon. */
+      manifestPath?: string;
+      /** The server's process.platform; the Finder tip shows on "darwin". */
+      platform?: string;
     };
 
 export function pillStateFor(state: AppState): string {
@@ -131,6 +136,20 @@ export function renderUI(state: AppState): void {
       const cmdEl = document.getElementById("mismatch-cmd");
       if (cmdEl) cmdEl.textContent = state.command;
     }
+    // Real path when the daemon sent one; else the markup's own text stays.
+    if (state.manifestPath) {
+      const pathEl = document.getElementById("mismatch-path");
+      if (pathEl) pathEl.textContent = state.manifestPath;
+    }
+    const tip = document.getElementById("mismatch-tip");
+    if (tip) {
+      tip.textContent = MAC_FINDER_TIP;
+      tip.hidden = state.platform !== "darwin";
+    }
+    const already = document.getElementById("mismatch-already");
+    if (already) already.textContent = ALREADY_IMPORTED_NOTE;
+    const promptBtn = document.getElementById("btn-copy-prompt");
+    if (promptBtn) promptBtn.dataset.copyText = agentUpgradePrompt(state.serverVersion);
   }
 }
 

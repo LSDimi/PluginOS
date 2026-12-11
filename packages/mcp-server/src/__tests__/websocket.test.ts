@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import WebSocket from "ws";
 import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
+import { bridgeManifestPath } from "../bridge-paths.js";
 import { WebSocketPluginBridge } from "../WebSocketPluginBridge.js";
 
 describe("WebSocketPluginBridge", () => {
@@ -36,6 +37,9 @@ describe("WebSocketPluginBridge", () => {
     expect(parsed.packageVersion).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
     // The pre-1.0 `version` field is gone: only `protocol` gates compatibility.
     expect(parsed).not.toHaveProperty("version");
+    // For the plugin's update screen: the real manifest path and this OS.
+    expect(parsed.manifestPath).toBe(bridgeManifestPath());
+    expect(parsed.platform).toBe(process.platform);
 
     client.close();
     await new Promise((r) => setTimeout(r, 50));

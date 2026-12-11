@@ -276,6 +276,17 @@ function wireMismatchCopyButtons(): void {
   document.getElementById("btn-copy-path")?.addEventListener("click", (e) => {
     copyWithFeedback(e.currentTarget as HTMLElement, "mismatch-path");
   });
+  document.getElementById("btn-copy-prompt")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget as HTMLElement;
+    const text = btn.dataset.copyText ?? "";
+    const original = btn.textContent;
+    void (async () => {
+      btn.textContent = (await copyText(text)) ? "✓ Copied" : "⚠ Copy failed";
+      window.setTimeout(() => {
+        btn.textContent = original ?? "Copy prompt for your AI agent";
+      }, 1500);
+    })();
+  });
 }
 
 function recordHistory(entry: LogEntry): void {
@@ -285,7 +296,7 @@ function recordHistory(entry: LogEntry): void {
 
 const DOCTOR_COMMAND = "npx pluginos doctor";
 
-function showMismatch(serverVersion: string): void {
+function showMismatch(serverVersion: string, hello?: HelloInfo): void {
   // Only the protocol decides compatibility; doctor reports which versions
   // are running and which pin to change.
   setState({
@@ -294,6 +305,8 @@ function showMismatch(serverVersion: string): void {
     serverVersion: serverVersion || "unknown",
     pluginVersion: VERSION,
     command: DOCTOR_COMMAND,
+    manifestPath: hello?.manifestPath,
+    platform: hello?.platform,
   });
 }
 
@@ -351,7 +364,7 @@ async function tryConnect(port: number): Promise<boolean> {
 
 function handleHello(socket: WebSocket, port: number, hello: HelloInfo): void {
   if (hello.protocol === undefined || !isCompatibleProtocol(hello.protocol)) {
-    showMismatch(hello.packageVersion);
+    showMismatch(hello.packageVersion, hello);
     // Stop the relay before tearing down. The close handler still fires and
     // schedules a reconnect, but we push it straight into slow-poll so the
     // mismatch view isn't repeatedly stomped by fast, noisy retries.

@@ -2,7 +2,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm, writeFile, readFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installBridge, npmInstallHint, runInstall, type InstallOptions } from "../install.js";
+import {
+  installBridge,
+  installSuccessLines,
+  npmInstallHint,
+  runInstall,
+  type InstallOptions,
+} from "../install.js";
 
 const FIXTURE_FILES = {
   "manifest.json": '{"name":"PluginOS Bridge","version":"0.4.4"}',
@@ -168,5 +174,29 @@ describe("npm install hint", () => {
     const hint = npmInstallHint();
     expect(hint).toBe("npm install -g pluginos@9.8.7");
     expect(hint).not.toContain("@latest");
+  });
+});
+
+describe("install output per platform", () => {
+  it("darwin: absolute path, ⌘⇧G tip, already-imported note", () => {
+    const text = installSuccessLines(
+      { action: "installed", version: "1.0.0" },
+      "darwin",
+      "/Users/dimi"
+    ).join("\n");
+    expect(text).toContain("/Users/dimi/.pluginos/bridge/manifest.json");
+    expect(text).toContain("press ⌘⇧G and paste the path");
+    expect(text).toContain("Already imported PluginOS Bridge from this folder? Just run it again.");
+  });
+
+  it("win32: backslash path, no Finder tip", () => {
+    const text = installSuccessLines(
+      { action: "updated", version: "1.0.0" },
+      "win32",
+      "C:\\Users\\Dimi"
+    ).join("\n");
+    expect(text).toContain("C:\\Users\\Dimi\\.pluginos\\bridge\\manifest.json");
+    expect(text).not.toContain("⌘⇧G");
+    expect(text).toContain("✓ updated to v1.0.0");
   });
 });

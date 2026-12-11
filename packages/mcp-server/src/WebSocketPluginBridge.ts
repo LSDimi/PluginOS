@@ -20,6 +20,7 @@ import { describeFiles, NO_PLUGIN_TEXT, notConnectedText } from "./targeting.js"
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import type { SessionRegistry } from "./sessions/session-registry.js";
 import { getPackageVersion } from "./version.js";
+import { bridgeManifestPath } from "./bridge-paths.js";
 import { WriteQueue } from "./write-queue.js";
 
 interface ConnectedFile {
@@ -207,6 +208,8 @@ export class WebSocketPluginBridge implements IPluginBridge {
           type: "SERVER_HELLO",
           protocol: PLUGINOS_PROTOCOL,
           packageVersion: getPackageVersion(),
+          manifestPath: bridgeManifestPath(),
+          platform: process.platform,
         };
         ws.send(JSON.stringify(hello));
       } catch {

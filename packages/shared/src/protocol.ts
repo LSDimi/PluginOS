@@ -83,6 +83,13 @@ export interface ServerHello {
   type: "SERVER_HELLO";
   protocol: number;
   packageVersion: string;
+  /**
+   * Absolute path of the installed bridge manifest on the server's machine,
+   * for the plugin's update screen. Absent from older daemons.
+   */
+  manifestPath?: string;
+  /** The server's `process.platform` (the update screen shows a Finder tip on "darwin"). Absent from older daemons. */
+  platform?: string;
 }
 
 export interface RestampMessage {
