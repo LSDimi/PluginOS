@@ -85,14 +85,30 @@ function withNote(result: unknown, note: string | undefined): unknown {
 const JOURNAL_META_KEYS = ["journal_entry", "_hint", "journal_error", "_note"] as const;
 
 /** execute_figma journal fields from the plugin's result meta (Ruling 17); other keys are dropped. */
-function journalMeta(meta: unknown): Record<string, string> {
+/** Append the same-file queue note to an existing `_note` (space-separated), never replace it. */
+function joinNote(existing: unknown, add: string | undefined): string | undefined {
+  const base = typeof existing === "string" && existing ? existing : undefined;
+  if (!add) return base;
+  return base ? `${base} ${add}` : add;
+}
+
+function journalMeta(meta: unknown, queueNote?: string): Record<string, string> {
   const out: Record<string, string> = {};
-  if (meta === null || typeof meta !== "object") return out;
-  for (const k of JOURNAL_META_KEYS) {
-    const v = (meta as Record<string, unknown>)[k];
-    if (typeof v === "string") out[k] = v;
+  if (meta !== null && typeof meta === "object") {
+    for (const k of JOURNAL_META_KEYS) {
+      const v = (meta as Record<string, unknown>)[k];
+      if (typeof v === "string") out[k] = v;
+    }
   }
+  const note = joinNote(out._note, queueNote);
+  if (note) out._note = note;
   return out;
+}
+
+/** Add the same-file queue note to an object result's `_note`. */
+function withQueueNote(result: unknown, note: string | undefined): unknown {
+  if (!note || !result || typeof result !== "object" || Array.isArray(result)) return result;
+  return { ...(result as object), _note: joinNote((result as { _note?: unknown })._note, note) };
 }
 
 export function createPluginOSServer(
@@ -402,13 +418,17 @@ export function createPluginOSServer(
       const msg = createRunOperationMessage(name, params, sessionCtx(), checkpointsOn());
 
       try {
-        const result = await bridge.sendAndWait(msg, 30000, t.fileId);
+        const result = await bridge.sendAndWait(msg, 30000, t.fileId, kind);
         if (result.success) {
           return {
             content: [
               {
                 type: "text" as const,
-                text: JSON.stringify(withNote(result.result, t.note), null, 2),
+                text: JSON.stringify(
+                  withQueueNote(withNote(result.result, t.note), result.queueNote),
+                  null,
+                  2
+                ),
               },
             ],
           };
@@ -472,7 +492,12 @@ export function createPluginOSServer(
       const startedAt = Date.now();
 
       try {
-        const result = await bridge.sendAndWait(msg, safeTimeout + 2000, t.fileId);
+        const result = await bridge.sendAndWait(
+          msg,
+          safeTimeout + 2000,
+          t.fileId,
+          readOnly ? "read" : "write"
+        );
         const durationMs = Date.now() - startedAt;
         if (result.success) {
           return {
@@ -482,7 +507,7 @@ export function createPluginOSServer(
                 text: JSON.stringify(
                   {
                     result: result.result,
-                    ...journalMeta(result.meta),
+                    ...journalMeta(result.meta, result.queueNote),
                     lint,
                     preludeVersion: PRELUDE_VERSION,
                     durationMs,

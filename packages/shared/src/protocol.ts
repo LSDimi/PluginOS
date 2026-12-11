@@ -39,6 +39,8 @@ export interface ResultMessage {
    * reshaped (Ruling 17).
    */
   meta?: Record<string, unknown>;
+  /** Added by the daemon's write queue (never by the plugin): another session wrote to this file recently. */
+  queueNote?: string;
 }
 
 export type EditorType = "figma" | "figjam" | "slides" | "buzz" | "dev";

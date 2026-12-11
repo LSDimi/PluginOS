@@ -809,3 +809,70 @@ describe("per-session file targets", () => {
     expect(status.session).toEqual({ label: "Test client", target: "id-a" });
   });
 });
+
+// ─── write queue plumbing (Task 7) ──────────────────────────────────
+
+describe("write queue kind and same-file note", () => {
+  it("marks run_operation of a write op as a write and a read op as a read", async () => {
+    const bridge = createMockBridge();
+    const { client } = await setupClientServer(bridge);
+    await client.callTool({ name: "run_operation", arguments: { name: "set_fills", params: {} } });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("write");
+    await client.callTool({ name: "run_operation", arguments: { name: "lint_styles" } });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("read");
+    await client.callTool({ name: "run_operation", arguments: { name: "reveal" } });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("read");
+  });
+
+  it("marks execute_figma as a write unless readOnly", async () => {
+    const bridge = createMockBridge();
+    const { client } = await setupClientServer(bridge);
+    await client.callTool({ name: "execute_figma", arguments: { code: "return 1" } });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("write");
+    await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "return 1", readOnly: true },
+    });
+    expect(vi.mocked(bridge.sendAndWait).mock.lastCall![3]).toBe("read");
+  });
+
+  it("appends the queue note to an existing run_operation _note", async () => {
+    const bridge = createMockBridge({
+      sendAndWait: vi.fn().mockResolvedValue({
+        id: "t",
+        type: "result",
+        success: true,
+        result: { ok: true, _note: "no checkpoint" },
+        queueNote: "Also edited by S1 in the last 5 min.",
+      }),
+    });
+    const { client } = await setupClientServer(bridge);
+    const r = (await client.callTool({
+      name: "run_operation",
+      arguments: { name: "set_fills", params: {} },
+    })) as ToolResult;
+    expect(JSON.parse(r.content[0].text)._note).toBe(
+      "no checkpoint Also edited by S1 in the last 5 min."
+    );
+  });
+
+  it("puts the queue note beside execute_figma's result, never inside it", async () => {
+    const bridge = createMockBridge({
+      sendAndWait: vi.fn().mockResolvedValue({
+        id: "t",
+        type: "result",
+        success: true,
+        result: { mine: 1 },
+        queueNote: "Also edited by S1 in the last 5 min.",
+      }),
+    });
+    const { client } = await setupClientServer(bridge);
+    const r = (await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "return 1" },
+    })) as ToolResult;
+    const parsed = JSON.parse(r.content[0].text);
+    expect(parsed.result).toEqual({ mine: 1 });
+    expect(parsed._note).toBe("Also edited by S1 in the last 5 min.");
+  });
+});

@@ -25,8 +25,13 @@ export interface IPluginBridge {
   sendAndWait(
     message: ServerToPluginMessage,
     timeout?: number,
-    fileId?: string
+    fileId?: string,
+    /** "write" calls queue per file (one at a time, in order); "read" (default) bypasses the queue. */
+    kind?: "read" | "write"
   ): Promise<ResultMessage>;
+
+  /** True while any queued write is waiting or running (a daemon in that state is busy). */
+  writesBusy?(): boolean;
 
   /**
    * Bridge-wide status. The file fields describe `fileId` when given (null

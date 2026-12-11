@@ -17,6 +17,7 @@ import { describeFiles, NO_PLUGIN_TEXT, notConnectedText } from "./targeting.js"
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import type { SessionRegistry } from "./sessions/session-registry.js";
 import { getPackageVersion } from "./version.js";
+import { WriteQueue } from "./write-queue.js";
 
 interface ConnectedFile {
   ws: WebSocket;
@@ -55,6 +56,8 @@ interface WebSocketServerOptions {
 }
 
 export class WebSocketPluginBridge implements IPluginBridge {
+  /** One per daemon: every session's server shares this bridge. */
+  private writeQueue = new WriteQueue();
   private wss: WebSocketServer | null = null;
   private httpServer: Server | null = null;
   private router: UpgradeRouter | null = null;
@@ -368,9 +371,29 @@ export class WebSocketPluginBridge implements IPluginBridge {
     };
   }
 
-  sendAndWait(
+  writesBusy(): boolean {
+    return this.writeQueue.busy();
+  }
+
+  async sendAndWait(
     message: ServerToPluginMessage,
     timeout: number = 30000,
+    fileId?: string,
+    kind: "read" | "write" = "read"
+  ): Promise<ResultMessage> {
+    if (kind === "read") return this.dispatch(message, timeout, fileId);
+    // Queue key: the named file, else the lone connected one (dispatch rejects otherwise).
+    const key = fileId ?? (this.files.size === 1 ? [...this.files.keys()][0]! : "");
+    const label = (message as RunOperationMessage | ExecuteMessage).session?.label ?? "";
+    const { value, note } = await this.writeQueue.run(key, label, () =>
+      this.dispatch(message, timeout, fileId)
+    );
+    return note ? { ...value, queueNote: note } : value;
+  }
+
+  private dispatch(
+    message: ServerToPluginMessage,
+    timeout: number,
     fileId?: string
   ): Promise<ResultMessage> {
     return new Promise((resolve, reject) => {

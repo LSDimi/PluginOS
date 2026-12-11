@@ -97,6 +97,7 @@ export class AgentEndpoint {
 
   /** No agent request in flight and every agent write queue drained. */
   isIdle(): boolean {
+    if (this.bridge.writesBusy?.()) return false;
     for (const a of this.agents.values()) {
       if (a.transport.inFlight() > 0 || a.socket.bufferedAmount > 0) return false;
     }
