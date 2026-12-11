@@ -14,7 +14,7 @@ Traditional Figma MCP integrations register dozens of tools — each with a full
 
 PluginOS takes a fundamentally different approach:
 
-- **5 MCP tools, unlimited operations.** The server is a thin router. Operations are discovered dynamically, not hardcoded as tool schemas.
+- **6 MCP tools, unlimited operations.** The server is a thin router. Operations are discovered dynamically, not hardcoded as tool schemas.
 - **15x cheaper per workflow.** A complex multi-step task costs ~6,600 tokens vs ~105,000 with traditional approaches — 94% savings.
 - **Pre-summarized results.** Operations return structured summaries, not raw node dumps. Agents reason better with less noise.
 - **Extensible by design.** Add custom operations as simple manifest + execute pairs. No server changes needed.
