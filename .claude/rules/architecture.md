@@ -32,7 +32,7 @@ Agent B ──[MCP stdio]──→ pluginos (shim) ──[WS /agent, control por
 
 **Operation Registry** (`bridge-plugin/src/operations/registry.ts`): Operations self-register via `registerOperation()` and are imported in `operations/index.ts`. Each operation has a manifest (name, category, params, returns) and an async `execute` function with full `figma.*` access.
 
-**Two Execution Paths**: `run_operation` dispatches to pre-built operations (33 registered; write ops are journaled and gated by plans above 25 nodes or 1 page). `execute_figma` runs arbitrary JS in the plugin sandbox behind a focus guard, with `readOnly` and a best-effort journal (fallback for custom logic, 5s default / 30s max timeout).
+**Two Execution Paths**: `run_operation` dispatches to pre-built operations (33 registered; write ops are journaled and gated by plans above 25 nodes or 1 page). `execute_figma` runs arbitrary JS in the plugin sandbox behind a focus guard, with `readOnly` and a best-effort journal (fallback for custom logic, 5s default / 120s max timeout; long scripts report `PluginOS.progress(done, total)`).
 
 **Request Correlation**: Each WebSocket message gets a unique ID (`req_${++counter}_${Date.now()}`). Responses are matched back via a `Map<id, resolve/reject>` with timeout handling.
 

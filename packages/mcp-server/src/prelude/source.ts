@@ -117,6 +117,13 @@ export const PRELUDE_SOURCE = `// --- PluginOS prelude ---
     }
   };
 
+  // Reports progress on a long script; the plugin sandbox defines
+  // __pluginosProgress (silent unless the daemon asked for progress).
+  P.progress = (done, total, message) => {
+    var report = globalThis.__pluginosProgress;
+    if (typeof report === 'function') report(done, total, message);
+  };
+
   globalThis.PluginOS = P;
 })();
 // --- end prelude ---

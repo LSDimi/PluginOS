@@ -185,6 +185,49 @@ describe("ctx.progress", () => {
   });
 });
 
+describe("execute_figma __pluginosProgress", () => {
+  function exec(extra: Record<string, unknown>, code: string) {
+    const posted: any[] = [];
+    const id = `x${++seq}`;
+    const figma = (globalThis as any).figma;
+    const p = handleExecuteMessage(
+      { id, type: "execute", code, timeout: 2000, session: S, readOnly: true, ...extra },
+      figma,
+      { post: (m: unknown) => posted.push(m) }
+    );
+    const progress = () =>
+      posted
+        .filter((m) => m.type === "ws-send" && m.payload?.type === "PROGRESS")
+        .map((m) => m.payload);
+    return { id, p, progress };
+  }
+
+  it("sends PROGRESS through the ops' throttled sender when the request asked for it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(20_000);
+    const { id, p, progress } = exec(
+      { progress: true },
+      "globalThis.__pluginosProgress(1, 4, 'a'); globalThis.__pluginosProgress(2, 4); return 1;"
+    );
+    const out = await p;
+    expect(out.success).toBe(true);
+    // The second call lands inside the 500 ms throttle window.
+    expect(progress()).toEqual([{ type: "PROGRESS", id, done: 1, total: 4, message: "a" }]);
+  });
+
+  it("is silent without progress: true", async () => {
+    const { p, progress } = exec({}, "globalThis.__pluginosProgress(1, 4); return 1;");
+    expect((await p).success).toBe(true);
+    expect(progress()).toEqual([]);
+  });
+
+  it("is removed after the script ends", async () => {
+    const { p } = exec({ progress: true }, "return typeof globalThis.__pluginosProgress;");
+    expect((await p).result).toBe("function");
+    expect((globalThis as any).__pluginosProgress).toBeUndefined();
+  });
+});
+
 describe("status features", () => {
   it('includes "progress"', () => {
     const figma = (globalThis as any).figma;

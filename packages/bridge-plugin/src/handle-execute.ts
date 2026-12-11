@@ -49,9 +49,15 @@ export function handleCancelMessage(msg: any): boolean {
 }
 
 /** The `execute` message: sandboxed, focus-guarded, journaled, checkpointed. */
-export async function handleExecuteMessage(msg: any, figma: any): Promise<ResultEnvelope> {
+export async function handleExecuteMessage(
+  msg: any,
+  figma: any,
+  env: Pick<RequestEnv, "post"> = {}
+): Promise<ResultEnvelope> {
   const { id, code, timeout } = msg;
   const req = track(id);
+  const g = globalThis as { __pluginosProgress?: unknown };
+  const previousProgress = g.__pluginosProgress;
   try {
     // Agent code sees the sandbox proxy under the name `figma`: focus calls
     // throw PLUGINOS_FOCUS_GUARD, readOnly calls cannot write, and write
@@ -69,6 +75,9 @@ export async function handleExecuteMessage(msg: any, figma: any): Promise<Result
         });
     // A CANCEL that arrived while the checkpoint was saved: the script never runs.
     if (req.isCancelled()) return { id, success: true, result: { ...CANCELLED_BEFORE_START } };
+    // PluginOS.progress (prelude) calls this: the same throttled sender as
+    // ctx.progress, silent unless the request carried progress: true.
+    g.__pluginosProgress = createProgressSender(id, msg.progress === true, env.post);
     const out = await runExecute(
       figma,
       { run, timeout, readOnly, session: msg.session },
@@ -85,6 +94,8 @@ export async function handleExecuteMessage(msg: any, figma: any): Promise<Result
   } catch (err) {
     return { id, success: false, error: err instanceof Error ? err.message : String(err) };
   } finally {
+    if (previousProgress === undefined) delete g.__pluginosProgress;
+    else g.__pluginosProgress = previousProgress;
     req.end();
   }
 }

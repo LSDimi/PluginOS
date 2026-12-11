@@ -9,6 +9,7 @@ import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { SessionRegistry } from "../../sessions/session-registry.js";
 import { createLinkClient } from "../daemon-link.js";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 
 function mockBridge(): IPluginBridge {
   return {
@@ -111,6 +112,50 @@ describe("createShimServer", () => {
     expect(result.content[0].text).toContain("the call may have run");
     expect(result.content[0].text).toContain("check the file before retrying");
     expect(result.content[0].text).not.toContain("retry this call");
+  });
+
+  it("passes the agent's cancel signal to the daemon link", async () => {
+    let opts: RequestOptions | undefined;
+    const fakeLink = {
+      callTool: (_p: unknown, _s: unknown, o: RequestOptions) => {
+        opts = o;
+        return new Promise(() => {});
+      },
+    } as unknown as Client;
+    const front = await shimFacingClient(async () => fakeLink);
+    const ac = new AbortController();
+    const call = front.callTool({ name: "get_status", arguments: {} }, undefined, {
+      signal: ac.signal,
+    });
+    await vi.waitFor(() => expect(opts).toBeDefined());
+    expect(opts!.signal?.aborted).toBe(false);
+    expect(opts!.onprogress).toBeUndefined();
+    ac.abort();
+    await expect(call).rejects.toThrow();
+    await vi.waitFor(() => expect(opts!.signal?.aborted).toBe(true));
+  });
+
+  it("re-sends daemon progress under the agent's own token, resetting the forward timeout", async () => {
+    let opts: RequestOptions | undefined;
+    let finish!: (v: unknown) => void;
+    const fakeLink = {
+      callTool: (_p: unknown, _s: unknown, o: RequestOptions) => {
+        opts = o;
+        return new Promise((r) => (finish = r));
+      },
+    } as unknown as Client;
+    const front = await shimFacingClient(async () => fakeLink);
+    const seen: unknown[] = [];
+    const call = front.callTool({ name: "get_status", arguments: {} }, undefined, {
+      onprogress: (p) => seen.push(p),
+    });
+    await vi.waitFor(() => expect(opts).toBeDefined());
+    expect(opts!.resetTimeoutOnProgress).toBe(true);
+    opts!.onprogress!({ progress: 2, total: 4, message: "half" });
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toEqual({ progress: 2, total: 4, message: "half" });
+    finish({ content: [{ type: "text", text: "{}" }] });
+    await call;
   });
 
   it("names the foreign control port and doctor instead of inviting a retry", async () => {

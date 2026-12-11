@@ -257,3 +257,24 @@ PluginOS.layoutSpaceBetween(globalThis.__frame, { children: [globalThis.__a, glo
     expect(c.layoutGrow).toBe(0);
   });
 });
+
+describe("progress", () => {
+  it("PluginOS.progress calls the sandbox's __pluginosProgress", async () => {
+    const calls: unknown[][] = [];
+    const ctx = makeContext({});
+    ctx.__pluginosProgress = (...a: unknown[]) => calls.push(a);
+    const { wrapped } = wrapScript("PluginOS.progress(3, 10, 'pages'); PluginOS.progress(4);");
+    await vm.runInContext(`(async()=>{${wrapped}})()`, ctx);
+    expect(calls).toEqual([
+      [3, 10, "pages"],
+      [4, undefined, undefined],
+    ]);
+  });
+
+  it("PluginOS.progress is a no-op when the sandbox defines no __pluginosProgress", async () => {
+    const ctx = makeContext({});
+    const { wrapped } = wrapScript("PluginOS.progress(1, 2); globalThis.__ok = true;");
+    await vm.runInContext(`(async()=>{${wrapped}})()`, ctx);
+    expect(ctx.__ok).toBe(true);
+  });
+});

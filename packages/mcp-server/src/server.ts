@@ -36,6 +36,16 @@ export const ELICIT_DAEMON_TIMEOUT_MS = 600_000;
 export const TARGET_WAIT_MS = 10_000;
 const TARGET_POLL_MS = 100;
 const CANCELLED_TEXT = "Cancelled before it was sent; nothing ran.";
+/** execute_figma's longest script timeout. */
+export const EXECUTE_MAX_TIMEOUT_MS = 120_000;
+
+function isCancelledMeta(meta: unknown): boolean {
+  return (
+    meta !== null &&
+    typeof meta === "object" &&
+    (meta as { cancelled?: unknown }).cancelled === true
+  );
+}
 
 export interface ServerOptions {
   getAgentCount?: () => number;
@@ -204,6 +214,41 @@ function journalMeta(meta: unknown, queueNote?: string): Record<string, string> 
   const note = joinNote(out._note, queueNote);
   if (note) out._note = note;
   return out;
+}
+
+/** The parts of a tool handler's `extra` that progress forwarding uses. */
+interface ProgressExtra {
+  _meta?: { progressToken?: string | number };
+  sendNotification: (n: {
+    method: "notifications/progress";
+    params: { progressToken: string | number; progress: number; total?: number; message?: string };
+  }) => Promise<void>;
+}
+
+type BridgeProgress = { done: number; total?: number; message?: string };
+
+/**
+ * The bridge `onProgress` for one call. Always given (Ruling R10): the plugin
+ * sends PROGRESS only when asked, and PROGRESS is what keeps the idle window
+ * open, so a client without a progressToken still gets long scans. Each one
+ * is forwarded as `notifications/progress` only when the client sent a token.
+ */
+function progressForwarder(extra: ProgressExtra): (p: BridgeProgress) => void {
+  const progressToken = extra._meta?.progressToken;
+  return (p) => {
+    if (progressToken === undefined) return;
+    const params: {
+      progressToken: string | number;
+      progress: number;
+      total?: number;
+      message?: string;
+    } = { progressToken, progress: p.done };
+    if (p.total !== undefined) params.total = p.total;
+    if (p.message !== undefined) params.message = p.message;
+    extra.sendNotification({ method: "notifications/progress", params }).catch(() => {
+      // best-effort: a lost progress never fails the call
+    });
+  };
 }
 
 /** Add the same-file queue note to an object result's `_note`. */
@@ -518,7 +563,8 @@ export function createPluginOSServer(
       },
     },
     async ({ name, params, plan_id, file, file_key }, extra): Promise<ToolResult> => {
-      if (plan_id !== undefined) return applyPlan(plan_id, extra.signal);
+      const onProgress = progressForwarder(extra);
+      if (plan_id !== undefined) return applyPlan(plan_id, extra.signal, onProgress);
       if (!name) return errorResult("Pass `name` (an operation) or `plan_id` (a plan to apply).");
       // Fail closed: only ops known to be read-only get the read rules.
       const kind = isReadOnlyOperation(name, params) ? "read" : "write";
@@ -552,7 +598,16 @@ export function createPluginOSServer(
       // `_apply` is the server's (plan_id applies only): never from the agent.
       const { _apply: _ignored, ...opParams } = params;
       void _ignored;
-      return sendOperation(name, opParams, t.fileId, kind, extra.signal, t.note);
+      return sendOperation(
+        name,
+        opParams,
+        t.fileId,
+        kind,
+        extra.signal,
+        t.note,
+        undefined,
+        onProgress
+      );
     }
   );
 
@@ -564,14 +619,15 @@ export function createPluginOSServer(
     kind: "read" | "write",
     signal: AbortSignal,
     note?: string,
-    onNotStarted?: () => void
+    onNotStarted?: () => void,
+    onProgress?: (p: BridgeProgress) => void
   ): Promise<ToolResult> {
     const msg = createRunOperationMessage(name, params, sessionCtx(), checkpointsOn());
     try {
       // Idle window (PROGRESS restarts it). A write may first wait up to
       // CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
       const budget = kind === "write" ? IDLE_TIMEOUT_MS + CHECKPOINT_WAIT_MS : IDLE_TIMEOUT_MS;
-      const result = await bridge.sendAndWait(msg, budget, fileId, kind, signal);
+      const result = await bridge.sendAndWait(msg, budget, fileId, kind, signal, onProgress);
       if (result.success) {
         const plan = kind === "write" ? planOf(result.result) : null;
         if (plan && plans.sealed) return errorResult(HANDING_OVER_TEXT);
@@ -610,7 +666,11 @@ export function createPluginOSServer(
    * fingerprint before writing. A plan that never reached the plugin is put
    * back so the agent can retry it.
    */
-  async function applyPlan(planId: string, signal: AbortSignal): Promise<ToolResult> {
+  async function applyPlan(
+    planId: string,
+    signal: AbortSignal,
+    onProgress?: (p: BridgeProgress) => void
+  ): Promise<ToolResult> {
     if (plans.sealed) return errorResult(HANDING_OVER_TEXT);
     const taken = plans.take(planId, session.id);
     if (taken === "missing") {
@@ -663,7 +723,16 @@ export function createPluginOSServer(
         nodeFingerprints: plan.plan.nodeFingerprints,
       },
     };
-    return sendOperation(plan.op, params, plan.fileId, "write", signal, undefined, restore);
+    return sendOperation(
+      plan.op,
+      params,
+      plan.fileId,
+      "write",
+      signal,
+      undefined,
+      restore,
+      onProgress
+    );
   }
 
   server.registerTool(
@@ -674,12 +743,13 @@ export function createPluginOSServer(
         "Execute arbitrary Figma Plugin API JavaScript code in the plugin sandbox. " +
         "Use this as a fallback when no pre-built operation covers your need. " +
         "The code runs in an async context with full access to the `figma` global. " +
-        "Return data via `return` statement. Max timeout 30 seconds. " +
+        "Return data via `return` statement. Max timeout 120 seconds. " +
+        "Long scripts should call `PluginOS.progress(done, total)` as they go. " +
         "Code may not change the user's page, selection or viewport (PLUGINOS_FOCUS_GUARD); " +
         "use page.loadAsync() to read other pages.",
       inputSchema: {
         code: z.string().describe("JavaScript code to execute in Figma's Plugin API context"),
-        timeout: z.number().optional().default(5000).describe("Timeout in ms (max 30000)"),
+        timeout: z.number().optional().default(5000).describe("Timeout in ms (max 120000)"),
         readOnly: z
           .boolean()
           .optional()
@@ -710,7 +780,7 @@ export function createPluginOSServer(
         }
       }
       if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
-      const safeTimeout = Math.min(timeout, 30000);
+      const safeTimeout = Math.min(timeout, EXECUTE_MAX_TIMEOUT_MS);
       const lint = runLint(code);
       const { wrapped } = wrapScript(code);
       const msg = createExecuteMessage(
@@ -731,13 +801,16 @@ export function createPluginOSServer(
           Math.max(IDLE_TIMEOUT_MS, safeTimeout + 2000 + (readOnly ? 0 : CHECKPOINT_WAIT_MS)),
           t.fileId,
           readOnly ? "read" : "write",
-          extra.signal
+          extra.signal,
+          progressForwarder(extra)
         );
         const durationMs = Date.now() - startedAt;
         if (result.success) {
           return okResult({
             result: result.result,
             ...journalMeta(result.meta, result.queueNote),
+            // The script cannot be stopped: it finished after a cancel.
+            ...(isCancelledMeta(result.meta) ? { cancelled: true } : {}),
             lint,
             preludeVersion: PRELUDE_VERSION,
             durationMs,

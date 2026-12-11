@@ -396,24 +396,24 @@ describe("execute_figma tool", () => {
     await serverTransport.close();
   });
 
-  it("caps timeout at 30000ms", async () => {
+  it("caps timeout at 120000ms", async () => {
     const bridge = createMockBridge();
     const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
 
     await client.callTool({
       name: "execute_figma",
-      arguments: { code: "return 1", timeout: 99999 },
+      arguments: { code: "return 1", timeout: 999999 },
     });
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
-    // safeTimeout = Math.min(99999, 30000) = 30000; the idle window is
+    // safeTimeout = Math.min(999999, 120000) = 120000; the idle window is
     // max(IDLE_TIMEOUT_MS, safeTimeout + 2000 + the write's checkpoint allowance)
-    expect(lastCall[1]).toBe(Math.max(IDLE_TIMEOUT_MS, 32000 + CHECKPOINT_WAIT_MS));
+    expect(lastCall[1]).toBe(Math.max(IDLE_TIMEOUT_MS, 122000 + CHECKPOINT_WAIT_MS));
 
     // Also verify the execute message itself has capped timeout
     const sentMsg = lastCall[0];
     expect(sentMsg.type).toBe("execute");
-    expect((sentMsg as any).timeout).toBe(30000);
+    expect((sentMsg as any).timeout).toBe(120000);
 
     await clientTransport.close();
     await serverTransport.close();

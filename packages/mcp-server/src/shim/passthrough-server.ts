@@ -5,6 +5,7 @@ import {
   ListToolsRequestSchema,
   ErrorCode,
   McpError,
+  type Progress,
 } from "@modelcontextprotocol/sdk/types.js";
 import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import type { RoleDecision } from "../role.js";
@@ -67,16 +68,38 @@ export function createShimServer(
     return await link.listTools();
   });
 
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     const link = await waitForLink();
     if (!link) {
       return { content: [{ type: "text" as const, text: unavailableText() }], isError: true };
     }
+    // Progress goes back to the agent under the agent's own token, and only
+    // when it sent one. The daemon asks the plugin for progress either way.
+    const progressToken = req.params._meta?.progressToken;
+    const onprogress =
+      progressToken === undefined
+        ? undefined
+        : (p: Progress): void => {
+            extra
+              .sendNotification({
+                method: "notifications/progress",
+                params: { ...p, progressToken },
+              })
+              .catch(() => {
+                // best-effort: a lost progress never fails the call
+              });
+          };
     try {
       return await link.callTool(
         { name: req.params.name, arguments: req.params.arguments },
         undefined,
-        { timeout: FORWARD_TIMEOUT_MS }
+        {
+          timeout: FORWARD_TIMEOUT_MS,
+          // The agent's cancel reaches the daemon (and from there the plugin).
+          signal: extra.signal,
+          resetTimeoutOnProgress: true,
+          onprogress,
+        }
       );
     } catch (err) {
       // The link died mid-call (daemon restart, forward timeout). Absorb it:

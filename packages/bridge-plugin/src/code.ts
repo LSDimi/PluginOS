@@ -109,7 +109,7 @@ async function handleServerMessage(msg: any): Promise<void> {
       post: (m) => figma.ui.postMessage(m),
     });
   } else if (msg.type === "execute") {
-    env = await handleExecuteMessage(msg, figma);
+    env = await handleExecuteMessage(msg, figma, { post: (m) => figma.ui.postMessage(m) });
   } else return;
   sendResult(env.id, env.success, env.result, env.error, env.meta);
 }

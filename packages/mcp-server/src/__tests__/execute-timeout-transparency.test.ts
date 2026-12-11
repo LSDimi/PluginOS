@@ -115,6 +115,36 @@ describe("checkpoint allowance in the dispatch timeout (Ruling 30)", () => {
     );
   });
 
+  it("a 90 s execute_figma gets an idle window above 60 s (Ruling R2)", async () => {
+    // Unit level: the window handed to the bridge, no real waiting.
+    const write = await timeoutOf("execute_figma", { code: "return 1", timeout: 90_000 });
+    expect(write).toBe(90_000 + 2000 + CHECKPOINT_WAIT_MS);
+    const read = await timeoutOf("execute_figma", {
+      code: "return 1",
+      timeout: 90_000,
+      readOnly: true,
+    });
+    expect(read).toBe(92_000);
+    expect(read).toBeGreaterThan(IDLE_TIMEOUT_MS);
+  });
+
+  it("run_operation and execute_figma always pass the bridge an onProgress (Ruling R10)", async () => {
+    for (const [tool, args] of [
+      ["run_operation", { name: "lint_styles", params: {} }],
+      ["execute_figma", { code: "return 1", readOnly: true }],
+    ] as const) {
+      const sendAndWait = vi
+        .fn()
+        .mockResolvedValue({ id: "t", type: "result", success: true, result: {} });
+      const bridge = createMockBridge({ sendAndWait });
+      const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
+      await client.callTool({ name: tool, arguments: args });
+      await clientTransport.close();
+      await serverTransport.close();
+      expect(typeof sendAndWait.mock.calls[0][5]).toBe("function");
+    }
+  });
+
   it("a readOnly execute_figma takes no checkpoint, so no allowance", async () => {
     expect(
       await timeoutOf("execute_figma", { code: "return 1", timeout: 3000, readOnly: true })
