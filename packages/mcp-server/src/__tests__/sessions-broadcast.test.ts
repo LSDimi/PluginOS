@@ -36,7 +36,16 @@ async function connectFile(id: string, name: string): Promise<MockFile> {
   };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 40));
+/** Wait until `cond` holds (polling), or fail after 2 s. */
+async function until(cond: () => boolean, what = "condition"): Promise<void> {
+  const end = Date.now() + 2000;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+/** Only for "nothing more arrives" checks: a positive wait always polls. */
+const flush = () => new Promise((r) => setTimeout(r, 30));
 
 describe("SESSIONS broadcast", () => {
   let bridge: WebSocketPluginBridge | null = null;
@@ -56,9 +65,8 @@ describe("SESSIONS broadcast", () => {
     const a = await connectFile("fa", "File A");
     const b = await connectFile("fb", "File B");
     sockets.push(a.ws, b.ws);
-    while (!bridge.isConnected("fa") || !bridge.isConnected("fb"))
-      await new Promise((r) => setTimeout(r, 10));
-    await settle();
+    await until(() => bridge!.isConnected("fa") && bridge!.isConnected("fb"), "both files");
+    await until(() => a.sessionFrames().length > 0 && b.sessionFrames().length > 0, "first frames");
     return { registry, a, b };
   }
 
@@ -68,7 +76,7 @@ describe("SESSIONS broadcast", () => {
     registry.setTarget(s1.id, "fa", "File A");
     const s2 = registry.create("Claude Code");
     registry.setTarget(s2.id, "fb", "File B");
-    await settle();
+    await until(() => a.last().sessions?.length === 2 && b.last().sessions?.length === 2, "frames");
 
     expect(a.last().sessions).toEqual([
       { label: "Claude Code", targetsThisFile: true, activity: "idle" },
@@ -84,31 +92,28 @@ describe("SESSIONS broadcast", () => {
   it("detach and target change broadcast too", async () => {
     const { registry, a } = await setup();
     const s1 = registry.create("One");
-    await settle();
-    expect(a.last().sessions).toHaveLength(1);
+    await until(() => a.last().sessions?.length === 1, "attach frame");
     registry.setTarget(s1.id, "fa", "File A");
-    await settle();
-    expect(a.last().sessions![0]!.targetsThisFile).toBe(true);
+    await until(() => a.last().sessions![0]?.targetsThisFile === true, "target frame");
     registry.remove(s1.id);
-    await settle();
-    expect(a.last().sessions).toEqual([]);
+    await until(() => a.last().sessions?.length === 0, "detach frame");
   });
 
   it("a newly connected file gets the current sessions", async () => {
     const { registry } = await setup();
     registry.create("One");
-    await settle();
     const c = await connectFile("fc", "File C");
     sockets.push(c.ws);
-    await settle();
-    expect(c.last().sessions).toHaveLength(1);
+    await until(
+      () => c.sessionFrames().length > 0 && c.last().sessions?.length === 1,
+      "file C frame"
+    );
   });
 
   it("shows the op name while a call runs (read or write) and idle after", async () => {
     const { registry, a } = await setup();
     const s1 = registry.create("Claude Code");
     registry.setTarget(s1.id, "fa", "File A");
-    await settle();
     let release: (() => void) | null = null;
     a.ws.on("message", (raw) => {
       const m = JSON.parse(raw.toString()) as Frame;
@@ -122,61 +127,43 @@ describe("SESSIONS broadcast", () => {
       "fa",
       "read"
     );
-    await settle();
-    expect(a.last().sessions![0]!.activity).toBe("audit_motion");
+    await until(() => a.last().sessions?.[0]?.activity === "audit_motion", "running frame");
     release!();
     await call;
-    await settle();
-    expect(a.last().sessions![0]!.activity).toBe("idle");
+    await until(() => a.last().sessions?.[0]?.activity === "idle", "idle frame");
   });
+
+  /** A plugin that answers every run_operation/execute on `file` with `reply(frame)`. */
+  const answer = (file: MockFile, reply: (m: Frame) => Record<string, unknown>) =>
+    file.ws.on("message", (raw) => {
+      const m = JSON.parse(raw.toString()) as Frame;
+      if (m.type === "run_operation" || m.type === "execute")
+        file.ws.send(JSON.stringify({ type: "result", id: m.id, success: true, ...reply(m) }));
+    });
+
+  const write = (op: string, id: string, label: string, file = "fa") =>
+    bridge!.sendAndWait(createRunOperationMessage(op, {}, { id, label }), 3000, file, "write");
 
   it("a write with a journal_entry sets lastEdit on that file only", async () => {
     const { registry, a, b } = await setup();
     const s1 = registry.create("Claude (Steve)");
     registry.setTarget(s1.id, "fa", "File A");
-    a.ws.on("message", (raw) => {
-      const m = JSON.parse(raw.toString()) as Frame;
-      if (m.type !== "run_operation") return;
-      a.ws.send(
-        JSON.stringify({
-          type: "result",
-          id: m.id,
-          success: true,
-          result: { ok: true, journal_entry: `${s1.id}/1` },
-        })
-      );
-    });
+    answer(a, () => ({ result: { ok: true, journal_entry: `${s1.id}/1` } }));
     const before = Date.now();
-    await bridge!.sendAndWait(
-      createRunOperationMessage("rename", {}, { id: s1.id, label: "Claude (Steve)" }),
-      3000,
-      "fa",
-      "write"
-    );
-    await settle();
+    await write("rename", s1.id, "Claude (Steve)");
+    await until(() => a.last().lastEdit !== null, "lastEdit frame");
     const le = a.last().lastEdit!;
     expect(le.label).toBe("Claude (Steve)");
     expect(le.revertable).toBe(true);
     expect(Date.parse(le.at)).toBeGreaterThanOrEqual(before);
+    expect(JSON.stringify(a.last())).not.toContain(`${s1.id}/1`);
     expect(b.last().lastEdit).toBeNull();
   });
 
   it("execute_figma meta.journal_entry counts as a journal commit", async () => {
     const { registry, a } = await setup();
     const s1 = registry.create("Claude Code");
-    a.ws.on("message", (raw) => {
-      const m = JSON.parse(raw.toString()) as Frame;
-      if (m.type !== "execute") return;
-      a.ws.send(
-        JSON.stringify({
-          type: "result",
-          id: m.id,
-          success: true,
-          result: 1,
-          meta: { journal_entry: `${s1.id}/2` },
-        })
-      );
-    });
+    answer(a, () => ({ result: 1, meta: { journal_entry: `${s1.id}/2` } }));
     const { createExecuteMessage } = await import("@pluginos/shared");
     await bridge!.sendAndWait(
       createExecuteMessage("return 1", 3000, { id: s1.id, label: "Claude Code" }),
@@ -184,36 +171,92 @@ describe("SESSIONS broadcast", () => {
       "fa",
       "write"
     );
-    await settle();
-    expect(a.last().lastEdit?.label).toBe("Claude Code");
+    await until(() => a.last().lastEdit?.label === "Claude Code", "lastEdit frame");
   });
 
   it("a write without a journal entry leaves lastEdit alone", async () => {
     const { registry, a } = await setup();
     const s1 = registry.create("Claude Code");
-    a.ws.on("message", (raw) => {
-      const m = JSON.parse(raw.toString()) as Frame;
-      if (m.type === "run_operation")
-        a.ws.send(JSON.stringify({ type: "result", id: m.id, success: true, result: {} }));
+    answer(a, () => ({ result: {} }));
+    await write("noop", s1.id, "Claude Code");
+    await flush();
+    expect(a.last().lastEdit).toBeNull();
+  });
+
+  it("a revert naming the entry id makes lastEdit not revertable", async () => {
+    const { registry, a } = await setup();
+    const s1 = registry.create("Claude Code");
+    answer(a, (m) =>
+      m.operation === "revert"
+        ? { result: { reverted: [`${s1.id}/1`] } }
+        : { result: { journal_entry: `${s1.id}/1` } }
+    );
+    await write("rename", s1.id, "Claude Code");
+    await until(() => a.last().lastEdit?.revertable === true, "revertable frame");
+    await write("revert", s1.id, "Claude Code");
+    await until(() => a.last().lastEdit?.revertable === false, "not revertable frame");
+  });
+
+  it("a top-level reverted list works too, and a different id leaves revertable true", async () => {
+    const { registry, a } = await setup();
+    const s1 = registry.create("Claude Code");
+    answer(a, (m) =>
+      m.operation === "revert"
+        ? { reverted: [`${s1.id}/9`], result: {} }
+        : { result: { journal_entry: `${s1.id}/1` } }
+    );
+    await write("rename", s1.id, "Claude Code");
+    await until(() => a.last().lastEdit?.revertable === true, "revertable frame");
+    await write("revert", s1.id, "Claude Code");
+    await flush();
+    expect(a.last().lastEdit?.revertable).toBe(true);
+  });
+
+  it("lastEdit is dropped when the file's plugin socket closes", async () => {
+    const { registry, a } = await setup();
+    const s1 = registry.create("Claude Code");
+    answer(a, () => ({ result: { journal_entry: `${s1.id}/1` } }));
+    await write("rename", s1.id, "Claude Code");
+    await until(() => a.last().lastEdit !== null, "lastEdit frame");
+    a.ws.close();
+    await until(() => !bridge!.isConnected("fa"), "close");
+    const again = await connectFile("fa", "File A");
+    sockets.push(again.ws);
+    await until(() => again.sessionFrames().length > 0, "frame after reopen");
+    expect(again.last().lastEdit).toBeNull();
+  });
+
+  it("with no file id, the lone connected file is credited", async () => {
+    const registry_ = new SessionRegistry();
+    bridge = new WebSocketPluginBridge({
+      portRange: [PORT, PORT],
+      heartbeatMs: 0,
+      registry: registry_,
     });
-    await bridge!.sendAndWait(
-      createRunOperationMessage("noop", {}, { id: s1.id, label: "Claude Code" }),
+    await bridge.start();
+    const only = await connectFile("fx", "Only");
+    sockets.push(only.ws);
+    await until(() => bridge!.isConnected("fx") && only.sessionFrames().length > 0, "file");
+    const s1 = registry_.create("Claude Code");
+    answer(only, () => ({ result: { journal_entry: `${s1.id}/1` } }));
+    await bridge.sendAndWait(
+      createRunOperationMessage("rename", {}, { id: s1.id, label: "Claude Code" }),
       3000,
-      "fa",
+      undefined,
       "write"
     );
-    await settle();
-    expect(a.last().lastEdit).toBeNull();
+    await until(() => only.last().lastEdit?.label === "Claude Code", "lastEdit frame");
   });
 
   it("coalesces a burst of changes into one frame and skips identical frames", async () => {
     const { registry, a } = await setup();
     const before = a.sessionFrames().length;
     for (let i = 0; i < 5; i++) registry.create(`S${i}`);
-    await settle();
+    await until(() => a.sessionFrames().length > before, "burst frame");
+    await flush();
     expect(a.sessionFrames().length).toBe(before + 1);
     registry.setTarget("missing", null);
-    await settle();
+    await flush();
     expect(a.sessionFrames().length).toBe(before + 1);
   });
 });

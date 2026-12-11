@@ -77,7 +77,10 @@ export class WebSocketPluginBridge implements IPluginBridge {
   /** Running op names per session id, oldest first (the panel shows the newest). */
   private running = new Map<string, string[]>();
   /** Last committed journal entry per file, for the panel footer. */
-  private lastEdits = new Map<string, NonNullable<SessionsMessage["lastEdit"]>>();
+  private lastEdits = new Map<
+    string,
+    { edit: NonNullable<SessionsMessage["lastEdit"]>; entryId: string }
+  >();
   /** Last SESSIONS frame sent per socket: identical frames are skipped. */
   private lastSessionsFrame = new WeakMap<WebSocket, string>();
   private broadcastScheduled = false;
@@ -310,6 +313,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
         this.lastSeen.delete(ws);
         if (fileKey && this.files.get(fileKey)?.ws === ws) {
           this.files.delete(fileKey);
+          this.lastEdits.delete(fileKey);
         }
         // Only reject requests sent on THIS socket: a reloaded plugin may
         // already hold the same file id on a new socket.
@@ -345,7 +349,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
           targetsThisFile: s.targetFileId === f.fileId,
           activity: this.running.get(s.id)?.at(-1) ?? "idle",
         })),
-        lastEdit: this.lastEdits.get(f.fileId) ?? null,
+        lastEdit: this.lastEdits.get(f.fileId)?.edit ?? null,
       };
       const frame = JSON.stringify(msg);
       if (this.lastSessionsFrame.get(f.ws) === frame) continue;
@@ -386,8 +390,27 @@ export class WebSocketPluginBridge implements IPluginBridge {
     const inError = r.error ? /journal_entry (\S+?)[,)]/.exec(r.error)?.[1] : undefined;
     const id = [inResult, inMeta, inError].find((v) => typeof v === "string" && v !== "");
     if (!id) return;
-    this.lastEdits.set(fileKey, { label, at: new Date().toISOString(), revertable: true });
+    this.lastEdits.set(fileKey, {
+      edit: { label, at: new Date().toISOString(), revertable: true },
+      entryId: id as string,
+    });
     this.scheduleSessionsBroadcast();
+  }
+
+  /** A revert result lists the entry ids it reverted; the matching last edit stops being revertable. */
+  private noteReverts(r: ResultMessage): void {
+    const top = (r as unknown as { reverted?: unknown }).reverted;
+    const inner = (r.result as { reverted?: unknown } | null | undefined)?.reverted;
+    const ids = new Set<string>();
+    for (const v of [top, inner])
+      if (Array.isArray(v)) for (const x of v) if (typeof x === "string") ids.add(x);
+    if (ids.size === 0) return;
+    for (const e of this.lastEdits.values()) {
+      if (e.edit.revertable && ids.has(e.entryId)) {
+        e.edit = { ...e.edit, revertable: false };
+        this.scheduleSessionsBroadcast();
+      }
+    }
   }
 
   isConnected(fileId?: string): boolean {
@@ -474,7 +497,10 @@ export class WebSocketPluginBridge implements IPluginBridge {
       () =>
         this.tracked(sessionId, name, async () => {
           const r = await this.dispatch(message, timeout, fileId);
-          this.noteJournalCommit(key, s?.label ?? "", r);
+          // Resolve the file again now: with no id the lone connected file took it.
+          const resolved = fileId ?? (this.files.size === 1 ? [...this.files.keys()][0]! : "");
+          if (resolved) this.noteJournalCommit(resolved, s?.label ?? "", r);
+          this.noteReverts(r);
           return r;
         }),
       { signal, waitMs: timeout, succeeded: (r) => r.success }
