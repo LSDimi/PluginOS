@@ -10,7 +10,10 @@ figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
 function sendTheme(): void {
   // @ts-expect-error figma.editorPreferences is not in older @figma/plugin-typings
   const theme = (figma.editorPreferences as { theme?: string } | undefined)?.theme;
-  figma.ui.postMessage({ type: "THEME_CHANGE", theme: theme === "dark" ? "dark" : "light" });
+  // Only forward an explicit choice. With undefined or "system" the UI keeps
+  // the theme it detected itself (bootloader capture, html class, matchMedia).
+  if (theme !== "dark" && theme !== "light") return;
+  figma.ui.postMessage({ type: "THEME_CHANGE", theme });
 }
 
 function sendFileName(): void {
