@@ -27,6 +27,28 @@ export interface MockFigma {
   addPage(name: string): MockNode;
   /** Every saveVersionHistoryAsync call (title, description). */
   checkpoints: Array<{ title: string; description?: string }>;
+  /**
+   * Deliver a NodeChangeEvent to the page's `nodechange` listeners. Like real
+   * Figma the event is batched: listeners run on a later microtask.
+   */
+  emitNodeChange(page: MockNode, changes: Array<Record<string, unknown>>): void;
+  /** Number of `nodechange` listeners registered on the page. */
+  listenerCount(page: MockNode): number;
+}
+
+type Listener = (event: unknown) => void;
+
+/** PageNode.on/off("nodechange") and loadAsync on a mock page. */
+function pageEventMethods(page: Record<string, any>, listeners: Map<object, Set<Listener>>): void {
+  const set = new Set<Listener>();
+  listeners.set(page, set);
+  page.on = (event: string, fn: Listener) => {
+    if (event === "nodechange") set.add(fn);
+  };
+  page.off = (event: string, fn: Listener) => {
+    if (event === "nodechange") set.delete(fn);
+  };
+  page.loadAsync = async () => {};
 }
 
 function pluginDataMethods(target: Record<string, any>, data: Map<string, string>): void {
@@ -44,6 +66,7 @@ export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } =
   const rootData = new Map<string, string>();
   const checkpoints: Array<{ title: string; description?: string }> = [];
   const mixed = Symbol("figma.mixed");
+  const listeners = new Map<object, Set<Listener>>();
 
   const root: MockNode = {
     id: "0:0",
@@ -65,6 +88,7 @@ export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } =
     selection: [],
   };
   pluginDataMethods(page, new Map());
+  pageEventMethods(page, listeners);
   root.children!.push(page);
   page.appendChild = (child: MockNode) => {
     if (child.parent && child.parent.children) {
@@ -86,6 +110,7 @@ export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } =
       children: [],
     };
     pluginDataMethods(p, new Map());
+    pageEventMethods(p, listeners);
     p.remove = () => {
       p.removed = true;
       root.children = root.children!.filter((c) => c !== p);
@@ -169,7 +194,30 @@ export function createMockFigma(opts: { saveVersionHistory?: "ok" | "reject" } =
     },
   };
 
-  return { figma, root, page, nodes, rootData, addNode, addPage, checkpoints };
+  function emitNodeChange(target: MockNode, changes: Array<Record<string, unknown>>): void {
+    const set = listeners.get(target);
+    queueMicrotask(() => {
+      if (!set) return;
+      for (const fn of Array.from(set)) fn({ nodeChanges: changes });
+    });
+  }
+
+  function listenerCount(target: MockNode): number {
+    return listeners.get(target)?.size ?? 0;
+  }
+
+  return {
+    figma,
+    root,
+    page,
+    nodes,
+    rootData,
+    addNode,
+    addPage,
+    checkpoints,
+    emitNodeChange,
+    listenerCount,
+  };
 }
 
 /** Install a fresh mock as `globalThis.figma`. */

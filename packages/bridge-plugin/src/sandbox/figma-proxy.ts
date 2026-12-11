@@ -17,8 +17,17 @@ import { JOURNALED_PROPS, type JournaledProp } from "@pluginos/shared";
 
 export interface Recorder {
   before(node: BaseNode, prop: JournaledProp): void;
-  created(id: string): void;
+  /** `node` is the created object when the sandbox has it (styles and pages included). */
+  created(id: string, node?: BaseNode): void;
   removed(node: BaseNode): void;
+  /**
+   * A write the journal cannot record (execute_figma): a property outside
+   * JOURNALED_PROPS (`what` = prop name) or a write method without a known
+   * effect on journaled props (`what` = "<method>()"). Called after the write.
+   */
+  untracked?(node: BaseNode, what: string): void;
+  /** A page finished loadAsync() (execute_figma listens to its nodechange). */
+  pageLoaded?(page: PageNode): void;
 }
 
 export interface SandboxOptions {
@@ -201,11 +210,26 @@ export function createSandbox(
     if (!recorder) return result;
     if (isThenable(result)) {
       return result.then((r) => {
-        if (isNodeLike(r)) recorder.created(r.id);
+        if (isNodeLike(r)) recorder.created(r.id, r);
         return r;
       });
     }
-    if (isNodeLike(result)) recorder.created(result.id);
+    if (isNodeLike(result)) recorder.created(result.id, result);
+    return result;
+  }
+
+  function notePageLoaded(page: object, result: unknown): unknown {
+    if (!recorder || !recorder.pageLoaded || (page as { type?: unknown }).type !== "PAGE") {
+      return result;
+    }
+    const done = () => recorder.pageLoaded!(page as PageNode);
+    if (isThenable(result)) {
+      return result.then((r) => {
+        done();
+        return r;
+      });
+    }
+    done();
     return result;
   }
 
@@ -233,6 +257,17 @@ export function createSandbox(
       // Only after the real remove() succeeded: a throwing remove records nothing.
       if (kind === "node" && recorder && name === "remove") recorder.removed(target as BaseNode);
       if (CREATOR_RE.test(name)) result = noteCreated(result);
+      else if (
+        (kind === "node" || kind === "object") &&
+        recorder &&
+        recorder.untracked &&
+        name !== "remove" &&
+        !METHOD_TOUCHES[name] &&
+        isWriteMethod(name)
+      ) {
+        recorder.untracked(target as BaseNode, `${name}()`);
+      }
+      if (kind === "node" && name === "loadAsync") result = notePageLoaded(target, result);
       return wrap(result);
     };
   }
@@ -301,6 +336,14 @@ export function createSandbox(
         // throws instead of being reported as success.
         if (!Reflect.set(r, prop, unwrapOne(value), r)) {
           throw new TypeError(`Cannot assign to read only property '${name}'`);
+        }
+        if (
+          recorder &&
+          recorder.untracked &&
+          typeof prop === "string" &&
+          ((kind === "node" && !JOURNALED.has(name) && name !== "selection") || kind === "object")
+        ) {
+          recorder.untracked(r as BaseNode, name);
         }
         return true;
       },

@@ -245,7 +245,7 @@ describe("recorder", () => {
     const recorder = mockRecorder();
     const { figma } = createSandbox(real, { readOnly: false, allowFocus: false, recorder }) as any;
     const f = figma.createFrame();
-    expect(recorder.created).toHaveBeenCalledWith(f.id);
+    expect(recorder.created).toHaveBeenCalledWith(f.id, expect.objectContaining({ id: f.id }));
     figma.currentPage.children[0].remove();
     expect(recorder.removed).toHaveBeenCalledWith(rect);
   });
@@ -277,7 +277,7 @@ describe("evaluation shape with the execute_figma prelude", () => {
     expect(realText.name).toBe("Label");
     expect(page.children).toContain(realText);
     expect(real.loadFontAsync).toHaveBeenCalled();
-    expect(recorder.created).toHaveBeenCalledWith(realText.id);
+    expect(recorder.created).toHaveBeenCalledWith(realText.id, realText);
     expect(recorder.before).toHaveBeenCalledWith(realText, "characters");
   });
 
@@ -657,7 +657,7 @@ describe("frozen figma (real object shape)", () => {
       node.id = "nope";
     }).toThrow(TypeError);
     const f = figma.createFrame();
-    expect(recorder.created).toHaveBeenCalledWith(f.id);
+    expect(recorder.created).toHaveBeenCalledWith(f.id, expect.objectContaining({ id: f.id }));
   });
 
   it("prelude helpers run on the frozen shape", async () => {

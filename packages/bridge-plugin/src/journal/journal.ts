@@ -94,7 +94,7 @@ function isRemoved(node: any): boolean {
 }
 
 /** SceneNodes only: has a parent slot and is not a document or page. */
-function isSceneNode(node: any): boolean {
+export function isSceneNode(node: any): boolean {
   if (!node || typeof node !== "object" || typeof node.id !== "string") return false;
   if (!("parent" in node)) return false;
   const type = safeRead(node, "type");
