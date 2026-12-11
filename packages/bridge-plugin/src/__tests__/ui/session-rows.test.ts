@@ -22,14 +22,73 @@ const SESSIONS = [
 describe("renderSessions", () => {
   beforeEach(setupDom);
 
-  it("renders one row per session; the targeting one starts with a filled dot", () => {
+  it("only the targeting session gets a row; the rest fold into one summary line", () => {
     renderSessions({ sessions: SESSIONS, lastEdit: null }, "Checkout v3", NOW);
-    const rows = document.querySelectorAll("#session-rows .session-row");
-    expect(rows.length).toBe(3);
+    const rows = document.querySelectorAll("#session-rows > .session-row");
+    expect(rows.length).toBe(1);
     expect(rows[0]!.textContent).toBe("● Claude (Steve) audit_motion · target: Checkout v3");
-    expect(rows[1]!.textContent).toBe("○ Claude Code not targeting this file");
-    expect(rows[2]!.textContent).toBe("○ Claude not targeting this file");
+    const summary = document.querySelector("#session-rows details > summary")!;
+    expect(summary.textContent).toBe("2 other agent sessions connected");
     expect(document.getElementById("sessions-block")!.hidden).toBe(false);
+  });
+
+  it("expanding the fold lists the other sessions", () => {
+    renderSessions({ sessions: SESSIONS, lastEdit: null }, "F", NOW);
+    const details = document.querySelector("#session-rows details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    details.open = true;
+    const inner = details.querySelectorAll(".session-row");
+    expect(Array.from(inner).map((r) => r.textContent)).toEqual([
+      "○ Claude Code not targeting this file",
+      "○ Claude not targeting this file",
+    ]);
+    // A refresh (the 30 s footer timer) keeps it open.
+    renderSessions({ sessions: SESSIONS, lastEdit: null }, "F", NOW);
+    expect((document.querySelector("#session-rows details") as HTMLDetailsElement).open).toBe(true);
+  });
+
+  it("with no targeting session, only the fold line shows (singular for one)", () => {
+    renderSessions(
+      {
+        sessions: [{ label: "Claude Code", targetsThisFile: false, activity: "idle" }],
+        lastEdit: null,
+      },
+      "F",
+      NOW
+    );
+    expect(document.querySelectorAll("#session-rows > .session-row").length).toBe(0);
+    expect(document.querySelector("#session-rows summary")!.textContent).toBe(
+      "1 other agent session connected"
+    );
+  });
+
+  it("same label and same state collapse into one row marked ×2", () => {
+    const targeting = { label: "Claude Code", targetsThisFile: true, activity: "idle" };
+    renderSessions(
+      {
+        sessions: [
+          targeting,
+          targeting,
+          { ...targeting, activity: "audit_motion" },
+          { label: "Cursor", targetsThisFile: false, activity: "idle" },
+          { label: "Cursor", targetsThisFile: false, activity: "idle" },
+        ],
+        lastEdit: null,
+      },
+      "F",
+      NOW
+    );
+    const rows = Array.from(document.querySelectorAll("#session-rows > .session-row"));
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "● Claude Code idle · target: F ×2",
+      "● Claude Code audit_motion · target: F",
+    ]);
+    expect(document.querySelector("#session-rows summary")!.textContent).toBe(
+      "2 other agent sessions connected"
+    );
+    expect(document.querySelectorAll("#session-rows details .session-row")[0]!.textContent).toBe(
+      "○ Cursor not targeting this file ×2"
+    );
   });
 
   it("shows idle · target for an idle targeting session", () => {

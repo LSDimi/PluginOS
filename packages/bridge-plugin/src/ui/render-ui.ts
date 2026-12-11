@@ -167,15 +167,43 @@ export function renderSessions(
   if (!block || !rows || !footer) return;
   const sessions = payload?.sessions ?? [];
   block.hidden = sessions.length === 0;
+  const wasOpen = rows.querySelector("details")?.open === true;
   rows.textContent = "";
-  for (const s of sessions) {
+
+  // Same label and same state collapse into one row marked "×N".
+  const collapse = (list: typeof sessions) => {
+    const groups: Array<{ s: (typeof sessions)[number]; n: number }> = [];
+    for (const s of list) {
+      const g = groups.find(
+        (x) => x.s.label === s.label && (x.s.activity ?? "idle") === (s.activity ?? "idle")
+      );
+      if (g) g.n++;
+      else groups.push({ s, n: 1 });
+    }
+    return groups;
+  };
+  const addRow = (parent: HTMLElement, s: (typeof sessions)[number], n: number) => {
     const row = document.createElement("div");
     row.className = s.targetsThisFile ? "session-row targets" : "session-row";
     const status = s.targetsThisFile
       ? `${s.activity ?? "idle"} · target: ${fileName}`
       : "not targeting this file";
-    row.textContent = `${s.targetsThisFile ? "●" : "○"} ${s.label} ${status}`;
-    rows.appendChild(row);
+    row.textContent = `${s.targetsThisFile ? "●" : "○"} ${s.label} ${status}${n > 1 ? ` ×${n}` : ""}`;
+    parent.appendChild(row);
+  };
+
+  // Only sessions that target this file get a row; the rest fold into one line.
+  for (const g of collapse(sessions.filter((x) => x.targetsThisFile))) addRow(rows, g.s, g.n);
+  const others = sessions.filter((x) => !x.targetsThisFile);
+  if (others.length > 0) {
+    const details = document.createElement("details");
+    details.className = "session-others";
+    details.open = wasOpen;
+    const summary = document.createElement("summary");
+    summary.textContent = `${others.length} other agent ${others.length === 1 ? "session" : "sessions"} connected`;
+    details.appendChild(summary);
+    for (const g of collapse(others)) addRow(details, g.s, g.n);
+    rows.appendChild(details);
   }
   const le = payload?.lastEdit ?? null;
   footer.hidden = le === null;
