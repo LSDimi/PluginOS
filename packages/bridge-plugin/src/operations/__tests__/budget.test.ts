@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { budgetedScan, partialFields } from "../budget";
+import { budgetedScan, partialFields, scanOptions } from "../budget";
 import { SCAN_BUDGET_MS, SCAN_CHECK_INTERVAL } from "../context";
 import { getOperation } from "../index";
 
@@ -104,6 +104,26 @@ describe("budgetedScan", () => {
   it("tolerates a minimal ctx (no progress/isCancelled/root)", async () => {
     const r = await budgetedScan(nodes(3000), () => {}, { ctx: { figma: {} } as any });
     expect(r.partial).toBe(false);
+  });
+});
+
+describe("scanOptions budget clamp", () => {
+  it("scan_budget_ms: 1e9 still stops at SCAN_BUDGET_MS", async () => {
+    const opts = scanOptions({ params: { scan_budget_ms: 1e9 }, ...makeCtx() } as any);
+    expect(opts.budgetMs).toBe(SCAN_BUDGET_MS);
+    let t = 0;
+    const r = await budgetedScan(
+      nodes(6000),
+      () => {
+        t += 10;
+      },
+      { ...opts, now: () => t }
+    );
+    expect(r.partial).toBe(true);
+    expect(r.nextOffset).toBe(4000);
+  });
+  it("lower values are kept", () => {
+    expect(scanOptions({ params: { scan_budget_ms: 5 } } as any).budgetMs).toBe(5);
   });
 });
 
