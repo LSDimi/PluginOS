@@ -12,6 +12,8 @@ import type {
   ServerHello,
   ErrorMessage,
   SessionsMessage,
+  OpStartMessage,
+  OpEndMessage,
 } from "@pluginos/shared";
 import { parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { describeFiles, NO_PLUGIN_TEXT, notConnectedText } from "./targeting.js";
@@ -549,15 +551,68 @@ export class WebSocketPluginBridge implements IPluginBridge {
       }
 
       const requestId = (message as RunOperationMessage | ExecuteMessage).id;
+      const telemetry = this.opTelemetry(message, file.ws);
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
-        reject(new Error(`Operation timed out after ${timeout}ms`));
+        const err = new Error(`Operation timed out after ${timeout}ms`);
+        telemetry.end("error", err.message);
+        reject(err);
       }, timeout);
 
-      this.pending.set(requestId, { resolve, reject, timer, ws: file.ws });
+      this.pending.set(requestId, {
+        resolve: (r) => {
+          telemetry.end(r.success ? "ok" : "error", r.success ? undefined : r.error);
+          resolve(r);
+        },
+        reject: (e) => {
+          telemetry.end("error", e.message);
+          reject(e);
+        },
+        timer,
+        ws: file.ws,
+      });
       file.ws.send(JSON.stringify(message));
+      telemetry.start();
       onSent?.(file.fileId);
     });
+  }
+
+  /**
+   * OP_START / OP_END for the panel's activity log, sent only to the socket
+   * the request went to. Never carries params or code (the panel may be
+   * screen-shared). Internal requests (`__*` operations, anything but
+   * run_operation / execute) send nothing.
+   */
+  private opTelemetry(
+    message: ServerToPluginMessage,
+    ws: WebSocket
+  ): { start: () => void; end: (status: "ok" | "error", error?: string) => void } {
+    const noop = { start: () => {}, end: () => {} };
+    let op: string;
+    if (message.type === "execute") op = "execute_figma";
+    else if (message.type === "run_operation" && !message.operation.startsWith("__"))
+      op = message.operation;
+    else return noop;
+    const label = (message as RunOperationMessage | ExecuteMessage).session?.label ?? "";
+    const send = (m: OpStartMessage | OpEndMessage) => {
+      try {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+      } catch {
+        // socket closing: the log just misses a row
+      }
+    };
+    const t0 = Date.now();
+    let ended = false;
+    return {
+      start: () => send({ type: "OP_START", op, label, params: {} }),
+      end: (status, error) => {
+        if (ended) return;
+        ended = true;
+        const m: OpEndMessage = { type: "OP_END", op, status, durationMs: Date.now() - t0 };
+        if (error) m.error = error.slice(0, 200);
+        send(m);
+      },
+    };
   }
 
   async close(): Promise<void> {

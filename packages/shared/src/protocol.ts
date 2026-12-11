@@ -131,6 +131,26 @@ export interface SessionsMessage {
   lastEdit: { label: string; at: string; revertable: boolean } | null;
 }
 
+/**
+ * Panel telemetry around a run_operation / execute_figma request, sent to the
+ * target file's socket only. Never carries the user's params or code.
+ * Older plugin UIs already handle both; unknown types are ignored.
+ */
+export interface OpStartMessage {
+  type: "OP_START";
+  op: string;
+  label: string;
+  params: Record<string, never>;
+}
+
+export interface OpEndMessage {
+  type: "OP_END";
+  op: string;
+  status: "ok" | "error";
+  durationMs: number;
+  error?: string;
+}
+
 export type ServerToPluginMessage =
   | RunOperationMessage
   | ExecuteMessage
@@ -138,7 +158,9 @@ export type ServerToPluginMessage =
   | RestampMessage
   | PingMessage
   | ErrorMessage
-  | SessionsMessage;
+  | SessionsMessage
+  | OpStartMessage
+  | OpEndMessage;
 export type PluginToServerMessage = ResultMessage | StatusMessage | RestampedMessage | PongMessage;
 export type ProtocolMessage = ServerToPluginMessage | PluginToServerMessage;
 

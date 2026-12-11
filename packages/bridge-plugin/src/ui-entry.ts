@@ -4,6 +4,7 @@ import { getLastPort, setLastPort } from "./ui/storage";
 import { ActivityLog, type LogEntry } from "./ui/activity-log";
 import { isCompatibleProtocol } from "./ui/version-check";
 import { connectWithHello, readHello, type HelloInfo } from "./ui/connect";
+import { handleOpTelemetry } from "./ui/op-telemetry";
 import { copyText } from "./ui/clipboard";
 import { discoverDaemons } from "./discovery";
 import { answerPing, serverErrorText, startVisibilityReporting } from "./ui/presence";
@@ -409,22 +410,7 @@ function attachSocketHandlers(socket: WebSocket, port: number): void {
       }
       return;
     }
-    if (msg?.type === "OP_START") {
-      showRunning(true, msg.op, msg.params);
-      // OP_START/OP_END are local-only telemetry, never forwarded to code.ts.
-      return;
-    }
-    if (msg?.type === "OP_END") {
-      showRunning(false);
-      recordHistory({
-        op: msg.op,
-        status: msg.status === "ok" ? "ok" : "error",
-        durationMs: msg.durationMs ?? 0,
-        params: msg.params ?? {},
-        error: msg.error,
-      });
-      return;
-    }
+    if (handleOpTelemetry(msg, { showRunning, recordHistory })) return;
     // Everything else (run_operation, execute, etc.) is forwarded to code.ts via postMessage.
     parent.postMessage({ pluginMessage: { type: "ws-message", payload: msg } }, "*");
   });
