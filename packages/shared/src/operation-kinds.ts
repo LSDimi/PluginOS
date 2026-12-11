@@ -24,6 +24,7 @@ export const READ_ONLY_OPS: ReadonlySet<string> = new Set([
   "audit_text_styles",
   "list_fonts",
   "reveal",
+  "journal",
 ]);
 
 /** Ops that change the file (some only when `dry_run` is false, see DRY_RUN_OPS). */
@@ -39,6 +40,7 @@ export const MUTATING_OPS: ReadonlySet<string> = new Set([
   "rename_layers",
   "reply_comment",
   "checkpoint",
+  "revert",
   "remove_hidden",
   "round_values",
 ]);

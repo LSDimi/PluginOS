@@ -35,6 +35,12 @@ export interface JournalStore {
   get(id: string): JournalEntry | null;
   /** The id the next entry of this session will get. */
   nextId(sessionId: string): string;
+  /**
+   * Mark a stored entry `reverted: true`. Rewrites only that entry's key (the
+   * index, its order and the session's last-save time stay as they are) and
+   * keeps the byte cap. False when the entry is not in the store.
+   */
+  markReverted(id: string): boolean;
 }
 
 /** UTF-8 byte length (TextEncoder is not available in the Figma sandbox). */
@@ -210,6 +216,18 @@ export function createJournalStore(host: JournalStoreHost): JournalStore {
 
     nextId(sessionId) {
       return `${sessionId}/${readIndex(sessionId).next}`;
+    },
+
+    markReverted(id) {
+      const parts = splitId(id);
+      if (!parts) return false;
+      if (readIndex(parts.sessionId).ids.indexOf(parts.n) === -1) return false;
+      const entry = readEntry(parts.sessionId, parts.n);
+      if (!entry) return false;
+      let marked: JournalEntry = { ...entry, reverted: true };
+      if (!fits(marked)) marked = truncate(marked);
+      root.setPluginData(entryKey(parts.sessionId, parts.n), JSON.stringify(marked));
+      return true;
     },
   };
 }

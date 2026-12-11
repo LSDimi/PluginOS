@@ -42,6 +42,8 @@ export interface JournalEntry {
   truncated: boolean;
   /** Set on truncated entries: how many node ids did not fit under the byte cap. */
   omittedNodes?: number;
+  /** Set by `revert` once the entry was reverted; a second revert is a no-op. */
+  reverted?: boolean;
 }
 
 export interface JournalWriter extends Recorder {

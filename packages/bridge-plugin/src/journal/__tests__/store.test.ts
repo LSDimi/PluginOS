@@ -141,3 +141,48 @@ describe("journal store", () => {
     expect(store.get("garbage")).toBeNull();
   });
 });
+
+describe("journal store: markReverted", () => {
+  it("marks the entry reverted without touching the index or other entries", () => {
+    const store = createJournalStore(m.figma);
+    store.save(entry("s1", 1));
+    store.save(entry("s1", 2));
+    const indexBefore = m.rootData.get("pluginos/journal/s1/index");
+    const twoBefore = m.rootData.get("pluginos/journal/s1/2");
+    expect(store.markReverted("s1/1")).toBe(true);
+    expect(store.get("s1/1")!.reverted).toBe(true);
+    expect(store.get("s1/1")!.nodes[0].after).toEqual({ name: "b" });
+    expect(m.rootData.get("pluginos/journal/s1/index")).toBe(indexBefore);
+    expect(m.rootData.get("pluginos/journal/s1/2")).toBe(twoBefore);
+    expect(store.list("s1").map((e) => e.id)).toEqual(["s1/2", "s1/1"]);
+    expect(store.nextId("s1")).toBe("s1/3");
+  });
+
+  it("returns false for an unknown or evicted entry and writes nothing", () => {
+    const store = createJournalStore(m.figma);
+    for (let n = 1; n <= 21; n++) store.save(entry("s1", n));
+    const keys = Array.from(m.rootData.keys()).sort();
+    expect(store.markReverted("s1/1")).toBe(false);
+    expect(store.markReverted("nope/1")).toBe(false);
+    expect(Array.from(m.rootData.keys()).sort()).toEqual(keys);
+  });
+
+  it("keeps the byte cap: an entry right at the cap is truncated rather than overflowing", () => {
+    const store = createJournalStore(m.figma);
+    const base = entry("s1", 1, {
+      nodes: [{ id: "1:1", before: { name: "" }, after: { name: "" } }],
+    });
+    const pad = JOURNAL_MAX_BYTES - utf8Length(JSON.stringify(base));
+    const full = entry("s1", 1, {
+      nodes: [{ id: "1:1", before: { name: "x".repeat(pad) }, after: { name: "" } }],
+    });
+    expect(utf8Length(JSON.stringify(full))).toBe(JOURNAL_MAX_BYTES);
+    expect(store.save(full).truncated).toBe(false);
+    expect(store.markReverted("s1/1")).toBe(true);
+    const raw = m.rootData.get("pluginos/journal/s1/1")!;
+    expect(utf8Length(raw)).toBeLessThanOrEqual(JOURNAL_MAX_BYTES);
+    const got = store.get("s1/1")!;
+    expect(got.reverted).toBe(true);
+    expect(got.truncated).toBe(true);
+  });
+});

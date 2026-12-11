@@ -33,6 +33,11 @@ describe("operation kind coverage", () => {
   it("every write op declares non-empty touches from the journaled set", () => {
     const allowed = new Set<string>([...JOURNALED_PROPS, "create", "remove"]);
     for (const m of listOperations().filter((x) => x.kind === "write")) {
+      // Ruling 23: revert is journaled:false but documents what it writes.
+      if (m.name === "revert") {
+        expect(m.touches, m.name).toEqual([...JOURNALED_PROPS, "remove"]);
+        continue;
+      }
       if (m.journaled === false) {
         expect(m.touches, m.name).toEqual([]);
         continue;
