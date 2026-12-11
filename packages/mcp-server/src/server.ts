@@ -16,6 +16,7 @@ import { getPackageVersion } from "./version.js";
 import { runLint } from "./lint/index.js";
 import type { Session, SessionRegistry } from "./sessions/session-registry.js";
 import type { Diagnosis } from "./diagnose/scan.js";
+import { capResult } from "./result-cap.js";
 import {
   describeFiles,
   describeTarget,
@@ -87,8 +88,9 @@ export type ToolResult = {
   isError?: boolean;
 };
 
-/** A successful result: the object as structuredContent plus a compact JSON text mirror. */
-export function okResult(obj: Record<string, unknown>): ToolResult {
+/** A successful result: the object (capped at 48 KB) as structuredContent plus a compact JSON text mirror. */
+export function okResult(raw: Record<string, unknown>): ToolResult {
+  const obj = capResult(raw);
   return { content: [{ type: "text", text: JSON.stringify(obj) }], structuredContent: obj };
 }
 
