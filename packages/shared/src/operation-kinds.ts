@@ -24,6 +24,7 @@ export const READ_ONLY_OPS: ReadonlySet<string> = new Set([
   "audit_text_styles",
   "list_fonts",
   "reveal",
+  "screenshot",
   "journal",
 ]);
 

@@ -95,6 +95,17 @@ export function okResult(raw: Record<string, unknown>): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify(obj) }], structuredContent: obj };
 }
 
+/** okResult, but a result `_image` becomes an image content item (first). The cap never touches the image. */
+export function withImage(raw: Record<string, unknown>): ToolResult {
+  const { _image, ...rest } = raw;
+  const img = _image as { data?: unknown; mimeType?: unknown } | undefined;
+  const res = okResult(rest);
+  if (img && typeof img.data === "string" && typeof img.mimeType === "string") {
+    res.content.unshift({ type: "image", data: img.data, mimeType: img.mimeType });
+  }
+  return res;
+}
+
 export function errorResult(text: string): ToolResult {
   return { content: [{ type: "text" as const, text }], isError: true };
 }
@@ -577,7 +588,7 @@ export function createPluginOSServer(
               _hint: PLAN_HINT,
             }
           : withQueueNote(result.result, result.queueNote);
-        return okResult(asObject(withNote(out, note)));
+        return withImage(asObject(withNote(out, note)));
       }
       return errorResult(
         LEADING_CODE.test(result.error ?? "")
