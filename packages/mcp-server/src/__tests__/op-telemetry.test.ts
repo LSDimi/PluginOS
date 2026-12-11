@@ -130,7 +130,7 @@ describe("OP_START / OP_END telemetry", () => {
     const { a, b } = await setup();
     await expect(
       bridge!.sendAndWait(createRunOperationMessage("slow_op", {}, SESSION), 100, "fa", "read")
-    ).rejects.toThrow(/timed out/);
+    ).rejects.toThrow(/No response or progress for 100 ms/);
     await until(() => a.telemetry().length === 2, "start+end");
     expect(a.telemetry()[1]).toMatchObject({ type: "OP_END", op: "slow_op", status: "error" });
     expect(b.telemetry()).toEqual([]);

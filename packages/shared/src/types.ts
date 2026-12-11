@@ -63,6 +63,9 @@ export const CHECKPOINT_WAIT_MS = 8000;
  */
 export const SAFE_WRITES_FEATURE = "safe-writes";
 
+/** Plugin status feature: this build sends PROGRESS (when asked) and honours CANCEL. */
+export const PROGRESS_FEATURE = "progress";
+
 /** Node plugin data key stamped by every journaled write: JSON `{"label": string, "at": ISO-8601}`. */
 export const LAST_EDITED_BY_KEY = "pluginos/lastEditedBy";
 

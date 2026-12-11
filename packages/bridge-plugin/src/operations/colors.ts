@@ -2,6 +2,7 @@ import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
 import { withHint } from "@pluginos/shared";
 import { checkStyleBinding } from "./checks/style";
+import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
 
 function rgbToHex(r: number, g: number, b: number): string {
   var toHex = function (c: number) {
@@ -86,26 +87,32 @@ registerOperation({
         description:
           "Set to true to proceed when page scan exceeds 500 nodes. Required when scope is 'page' on large pages.",
       },
+      start: START_PARAM,
     },
-    returns: "{ violations: Array<{nodeId, nodeName, hex}>, count, summary }",
+    returns:
+      "{ violations: Array<{nodeId, nodeName, hex}>, count, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     var { nodes, MAX_RESULTS } = ctx;
 
     var violations: { nodeId: string; nodeName: string; hex: string }[] = [];
 
-    for (var i = 0; i < nodes.length; i++) {
-      var fillFindings = checkStyleBinding(nodes[i]).filter(function (f) {
-        return f.meta && f.meta.property === "fill" && f.meta.hex;
-      });
-      if (fillFindings.length > 0) {
-        violations.push({
-          nodeId: fillFindings[0].nodeId,
-          nodeName: fillFindings[0].nodeName,
-          hex: fillFindings[0].meta!.hex as string,
+    var scan = await budgetedScan(
+      nodes,
+      function (node) {
+        var fillFindings = checkStyleBinding(node).filter(function (f) {
+          return f.meta && f.meta.property === "fill" && f.meta.hex;
         });
-      }
-    }
+        if (fillFindings.length > 0) {
+          violations.push({
+            nodeId: fillFindings[0].nodeId,
+            nodeName: fillFindings[0].nodeName,
+            hex: fillFindings[0].meta!.hex as string,
+          });
+        }
+      },
+      scanOptions(ctx)
+    );
 
     return {
       violations: violations.slice(0, MAX_RESULTS),
@@ -114,6 +121,7 @@ registerOperation({
         "Found " +
         violations.length +
         " nodes with raw fill colors (not linked to a style or variable).",
+      ...partialFields(scan),
     };
   },
 });

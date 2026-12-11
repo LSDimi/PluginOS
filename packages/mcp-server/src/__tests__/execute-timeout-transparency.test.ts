@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { CHECKPOINT_WAIT_MS, type IPluginBridge } from "@pluginos/shared";
+import { CHECKPOINT_WAIT_MS, IDLE_TIMEOUT_MS, type IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
 import { SessionRegistry } from "../sessions/session-registry.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -105,22 +105,58 @@ describe("checkpoint allowance in the dispatch timeout (Ruling 30)", () => {
     return sendAndWait.mock.calls[0][1] as number;
   }
 
-  it("a write execute_figma gets CHECKPOINT_WAIT_MS on top of timeout + 2000", async () => {
+  it("execute_figma's idle window is max(IDLE_TIMEOUT_MS, timeout + 2000 + CHECKPOINT_WAIT_MS for a write)", async () => {
+    // With the 30 s script cap, timeout + 2000 + CHECKPOINT_WAIT_MS never exceeds 60 s.
     expect(await timeoutOf("execute_figma", { code: "return 1", timeout: 3000 })).toBe(
-      3000 + 2000 + CHECKPOINT_WAIT_MS
+      Math.max(IDLE_TIMEOUT_MS, 3000 + 2000 + CHECKPOINT_WAIT_MS)
     );
+    expect(await timeoutOf("execute_figma", { code: "return 1", timeout: 3000 })).toBe(
+      IDLE_TIMEOUT_MS
+    );
+  });
+
+  it("a 90 s execute_figma gets an idle window above 60 s (Ruling R2)", async () => {
+    // Unit level: the window handed to the bridge, no real waiting.
+    const write = await timeoutOf("execute_figma", { code: "return 1", timeout: 90_000 });
+    expect(write).toBe(90_000 + 2000 + CHECKPOINT_WAIT_MS);
+    const read = await timeoutOf("execute_figma", {
+      code: "return 1",
+      timeout: 90_000,
+      readOnly: true,
+    });
+    expect(read).toBe(92_000);
+    expect(read).toBeGreaterThan(IDLE_TIMEOUT_MS);
+  });
+
+  it("run_operation and execute_figma always pass the bridge an onProgress (Ruling R10)", async () => {
+    for (const [tool, args] of [
+      ["run_operation", { name: "lint_styles", params: {} }],
+      ["execute_figma", { code: "return 1", readOnly: true }],
+    ] as const) {
+      const sendAndWait = vi
+        .fn()
+        .mockResolvedValue({ id: "t", type: "result", success: true, result: {} });
+      const bridge = createMockBridge({ sendAndWait });
+      const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
+      await client.callTool({ name: tool, arguments: args });
+      await clientTransport.close();
+      await serverTransport.close();
+      expect(typeof sendAndWait.mock.calls[0][5]).toBe("function");
+    }
   });
 
   it("a readOnly execute_figma takes no checkpoint, so no allowance", async () => {
     expect(
       await timeoutOf("execute_figma", { code: "return 1", timeout: 3000, readOnly: true })
-    ).toBe(5000);
+    ).toBe(IDLE_TIMEOUT_MS);
   });
 
-  it("a write run_operation gets 30000 + CHECKPOINT_WAIT_MS; a read stays at 30000", async () => {
+  it("a write run_operation gets IDLE_TIMEOUT_MS + CHECKPOINT_WAIT_MS; a read IDLE_TIMEOUT_MS", async () => {
     expect(
       await timeoutOf("run_operation", { name: "move_node", params: { node_ids: ["1:2"], x: 1 } })
-    ).toBe(30000 + CHECKPOINT_WAIT_MS);
-    expect(await timeoutOf("run_operation", { name: "lint_styles", params: {} })).toBe(30000);
+    ).toBe(IDLE_TIMEOUT_MS + CHECKPOINT_WAIT_MS);
+    expect(await timeoutOf("run_operation", { name: "lint_styles", params: {} })).toBe(
+      IDLE_TIMEOUT_MS
+    );
   });
 });

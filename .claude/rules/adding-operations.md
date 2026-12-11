@@ -18,3 +18,5 @@ paths:
 7. A write op that can touch many nodes defines `plan()` so the dispatcher can return a plan above the bulk threshold (more than 25 nodes or more than 1 page). `revert` and `checkpoint` define none.
 8. List the op in `packages/shared/src/operation-kinds.ts` (`READ_ONLY_OPS` or `MUTATING_OPS`); a test fails if a registered op is in neither. An unlisted op is treated as a write.
 9. Never call `figma.setCurrentPageAsync`, assign `figma.currentPage`, set `figma.viewport`, or assign `selection` in an op (only `reveal` may), and never call `figma.loadAllPagesAsync`.
+10. A page-wide read that can be slow wraps its node loop in `budgetedScan` (`operations/budget.ts`): it honours `start` and `scan_budget_ms` (clamped to `SCAN_BUDGET_MS`, 22 s), checks every `SCAN_CHECK_INTERVAL` (2000) nodes, and returns `partial` and `next_offset`. Report progress with `ctx.progress(done, total, message)` and stop early when `ctx.isCancelled()`.
+11. An op that returns an image returns `_image: { data, mimeType }` (base64; see `screenshot.ts`, default longest side 800 px, 100-1600); the server turns it into MCP image content.

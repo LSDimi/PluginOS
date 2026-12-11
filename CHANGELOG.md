@@ -2,6 +2,18 @@
 
 All notable changes to PluginOS are documented here. Versions are kept in lockstep across `mcp-server`, `shared`, `bridge-plugin`, and `claude-plugin` (see `scripts/check-version-lockstep.cjs`).
 
+## Unreleased
+
+- **Tool surface.** Tools are registered with output schemas, annotations and the real package version. Every tool result is capped at 48 KB with a truncation `_hint`. `list_operations` is categories-first (`category: "all"` lists everything). Server instructions travel in the MCP initialize result, including a rule to run `overview` on an unfamiliar file; the Claude Code skill is slimmer.
+- **Progress and cancel.** New `PROGRESS` / `CANCEL` messages between daemon and plugin. The call timeout is now a 60 s idle timeout that each progress message resets; cancelling in the agent reaches the plugin. Progress notifications reach the client only when it sent a `progressToken`.
+- **`execute_figma`** timeout max raised from 30 s to 120 s; scripts can call `PluginOS.progress(done, total, message)`, bound per script. `PluginOS.allPages()` / `pageByName()` added; an unloaded page raises `PLUGINOS_PAGE_NOT_LOADED` (original Figma text kept).
+- **The prelude's `PluginOS` is now per script**, so a user script that declares its own top-level `const` or `let PluginOS` now errors; rename that variable.
+- **Partial scans.** The 10 page-scan ops stop at a 22 s budget (checked every 2000 nodes) and return `partial` and `next_offset`; pass `start` to resume.
+- **New ops:** `overview` (map a file) and `screenshot` (PNG as MCP image content, max side 800 px default). Ops count 33 → 35.
+- **Panel follows Figma's theme.**
+- **`doctor`** treats `pluginos@next` as the beta channel and compares beta pins correctly.
+- **After upgrading, update the bridge plugin** (re-run `npx pluginos install` or re-import the plugin) to get progress, cancel and the new ops.
+
 ## 1.0.0-beta.3 — 2026-12-11
 
 - **Safe writes.** Writes over 25 nodes or more than 1 page return a plan and `plan_id`; `run_operation({ plan_id })` applies it (`PLAN_STALE` / `PLAN_EXPIRED` / `PLAN_NOT_FOUND`). A version-history checkpoint `PluginOS · <label> · <op>` is saved once per session per file before the first write, and before every bulk apply (`PLUGINOS_CHECKPOINTS=off` disables the automatic ones).

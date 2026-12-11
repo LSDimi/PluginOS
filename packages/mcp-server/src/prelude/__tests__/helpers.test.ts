@@ -257,3 +257,53 @@ PluginOS.layoutSpaceBetween(globalThis.__frame, { children: [globalThis.__a, glo
     expect(c.layoutGrow).toBe(0);
   });
 });
+
+describe("progress", () => {
+  /** Compile a wrapped script the way the plugin does: progress is the 2nd parameter. */
+  function compile(ctx: Record<string, unknown>, userJs: string) {
+    const { wrapped } = wrapScript(userJs);
+    return vm.runInContext(`(async function(figma, __pluginosProgress) {\n${wrapped}\n})`, ctx) as (
+      figma: object,
+      progress?: (...a: unknown[]) => void
+    ) => Promise<unknown>;
+  }
+
+  it("PluginOS.progress calls the script's own __pluginosProgress", async () => {
+    const calls: unknown[][] = [];
+    const ctx = makeContext({});
+    await compile(ctx, "PluginOS.progress(3, 10, 'pages'); PluginOS.progress(4);")({}, (...a) =>
+      calls.push(a)
+    );
+    expect(calls).toEqual([
+      [3, 10, "pages"],
+      [4, undefined, undefined],
+    ]);
+  });
+
+  it("overlapping scripts: each PluginOS.progress reaches its own sender", async () => {
+    const ctx = makeContext({});
+    const a: unknown[] = [];
+    const b: unknown[] = [];
+    let release!: () => void;
+    ctx.__gate = new Promise<void>((r) => (release = r));
+    const runA = compile(ctx, "await globalThis.__gate; PluginOS.progress(1, 2, 'A');")(
+      {},
+      (...x) => a.push(x)
+    );
+    await compile(ctx, "PluginOS.progress(7, 8, 'B');")({}, (...x) => b.push(x));
+    release();
+    await runA;
+    expect(a).toEqual([[1, 2, "A"]]);
+    expect(b).toEqual([[7, 8, "B"]]);
+  });
+
+  it("PluginOS.progress is a no-op when the plugin passes no sender (old plugin)", async () => {
+    const ctx = makeContext({});
+    const old = vm.runInContext(
+      `(async function(figma) {\n${wrapScript("PluginOS.progress(1, 2); globalThis.__ok = true;").wrapped}\n})`,
+      ctx
+    ) as (f: object) => Promise<unknown>;
+    await old({});
+    expect(ctx.__ok).toBe(true);
+  });
+});

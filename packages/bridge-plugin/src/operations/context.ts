@@ -4,6 +4,12 @@ import type { Recorder } from "../sandbox/figma-proxy";
 
 export const MAX_RESULTS = 200;
 
+/** Wall-clock budget for one scan call; Figma's plugin watchdog and the daemon timeout sit above it. */
+export const SCAN_BUDGET_MS = 22000;
+
+/** Nodes between budget/cancel/progress checks in budgetedScan. */
+export const SCAN_CHECK_INTERVAL = 2000;
+
 export const PAGE_SCAN_CONFIRM_THRESHOLD = 500;
 
 export const GUARDED_OPS = new Set<string>([
@@ -41,6 +47,19 @@ export interface OperationContext {
    */
   readonly journal?: Recorder;
   /**
+   * Report progress on a long op. Throttled to one message per 500 ms; sends
+   * nothing unless the daemon asked for progress. Each message resets the
+   * daemon's idle timeout.
+   */
+  progress(done: number, total?: number, message?: string): void;
+  /** True once the daemon sent CANCEL for this request: stop early and return what you have. */
+  isCancelled(): boolean;
+  /**
+   * The daemon turns `_image` results into MCP image content (and caps
+   * results). A beta.3 daemon does neither: it would pass base64 on as text.
+   */
+  readonly imagesSupported: boolean;
+  /**
    * Set when a guard condition fires (e.g. no selection when scope defaults
    * to "selection" and nothing is selected, or page scan exceeds the node
    * threshold). Dispatcher short-circuits and returns this to the caller
@@ -62,6 +81,44 @@ export interface CreateOperationContextOptions {
   session?: SessionContext;
   /** Journal recorder for write ops. */
   journal?: Recorder;
+  /** Progress sender for this request (see createProgressSender). Default: silent. */
+  progress?: (done: number, total?: number, message?: string) => void;
+  /** Whether this request was cancelled. Default: never. */
+  isCancelled?: () => boolean;
+  /** The daemon handles `_image` results (it sent `progress: true`, R10). Default: no. */
+  imagesSupported?: boolean;
+}
+
+/** Minimum gap between two PROGRESS messages for one request. */
+export const PROGRESS_MIN_INTERVAL_MS = 500;
+
+/**
+ * A request's ctx.progress: posts `ws-send` PROGRESS frames, at most one per
+ * PROGRESS_MIN_INTERVAL_MS, and nothing when the request lacks
+ * `progress: true` (a beta.3 daemon never asks). Throttled by comparing
+ * timestamps, never by a timer: timers are clamped in background tabs.
+ */
+export function createProgressSender(
+  id: string,
+  enabled: boolean,
+  post: ((msg: unknown) => void) | undefined,
+  now: () => number = () => Date.now()
+): (done: number, total?: number, message?: string) => void {
+  let last: number | null = null;
+  return (done, total, message) => {
+    if (!enabled || !post || typeof done !== "number") return;
+    const t = now();
+    if (last !== null && t - last < PROGRESS_MIN_INTERVAL_MS) return;
+    last = t;
+    const payload: Record<string, unknown> = { type: "PROGRESS", id, done };
+    if (typeof total === "number") payload.total = total;
+    if (typeof message === "string") payload.message = message;
+    try {
+      post({ type: "ws-send", payload });
+    } catch {
+      // progress is best-effort; it never fails the op
+    }
+  };
 }
 
 /** Session used when a message carries none (pre-1.0 servers). */
@@ -156,6 +213,9 @@ export function createOperationContext(
     session: options?.session ?? NO_SESSION,
     missing: options?.missing ?? [],
     journal: options?.journal,
+    progress: options?.progress ?? (() => {}),
+    isCancelled: options?.isCancelled ?? (() => false),
+    imagesSupported: options?.imagesSupported === true,
     guard,
   };
 }

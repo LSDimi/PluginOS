@@ -35,7 +35,14 @@ export const BACKGROUND_SELECTION_NOTE =
 export interface DispatchEnv {
   /** The file's tab is in the background (selection may be stale). */
   isHidden(): boolean;
+  /** This request's ctx.progress (default: silent). */
+  progress?: (done: number, total?: number, message?: string) => void;
+  /** Whether the daemon sent CANCEL for this request (default: never). */
+  isCancelled?: () => boolean;
 }
+
+/** The result of a request cancelled before its op started: nothing ran. */
+export const CANCELLED_BEFORE_START = { cancelled: true } as const;
 
 export type DispatchResult = { success: true; result: unknown } | { success: false; error: string };
 
@@ -44,6 +51,9 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   const handler = getOperation(operation);
   if (!handler) return { success: false, error: `Unknown operation: '${operation}'` };
   const figma = (globalThis as any).figma;
+  const isCancelled = env.isCancelled ?? (() => false);
+  const notStarted: DispatchResult = { success: true, result: { ...CANCELLED_BEFORE_START } };
+  if (isCancelled()) return notStarted;
 
   // `_apply` is the dispatcher's, never the op's.
   const rawParams: Record<string, unknown> = params || {};
@@ -114,7 +124,11 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
     const stale = staleMessage(apply, fp);
     if (stale) return { success: false, error: stale };
   }
+  // Last stop before the op runs: a CANCEL that arrived meanwhile wins.
+  if (isCancelled()) return notStarted;
   const writer = journaled ? beginEntry(session, manifest.name, checkpoint) : undefined;
+  // Only the new daemon sets `progress: true` (R10); it alone handles `_image`.
+  const live = { progress: env.progress, isCancelled, imagesSupported: msg.progress === true };
 
   const ctx = planned
     ? // Same nodes the plan (and its fingerprint) saw; the guard already passed.
@@ -124,12 +138,14 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
         missing: planned.missing,
         session: msg.session,
         journal: writer,
+        ...live,
       })
     : await createOperationContextAsync(opParams, defaultScope, {
         opName: manifest.name,
         preResolvedNodes: pageRes ? pageRes.nodes : undefined,
         session: msg.session,
         journal: writer,
+        ...live,
       });
   if (ctx.guard) return { success: true, result: ctx.guard };
   const run = await runWithJournal(writer, createJournalStore(figma), () => handler.execute(ctx));
@@ -160,5 +176,7 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   if (journaled && checkpointsOn && !checkpoint) {
     out = { ...out, _note: addNoCheckpointNote((out as any)._note) };
   }
+  // The op finished after a CANCEL: say so (it may have stopped early).
+  if (isCancelled()) out = { ...out, cancelled: true };
   return { success: true, result: out };
 }

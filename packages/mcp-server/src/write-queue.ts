@@ -42,10 +42,17 @@ export class WriteQueue {
 
   constructor(private clock: () => number = Date.now) {}
 
+  /**
+   * `fn` may call `hold(settled)` when its caller is answered before Figma
+   * is really done (an unconfirmed cancel, an idle timeout): the caller's
+   * promise settles at once, but the file's slot stays taken until
+   * `settled` does. The holder must make `settled` end (a late result,
+   * the socket closing, a hard cap): the queue only waits for it.
+   */
   run<T>(
     fileId: string,
     session: QueueSession,
-    fn: () => Promise<T>,
+    fn: (hold: (settled: Promise<unknown>) => void) => Promise<T>,
     opts: RunOptions<T> = {}
   ): Promise<{ value: T; note?: string }> {
     const prev = this.tails.get(fileId) ?? Promise.resolve();
@@ -105,11 +112,17 @@ export class WriteQueue {
         if (dropped) return;
         started = true;
         cleanup();
+        let held: Promise<unknown> | undefined;
+        const hold = (settled: Promise<unknown>): void => {
+          held = settled;
+        };
         try {
-          resolve(await this.exec(fileId, session, fn, opts.succeeded));
+          resolve(await this.exec(fileId, session, () => fn(hold), opts.succeeded));
         } catch (e) {
           reject(e);
         } finally {
+          // The caller has its answer; the slot frees when Figma is done.
+          if (held) await held.catch(() => {});
           this.pending--;
           this.leave(fileId);
           itemDone();

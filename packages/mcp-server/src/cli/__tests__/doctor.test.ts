@@ -335,6 +335,49 @@ describe("doctor fix round (D2-D4)", () => {
     });
   });
 
+  it("channel pins: @next is an info finding with no fix; bare and @latest keep the warning", async () => {
+    await writeJson(join(cwd, ".mcp.json"), {
+      mcpServers: { n: { command: "npx", args: ["-y", "pluginos@next"] } },
+    });
+    let r = await collect("1.0.0");
+    const f = r.findings.filter(
+      (x) => x.id.startsWith("claude-code-") && x.message.includes("@next")
+    );
+    expect(f).toHaveLength(1);
+    expect(f[0].severity).toBe("info");
+    expect(f[0].fix).toBeUndefined();
+    expect(f[0].message).toBe(
+      `${join(cwd, ".mcp.json")} runs "n" as pluginos@next, the beta channel; it starts the newest beta each time.`
+    );
+    for (const spec of ["pluginos", "pluginos@latest"]) {
+      await writeJson(join(cwd, ".mcp.json"), {
+        mcpServers: { n: { command: "npx", args: ["-y", spec] } },
+      });
+      r = await collect("1.0.0");
+      const u = r.findings.filter((x) => x.id.startsWith("claude-code-unpinned:"));
+      expect(u).toHaveLength(1);
+      expect(u[0].severity).toBe("warn");
+    }
+  });
+
+  it("beta pins compare as semver: beta.1 is stale against beta.3, beta.3 is not", async () => {
+    await writeJson(join(cwd, ".mcp.json"), {
+      mcpServers: { n: { command: "npx", args: ["-y", "pluginos@1.0.0-beta.1"] } },
+    });
+    let r = await collect("1.0.0-beta.3");
+    expect(r.findings.filter((x) => x.id.startsWith("claude-code-pin:"))).toHaveLength(1);
+    await writeJson(join(cwd, ".mcp.json"), {
+      mcpServers: { n: { command: "npx", args: ["-y", "pluginos@1.0.0-beta.3"] } },
+    });
+    r = await collect("1.0.0-beta.3");
+    expect(r.findings.filter((x) => x.id.startsWith("claude-code-"))).toHaveLength(0);
+    await writeJson(join(cwd, ".mcp.json"), {
+      mcpServers: { n: { command: "npx", args: ["-y", "pluginos@1.0.0-beta.3"] } },
+    });
+    r = await collect("1.0.0");
+    expect(r.findings.filter((x) => x.id.startsWith("claude-code-pin:"))).toHaveLength(1);
+  });
+
   it("D3: an unpinned Desktop config spec is flagged the same way", async () => {
     await writeJson(join(appSupport, "Claude", "claude_desktop_config.json"), {
       mcpServers: { pluginos: { command: "npx", args: ["-y", "pluginos"] } },

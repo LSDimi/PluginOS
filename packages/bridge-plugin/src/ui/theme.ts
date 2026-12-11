@@ -25,7 +25,17 @@ export function attachThemeListener(): void {
   });
 }
 
+/**
+ * Initial theme, in order: the bootloader's captured `__POS_FIGMA_THEME__`
+ * (the bootloader swaps the document, which drops Figma's `figma-dark` class),
+ * a `figma-dark` / `figma-light` class on <html>, then `prefers-color-scheme`.
+ */
 export function detectInitialTheme(): Theme {
+  const captured = (window as unknown as { __POS_FIGMA_THEME__?: unknown }).__POS_FIGMA_THEME__;
+  if (captured === "dark" || captured === "light") return captured;
+  const cl = document.documentElement.classList;
+  if (cl.contains("figma-dark")) return "dark";
+  if (cl.contains("figma-light")) return "light";
   if (typeof window.matchMedia === "function") {
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }

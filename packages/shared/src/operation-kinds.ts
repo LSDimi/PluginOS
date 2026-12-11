@@ -24,7 +24,9 @@ export const READ_ONLY_OPS: ReadonlySet<string> = new Set([
   "audit_text_styles",
   "list_fonts",
   "reveal",
+  "screenshot",
   "journal",
+  "overview",
 ]);
 
 /** Ops that change the file (some only when `dry_run` is false, see DRY_RUN_OPS). */

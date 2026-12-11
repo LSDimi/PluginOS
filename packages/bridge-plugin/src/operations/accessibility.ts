@@ -2,6 +2,7 @@ import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
 import { withHint } from "@pluginos/shared";
 import { checkContrast } from "./checks/contrast";
+import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
 
 // --- check_contrast ---
 registerOperation({
@@ -29,18 +30,23 @@ registerOperation({
         description:
           "Set to true to proceed when page scan exceeds 500 nodes. Required when scope is 'page' on large pages.",
       },
+      start: START_PARAM,
     },
     returns:
-      "{ results: Array<{nodeId, text_preview, ratio, aa_pass, aaa_pass, font_size}>, passing, failing, summary }",
+      "{ results: Array<{nodeId, text_preview, ratio, aa_pass, aaa_pass, font_size}>, passing, failing, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     var { nodes, MAX_RESULTS } = ctx;
 
     const results = [] as ReturnType<typeof checkContrast>[];
-    for (const node of nodes) {
-      const r = checkContrast(node);
-      if (r) results.push(r);
-    }
+    const scan = await budgetedScan(
+      nodes,
+      (node) => {
+        const r = checkContrast(node);
+        if (r) results.push(r);
+      },
+      scanOptions(ctx)
+    );
 
     const passing = results.filter((r) => r!.aa_pass).length;
     const failing = results.length - passing;
@@ -51,6 +57,7 @@ registerOperation({
       passing,
       failing,
       summary: `Checked ${results.length} text nodes. ${passing} pass WCAG AA, ${failing} fail.`,
+      ...partialFields(scan),
     };
     return withHint(result, undefined, ["check_touch_targets"]);
   },
@@ -87,8 +94,10 @@ registerOperation({
         description:
           "Set to true to proceed when page scan exceeds 500 nodes. Required when scope is 'page' on large pages.",
       },
+      start: START_PARAM,
     },
-    returns: "{ violations: Array<{nodeId, nodeName, width, height}>, count, summary }",
+    returns:
+      "{ violations: Array<{nodeId, nodeName, width, height}>, count, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     var { nodes, params, MAX_RESULTS } = ctx;
@@ -104,27 +113,32 @@ registerOperation({
       height: number;
     }> = [];
 
-    for (const node of nodes) {
-      if (!interactivePatterns.test(node.name)) continue;
-      if (!("width" in node)) continue;
+    const scan = await budgetedScan(
+      nodes,
+      (node) => {
+        if (!interactivePatterns.test(node.name)) return;
+        if (!("width" in node)) return;
 
-      const width = Math.round((node as any).width);
-      const height = Math.round((node as any).height);
+        const width = Math.round((node as any).width);
+        const height = Math.round((node as any).height);
 
-      if (width < minSize || height < minSize) {
-        violations.push({
-          nodeId: node.id,
-          nodeName: node.name,
-          width,
-          height,
-        });
-      }
-    }
+        if (width < minSize || height < minSize) {
+          violations.push({
+            nodeId: node.id,
+            nodeName: node.name,
+            width,
+            height,
+          });
+        }
+      },
+      scanOptions(ctx)
+    );
 
     return {
       violations: violations.slice(0, MAX_RESULTS),
       count: violations.length,
       summary: `Found ${violations.length} interactive elements below ${minSize}x${minSize}px.`,
+      ...partialFields(scan),
     };
   },
 });

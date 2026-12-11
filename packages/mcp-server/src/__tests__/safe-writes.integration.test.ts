@@ -49,6 +49,12 @@ describe("safe writes through a real bridge", () => {
             error:
               "PLUGINOS_FOCUS_GUARD: figma.setCurrentPageAsync moves the user's view; use page.loadAsync() to reach other pages; only the reveal op may change page, selection or viewport.",
           });
+        } else if (/pageNotLoaded/.test(msg.code)) {
+          reply(msg.id, {
+            success: false,
+            error:
+              "PLUGINOS_PAGE_NOT_LOADED: that page isn't loaded yet. Call 'await page.loadAsync()' first, or use 'await PluginOS.pageByName(name)' / 'await PluginOS.allPages()'.",
+          });
         } else if (msg.readOnly && /createFrame/.test(msg.code)) {
           reply(msg.id, {
             success: false,
@@ -127,6 +133,15 @@ describe("safe writes through a real bridge", () => {
     })) as ToolResult;
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toMatch(/^PLUGINOS_FOCUS_GUARD: figma\.setCurrentPageAsync/);
+  });
+
+  it("a page-not-loaded error reaches the agent starting with PLUGINOS_PAGE_NOT_LOADED", async () => {
+    const res = (await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "pageNotLoaded();", readOnly: true },
+    })) as ToolResult;
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/^PLUGINOS_PAGE_NOT_LOADED: that page isn't loaded yet/);
   });
 
   it("a readOnly write error reaches the agent starting with PLUGINOS_READ_ONLY", async () => {

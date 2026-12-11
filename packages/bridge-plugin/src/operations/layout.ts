@@ -1,6 +1,7 @@
 import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
 import { checkSpacing } from "./checks/spacing";
+import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
 
 // --- audit_spacing ---
 registerOperation({
@@ -39,9 +40,10 @@ registerOperation({
         description:
           "Set to true to proceed when page scan exceeds 500 nodes. Required when scope is 'page' on large pages.",
       },
+      start: START_PARAM,
     },
     returns:
-      "{ violations: Array<{nodeId, nodeName, property, value}>, unique_values, total_violations, summary }",
+      "{ violations: Array<{nodeId, nodeName, property, value}>, unique_values, total_violations, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     const { nodes, params, MAX_RESULTS } = ctx;
@@ -57,31 +59,35 @@ registerOperation({
       value: number;
     }> = [];
 
-    for (const node of nodes) {
-      // In allowed-list (legacy) mode, disable grid violations (baseUnit 0).
-      const r = checkSpacing(node, allowed ? 0 : baseUnit);
-      for (const e of r.entries) {
-        allValues.add(e.value);
-        if (allowed && !allowed.includes(e.value)) {
-          violations.push({
-            nodeId: node.id,
-            nodeName: node.name,
-            property: e.property,
-            value: e.value,
-          });
+    const scan = await budgetedScan(
+      nodes,
+      (node) => {
+        // In allowed-list (legacy) mode, disable grid violations (baseUnit 0).
+        const r = checkSpacing(node, allowed ? 0 : baseUnit);
+        for (const e of r.entries) {
+          allValues.add(e.value);
+          if (allowed && !allowed.includes(e.value)) {
+            violations.push({
+              nodeId: node.id,
+              nodeName: node.name,
+              property: e.property,
+              value: e.value,
+            });
+          }
         }
-      }
-      if (!allowed) {
-        for (const f of r.violations) {
-          violations.push({
-            nodeId: f.nodeId,
-            nodeName: f.nodeName,
-            property: (f.meta as any).property,
-            value: (f.meta as any).value,
-          });
+        if (!allowed) {
+          for (const f of r.violations) {
+            violations.push({
+              nodeId: f.nodeId,
+              nodeName: f.nodeName,
+              property: (f.meta as any).property,
+              value: (f.meta as any).value,
+            });
+          }
         }
-      }
-    }
+      },
+      scanOptions(ctx)
+    );
 
     const sortedValues = Array.from(allValues).sort((a, b) => a - b);
 
@@ -89,6 +95,7 @@ registerOperation({
       violations: violations.slice(0, MAX_RESULTS),
       total_violations: violations.length,
       unique_values: sortedValues,
+      ...partialFields(scan),
       summary: allowed
         ? `Found ${violations.length} non-standard spacing values (allowed-list mode). Unique values: ${sortedValues.join(", ")}`
         : `Found ${violations.length} off-grid spacing values (base unit ${baseUnit}). Unique values: ${sortedValues.join(", ")}`,

@@ -13,6 +13,8 @@ export interface RunOperationMessage {
   params: Record<string, unknown>;
   session: SessionContext;
   checkpoints: boolean;
+  /** Set when the daemon wants PROGRESS frames for this request. Absent from beta.3 daemons. */
+  progress?: boolean;
 }
 
 export interface ExecuteMessage {
@@ -23,9 +25,37 @@ export interface ExecuteMessage {
   session: SessionContext;
   checkpoints: boolean;
   readOnly: boolean;
+  /** Set when the daemon wants PROGRESS frames for this request. Absent from beta.3 daemons. */
+  progress?: boolean;
+}
+
+/** A bridge request's idle window: it fails only after this long with neither a result nor a PROGRESS. */
+export const IDLE_TIMEOUT_MS = 60000;
+
+/**
+ * Server -> plugin: the caller gave up on request `id`. The plugin skips the
+ * op if it has not started, else lets it see `ctx.isCancelled()`; it still
+ * sends a result (with `cancelled: true`). Plugins before 1.0-beta.4 ignore it.
+ */
+export interface CancelMessage {
+  type: "CANCEL";
+  id: string;
 }
 
 // --- Message types: Plugin → MCP Server ---
+
+/**
+ * Plugin -> server: request `id` is still working. Sent only when the request
+ * carried `progress: true`, at most once per 500 ms. Each one resets the
+ * request's idle timeout.
+ */
+export interface ProgressMessage {
+  type: "PROGRESS";
+  id: string;
+  done: number;
+  total?: number;
+  message?: string;
+}
 
 export interface ResultMessage {
   id: string;
@@ -167,8 +197,14 @@ export type ServerToPluginMessage =
   | ErrorMessage
   | SessionsMessage
   | OpStartMessage
-  | OpEndMessage;
-export type PluginToServerMessage = ResultMessage | StatusMessage | RestampedMessage | PongMessage;
+  | OpEndMessage
+  | CancelMessage;
+export type PluginToServerMessage =
+  | ResultMessage
+  | StatusMessage
+  | RestampedMessage
+  | PongMessage
+  | ProgressMessage;
 export type ProtocolMessage = ServerToPluginMessage | PluginToServerMessage;
 
 // --- Factories ---
@@ -209,6 +245,22 @@ export function createExecuteMessage(
     checkpoints,
     readOnly,
   };
+}
+
+export function createCancelMessage(id: string): CancelMessage {
+  return { type: "CANCEL", id };
+}
+
+export function createProgressMessage(
+  id: string,
+  done: number,
+  total?: number,
+  message?: string
+): ProgressMessage {
+  const m: ProgressMessage = { type: "PROGRESS", id, done };
+  if (total !== undefined) m.total = total;
+  if (message !== undefined) m.message = message;
+  return m;
 }
 
 export function createResultMessage(

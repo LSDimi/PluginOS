@@ -140,4 +140,26 @@ describe("WriteQueue", () => {
     expect(ran).toEqual([]);
     expect(q.busy()).toBe(false);
   });
+
+  it("answers the caller at once but holds the slot until a held promise settles", async () => {
+    const q = new WriteQueue();
+    let finish: () => void = () => {};
+    const late = new Promise<void>((r) => (finish = r));
+    const a = q.run("A", S1, async (hold) => {
+      hold(late);
+      throw new Error("gave up");
+    });
+    const ran: string[] = [];
+    const b = q.run("A", S2, async () => {
+      ran.push("b");
+    });
+    await expect(a).rejects.toThrow("gave up");
+    await sleep(10);
+    expect(ran).toEqual([]);
+    expect(q.busy()).toBe(true);
+    finish();
+    await b;
+    expect(ran).toEqual(["b"]);
+    expect(q.busy()).toBe(false);
+  });
 });

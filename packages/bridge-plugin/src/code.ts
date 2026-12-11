@@ -1,5 +1,9 @@
 import { listOperations } from "./operations/index";
-import { handleExecuteMessage, handleRunOperationMessage } from "./handle-execute";
+import {
+  handleCancelMessage,
+  handleExecuteMessage,
+  handleRunOperationMessage,
+} from "./handle-execute";
 import { handleOpenExternal } from "./handlers/open-external";
 import { getPat, setPat, clearPat } from "./utils/pat";
 import { createStatusReporter } from "./status";
@@ -10,7 +14,10 @@ figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
 function sendTheme(): void {
   // @ts-expect-error figma.editorPreferences is not in older @figma/plugin-typings
   const theme = (figma.editorPreferences as { theme?: string } | undefined)?.theme;
-  figma.ui.postMessage({ type: "THEME_CHANGE", theme: theme === "dark" ? "dark" : "light" });
+  // Only forward an explicit choice. With undefined or "system" the UI keeps
+  // the theme it detected itself (bootloader capture, html class, matchMedia).
+  if (theme !== "dark" && theme !== "light") return;
+  figma.ui.postMessage({ type: "THEME_CHANGE", theme });
 }
 
 function sendFileName(): void {
@@ -32,6 +39,11 @@ function sendFileStatus(): Promise<void> {
 
 // Handle messages from the UI (which come from the WebSocket)
 figma.ui.onmessage = async (msg: any) => {
+  // CANCEL first, synchronously: it must mark the running request before any
+  // other work (each message is its own onmessage call, so the request it
+  // targets is suspended at an await, not blocking this one).
+  if (msg.type === "ws-message" && handleCancelMessage(msg.payload)) return;
+
   if (msg.type === "__ui_list_operations") {
     figma.ui.postMessage({ type: "__ui_list_operations_result", operations: listOperations() });
     return;
@@ -92,9 +104,12 @@ figma.ui.onmessage = async (msg: any) => {
 async function handleServerMessage(msg: any): Promise<void> {
   let env;
   if (msg.type === "run_operation") {
-    env = await handleRunOperationMessage(msg, { isHidden: () => status.isHidden() });
+    env = await handleRunOperationMessage(msg, {
+      isHidden: () => status.isHidden(),
+      post: (m) => figma.ui.postMessage(m),
+    });
   } else if (msg.type === "execute") {
-    env = await handleExecuteMessage(msg, figma);
+    env = await handleExecuteMessage(msg, figma, { post: (m) => figma.ui.postMessage(m) });
   } else return;
   sendResult(env.id, env.success, env.result, env.error, env.meta);
 }
@@ -104,7 +119,7 @@ function sendResult(
   success: boolean,
   result?: unknown,
   error?: string,
-  meta?: Record<string, string>
+  meta?: Record<string, unknown>
 ): void {
   const payload: Record<string, unknown> = { id, type: "result", success, result, error };
   if (meta && Object.keys(meta).length > 0) payload.meta = meta;

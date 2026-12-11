@@ -1,0 +1,41 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+const read = (f: string) => readFileSync(join(root, f), "utf-8");
+const unreleased = () => {
+  const c = read("CHANGELOG.md");
+  return c.slice(c.indexOf("## Unreleased"), c.indexOf("\n## ", c.indexOf("## Unreleased") + 5));
+};
+const row = (op: string) =>
+  read("README.md")
+    .split("\n")
+    .find((l) => l.startsWith(`| \`${op}\``))!;
+
+describe("Plan 3 docs", () => {
+  it("CHANGELOG notes the per-script PluginOS prelude breaking a user's own PluginOS", () => {
+    expect(unreleased()).toMatch(/per[- ]script[^\n]*`(const|let)`[^\n]*PluginOS/);
+  });
+
+  it("CHANGELOG keeps the doctor @next change out of the theme bullet", () => {
+    const lines = unreleased().split("\n");
+    const theme = lines.find((l) => l.includes("Panel follows Figma's theme"))!;
+    expect(theme).not.toContain("doctor");
+    expect(lines.some((l) => l.startsWith("- ") && l.includes("pluginos@next"))).toBe(true);
+  });
+
+  it("README overview row lists what overview returns", () => {
+    expect(row("overview")).not.toContain("node counts");
+    for (const w of ["pages", "frames", "components", "variables", "styles"]) {
+      expect(row("overview")).toContain(w);
+    }
+  });
+
+  it("README screenshot row: one node, node_id or first selected", () => {
+    expect(row("screenshot")).not.toContain("selected or named nodes");
+    expect(row("screenshot")).toMatch(/one node/);
+    expect(row("screenshot")).toMatch(/node_id|first selected/);
+  });
+});

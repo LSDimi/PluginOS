@@ -1,5 +1,6 @@
 import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
+import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
 
 // --- find_instances ---
 registerOperation({
@@ -95,9 +96,10 @@ registerOperation({
         description:
           "Set to true to proceed when page scan exceeds 500 nodes. Required when scope is 'page' on large pages.",
       },
+      start: START_PARAM,
     },
     returns:
-      "{ instances: Array<{nodeId, nodeName, overrideCount, overriddenFields}>, total_instances, with_overrides, summary }",
+      "{ instances: Array<{nodeId, nodeName, overrideCount, overriddenFields}>, total_instances, with_overrides, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     const { nodes, MAX_RESULTS } = ctx;
@@ -110,28 +112,33 @@ registerOperation({
       overriddenFields: string[];
     }> = [];
 
-    for (const inst of instanceNodes) {
-      const overrides = inst.overrides;
-      if (overrides && overrides.length > 0) {
-        const fields = new Set<string>();
-        for (const ov of overrides) {
-          for (const field of ov.overriddenFields) {
-            fields.add(field);
+    const scan = await budgetedScan(
+      instanceNodes,
+      (inst) => {
+        const overrides = inst.overrides;
+        if (overrides && overrides.length > 0) {
+          const fields = new Set<string>();
+          for (const ov of overrides) {
+            for (const field of ov.overriddenFields) {
+              fields.add(field);
+            }
           }
+          results.push({
+            nodeId: inst.id,
+            nodeName: inst.name,
+            overrideCount: overrides.length,
+            overriddenFields: Array.from(fields),
+          });
         }
-        results.push({
-          nodeId: inst.id,
-          nodeName: inst.name,
-          overrideCount: overrides.length,
-          overriddenFields: Array.from(fields),
-        });
-      }
-    }
+      },
+      scanOptions(ctx)
+    );
 
     return {
       instances: results.slice(0, MAX_RESULTS),
       total_instances: instanceNodes.length,
       with_overrides: results.length,
+      ...partialFields(scan),
       summary: `${results.length} of ${instanceNodes.length} instances have overrides.`,
     };
   },
