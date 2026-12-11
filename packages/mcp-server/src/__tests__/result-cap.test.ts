@@ -44,6 +44,38 @@ describe("capResult", () => {
     expect(out._hint).toBe("Result over 48 KB and not reducible; narrow the request.");
   });
 
+  it("keeps top-level scalars and the prior _hint in the preview fallback", () => {
+    const obj = {
+      text: "y".repeat(100_000),
+      journal_entry: "j_42",
+      _note: "Also edited by S2 in the last 5 min.",
+      cancelled: true,
+      requestedTimeout: 30000,
+      long: "z".repeat(300),
+      _hint: "Prior hint.",
+    };
+    const out = capResult(obj) as Record<string, unknown>;
+    expect(out).toMatchObject({
+      journal_entry: "j_42",
+      _note: "Also edited by S2 in the last 5 min.",
+      cancelled: true,
+      requestedTimeout: 30000,
+      truncated: true,
+    });
+    expect(out.long).toBeUndefined();
+    expect(out.text).toBeUndefined();
+    expect(out._hint).toBe("Prior hint. Result over 48 KB and not reducible; narrow the request.");
+  });
+
+  it("copies at most ~1 KB of scalars into the preview fallback", () => {
+    const obj: Record<string, unknown> = { text: "y".repeat(100_000) };
+    for (let i = 0; i < 50; i++) obj[`k${i}`] = "v".repeat(150);
+    const out = capResult(obj) as Record<string, unknown>;
+    const { preview: _p, ...rest } = out;
+    expect(Buffer.byteLength(JSON.stringify(rest))).toBeLessThan(1500);
+    expect(out.k0).toBe("v".repeat(150));
+  });
+
   it("keeps an existing _hint and appends the cap hint", () => {
     const out = capResult({ issues: items(5000), _hint: "Existing." }) as { _hint: string };
     expect(out._hint.startsWith("Existing. Result cut to 48 KB:")).toBe(true);

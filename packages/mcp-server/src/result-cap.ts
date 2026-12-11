@@ -2,6 +2,9 @@ export const RESULT_CAP_BYTES = 49152;
 
 const MAX_DEPTH = 3;
 const PREVIEW_CHARS = 2048;
+/** Room for top-level scalars kept beside the preview. */
+const SCALARS_BYTES = 1024;
+const SCALAR_STRING_MAX = 200;
 const NARROW = "Narrow with scope, node_ids or page_name, or page with start.";
 
 type ArrayRef = { path: string[]; parent: Record<string, unknown>; key: string; arr: unknown[] };
@@ -72,10 +75,26 @@ export function capResult(
     }
   }
 
+  // Keep the short top-level facts (journal_entry, _note, cancelled, ...).
+  const kept: Record<string, unknown> = {};
+  let used = 0;
+  for (const [key, val] of Object.entries(obj)) {
+    if (key === "_hint") continue;
+    const scalar =
+      typeof val === "number" ||
+      typeof val === "boolean" ||
+      (typeof val === "string" && val.length <= SCALAR_STRING_MAX);
+    if (!scalar) continue;
+    const cost = bytes({ [key]: val });
+    if (used + cost > SCALARS_BYTES) continue;
+    kept[key] = val;
+    used += cost;
+  }
   return {
+    ...kept,
     truncated: true,
     bytes: originalBytes,
     preview: JSON.stringify(obj).slice(0, PREVIEW_CHARS),
-    _hint: "Result over 48 KB and not reducible; narrow the request.",
+    _hint: `${prior}Result over 48 KB and not reducible; narrow the request.`,
   };
 }
