@@ -10,6 +10,10 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 - **Per-file write queue** with an "Also edited by …" note; reads are never blocked. Panel rows show sessions and the last edit.
 - **After upgrading, update the bridge plugin** (re-run `npx pluginos install` or re-import the plugin). The plugin now advertises `features: ["safe-writes"]` in its status; against an older plugin the server refuses `readOnly: true` (`PLUGINOS_READ_ONLY unavailable: update the PluginOS bridge plugin …`) instead of running the code with writes on, and `get_status` lists such files under `pluginUpdateNeeded`. A write waits at most 8 s for its checkpoint, then goes ahead with "no checkpoint".
 - **`delete_node` no longer deletes pages or the document**; it returns them in `refused` with a `_hint`, because `revert` cannot bring a page back.
+- **Recent activity works.** The panel's log was never filled because the server never sent `OP_START` / `OP_END`; it now does, to the target file only, without params or code.
+- **Panel rows.** Only sessions that target the open file get a row; the rest fold into "N other agent sessions connected" (click to expand), identical rows collapse to "×2". Clients show readable names (Claude Code, Cowork, Cursor, Windsurf, Codex, VS Code, Cline, Zed, Goose).
+- **Upgrade screens work on every OS.** The legacy upgrade page, the plugin's update view and `pluginos install` show the real manifest path for your machine, copy buttons, a ⌘⇧G tip on macOS, an "already imported? just run it again" note, and a "Copy prompt for your AI agent" button.
+- **`execute_figma` timeout text** now says the script may still be running and that changes it makes from now on are not journaled. Moving a node between nodes created in the same call no longer triggers a false "not journaled" hint.
 - Docs: README, INSTALL ("Undo agent changes"), skill and ops reference updated; ops count 29 → 33.
 
 ## 1.0.0-beta.1 — 2026-12-09

@@ -4,6 +4,8 @@ import { getLastPort, setLastPort } from "./ui/storage";
 import { ActivityLog, type LogEntry } from "./ui/activity-log";
 import { isCompatibleProtocol } from "./ui/version-check";
 import { connectWithHello, readHello, type HelloInfo } from "./ui/connect";
+import { upgradeCommand } from "@pluginos/shared";
+import { createOpTelemetryHandler } from "./ui/op-telemetry";
 import { copyText } from "./ui/clipboard";
 import { discoverDaemons } from "./discovery";
 import { answerPing, serverErrorText, startVisibilityReporting } from "./ui/presence";
@@ -275,6 +277,17 @@ function wireMismatchCopyButtons(): void {
   document.getElementById("btn-copy-path")?.addEventListener("click", (e) => {
     copyWithFeedback(e.currentTarget as HTMLElement, "mismatch-path");
   });
+  document.getElementById("btn-copy-prompt")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget as HTMLElement;
+    const text = btn.dataset.copyText ?? "";
+    const original = btn.textContent;
+    void (async () => {
+      btn.textContent = (await copyText(text)) ? "✓ Copied" : "⚠ Copy failed";
+      window.setTimeout(() => {
+        btn.textContent = original ?? "Copy prompt for your AI agent";
+      }, 1500);
+    })();
+  });
 }
 
 function recordHistory(entry: LogEntry): void {
@@ -284,15 +297,23 @@ function recordHistory(entry: LogEntry): void {
 
 const DOCTOR_COMMAND = "npx pluginos doctor";
 
-function showMismatch(serverVersion: string): void {
+/** Step 1 on the update screen: the install command pinned to the server's version. */
+function updateCommand(serverVersion: string): string {
+  return serverVersion ? upgradeCommand(serverVersion) : DOCTOR_COMMAND;
+}
+
+function showMismatch(serverVersion: string, hello?: HelloInfo): void {
   // Only the protocol decides compatibility; doctor reports which versions
   // are running and which pin to change.
   setState({
     kind: "mismatch",
-    reason: `It speaks a different PluginOS protocol. Run ${DOCTOR_COMMAND} to see what is running and which version to pin.`,
+    reason:
+      "It speaks a different PluginOS protocol. Run the install command below, then run PluginOS Bridge again.",
     serverVersion: serverVersion || "unknown",
     pluginVersion: VERSION,
-    command: DOCTOR_COMMAND,
+    command: updateCommand(serverVersion),
+    manifestPath: hello?.manifestPath,
+    platform: hello?.platform,
   });
 }
 
@@ -349,8 +370,9 @@ async function tryConnect(port: number): Promise<boolean> {
 }
 
 function handleHello(socket: WebSocket, port: number, hello: HelloInfo): void {
+  handleOpTelemetry.reset();
   if (hello.protocol === undefined || !isCompatibleProtocol(hello.protocol)) {
-    showMismatch(hello.packageVersion);
+    showMismatch(hello.packageVersion, hello);
     // Stop the relay before tearing down. The close handler still fires and
     // schedules a reconnect, but we push it straight into slow-poll so the
     // mismatch view isn't repeatedly stomped by fast, noisy retries.
@@ -374,6 +396,11 @@ function handleHello(socket: WebSocket, port: number, hello: HelloInfo): void {
   // Ask code.ts for the registered operations so the count can be shown.
   parent.postMessage({ pluginMessage: { type: "__ui_list_operations" } }, "*");
 }
+
+const handleOpTelemetry = createOpTelemetryHandler({
+  showRunning: (r, op, params) => showRunning(r, op, params),
+  recordHistory: (e) => recordHistory(e),
+});
 
 function attachSocketHandlers(socket: WebSocket, port: number): void {
   socket.addEventListener("message", (e: MessageEvent) => {
@@ -409,27 +436,13 @@ function attachSocketHandlers(socket: WebSocket, port: number): void {
       }
       return;
     }
-    if (msg?.type === "OP_START") {
-      showRunning(true, msg.op, msg.params);
-      // OP_START/OP_END are local-only telemetry, never forwarded to code.ts.
-      return;
-    }
-    if (msg?.type === "OP_END") {
-      showRunning(false);
-      recordHistory({
-        op: msg.op,
-        status: msg.status === "ok" ? "ok" : "error",
-        durationMs: msg.durationMs ?? 0,
-        params: msg.params ?? {},
-        error: msg.error,
-      });
-      return;
-    }
+    if (handleOpTelemetry(msg)) return;
     // Everything else (run_operation, execute, etc.) is forwarded to code.ts via postMessage.
     parent.postMessage({ pluginMessage: { type: "ws-message", payload: msg } }, "*");
   });
 
   socket.addEventListener("close", () => {
+    handleOpTelemetry.reset();
     if (activeSocket === socket) activeSocket = null;
     showSessions(null);
     parent.postMessage({ pluginMessage: { type: "ws-disconnected" } }, "*");

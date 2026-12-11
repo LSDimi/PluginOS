@@ -24,6 +24,10 @@ export interface HelloInfo {
   /** Integer protocol; absent (undefined) in a pre-1.0 hello. */
   protocol: number | undefined;
   packageVersion: string;
+  /** Absolute manifest path on the server's machine; absent from older daemons. */
+  manifestPath?: string;
+  /** The server's process.platform; absent from older daemons. */
+  platform?: string;
 }
 
 export interface HelloResult {
@@ -36,6 +40,8 @@ export function readHello(msg: {
   protocol?: unknown;
   packageVersion?: unknown;
   version?: unknown;
+  manifestPath?: unknown;
+  platform?: unknown;
 }): HelloInfo {
   const protocol = typeof msg.protocol === "number" ? msg.protocol : undefined;
   // Pre-1.0 servers sent `version` instead of `packageVersion`; it is only
@@ -46,7 +52,12 @@ export function readHello(msg: {
       : typeof msg.version === "string"
         ? msg.version
         : "";
-  return { protocol, packageVersion };
+  const hello: HelloInfo = { protocol, packageVersion };
+  if (typeof msg.manifestPath === "string" && msg.manifestPath !== "") {
+    hello.manifestPath = msg.manifestPath;
+  }
+  if (typeof msg.platform === "string") hello.platform = msg.platform;
+  return hello;
 }
 
 export function connectWithHello(

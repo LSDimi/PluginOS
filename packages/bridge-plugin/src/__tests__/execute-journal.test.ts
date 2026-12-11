@@ -62,6 +62,32 @@ describe("execute_figma journal", () => {
     expect(n.cornerRadius).toBe(8);
   });
 
+  it("does not note appendChild/insertChild when parent and child were both created in the entry", async () => {
+    const out = await exec(async (figma) => {
+      const parent: any = figma.createFrame();
+      const a: any = figma.createFrame();
+      const b: any = figma.createFrame();
+      parent.appendChild(a);
+      parent.insertChild(0, b);
+      return null;
+    });
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.notJournaled).toEqual([]);
+    expect(out.meta._hint).toBeUndefined();
+  });
+
+  it("still notes appendChild/insertChild when an existing node moves into a created frame", async () => {
+    const existing = m.addNode("RECTANGLE");
+    const out = await exec(async (figma) => {
+      const parent: any = figma.createFrame();
+      const node: any = await figma.getNodeByIdAsync(existing.id);
+      parent.appendChild(node);
+      return parent.id;
+    });
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.notJournaled).toEqual([`appendChild() on ${out.value}`]);
+  });
+
   it("uses the checkpoint name in the hint when a checkpoint was taken", async () => {
     const n = m.addNode("RECTANGLE");
     const out = await runExecute(
@@ -390,5 +416,40 @@ describe("execute_figma journal", () => {
     });
     expect(out.value).toEqual({ done: true });
     expect(out.meta).toEqual({ journal_error: "view-only file" });
+  });
+
+  describe("timeout text", () => {
+    const hang = () => new Promise<never>(() => {});
+
+    it("says the script may still be running and names the checkpoint", async () => {
+      const err = await runExecute(
+        m.figma,
+        { run: hang, timeout: 20, session },
+        { store, checkpoint: "PluginOS checkpoint 1" }
+      ).catch((e: Error) => e);
+      expect((err as Error).message).toContain(
+        "Execution timed out after 20 ms. The script may still be running; changes it makes from now on are not journaled. Check the file, or restore checkpoint PluginOS checkpoint 1 if one was saved."
+      );
+    });
+
+    it("without a checkpoint it still says so", async () => {
+      const err = await runExecute(m.figma, { run: hang, timeout: 20, session }, { store }).catch(
+        (e: Error) => e
+      );
+      expect((err as Error).message).toMatch(
+        /^Execution timed out after 20 ms\. The script may still be running; changes it makes from now on are not journaled\. Check the file\./
+      );
+    });
+
+    it("a readOnly timeout carries the same text", async () => {
+      const err = await runExecute(
+        m.figma,
+        { run: hang, timeout: 20, session, readOnly: true },
+        { store }
+      ).catch((e: Error) => e);
+      const msg = (err as Error).message;
+      expect(msg).toContain("The script may still be running");
+      expect(msg).not.toContain("not journaled");
+    });
   });
 });

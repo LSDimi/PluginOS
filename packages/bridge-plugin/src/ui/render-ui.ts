@@ -1,4 +1,5 @@
 // packages/bridge-plugin/src/ui/render-ui.ts
+import { MAC_FINDER_TIP, ALREADY_IMPORTED_NOTE, agentUpgradePrompt } from "@pluginos/shared";
 
 export type RunningOp = {
   name: string;
@@ -27,6 +28,10 @@ export type AppState =
       serverVersion: string;
       pluginVersion: string;
       command?: string;
+      /** Real absolute manifest path from the server's hello; absent from an older daemon. */
+      manifestPath?: string;
+      /** The server's process.platform; the Finder tip shows on "darwin". */
+      platform?: string;
     };
 
 export function pillStateFor(state: AppState): string {
@@ -131,6 +136,20 @@ export function renderUI(state: AppState): void {
       const cmdEl = document.getElementById("mismatch-cmd");
       if (cmdEl) cmdEl.textContent = state.command;
     }
+    // Real path when the daemon sent one; else the markup's own text stays.
+    if (state.manifestPath) {
+      const pathEl = document.getElementById("mismatch-path");
+      if (pathEl) pathEl.textContent = state.manifestPath;
+    }
+    const tip = document.getElementById("mismatch-tip");
+    if (tip) {
+      tip.textContent = MAC_FINDER_TIP;
+      tip.hidden = state.platform !== "darwin";
+    }
+    const already = document.getElementById("mismatch-already");
+    if (already) already.textContent = ALREADY_IMPORTED_NOTE;
+    const promptBtn = document.getElementById("btn-copy-prompt");
+    if (promptBtn) promptBtn.dataset.copyText = agentUpgradePrompt(state.serverVersion);
   }
 }
 
@@ -167,15 +186,47 @@ export function renderSessions(
   if (!block || !rows || !footer) return;
   const sessions = payload?.sessions ?? [];
   block.hidden = sessions.length === 0;
+  const wasOpen = rows.querySelector("details")?.open === true;
   rows.textContent = "";
-  for (const s of sessions) {
+
+  // Same label and same state collapse into one row marked "×N".
+  // Targeting rows show activity, so they group by label + activity; the
+  // folded ones show no state, so they group by label alone.
+  const collapse = (list: typeof sessions) => {
+    const groups: Array<{ s: (typeof sessions)[number]; n: number }> = [];
+    for (const s of list) {
+      const g = groups.find(
+        (x) =>
+          x.s.label === s.label &&
+          (!s.targetsThisFile || (x.s.activity ?? "idle") === (s.activity ?? "idle"))
+      );
+      if (g) g.n++;
+      else groups.push({ s, n: 1 });
+    }
+    return groups;
+  };
+  const addRow = (parent: HTMLElement, s: (typeof sessions)[number], n: number) => {
     const row = document.createElement("div");
     row.className = s.targetsThisFile ? "session-row targets" : "session-row";
     const status = s.targetsThisFile
       ? `${s.activity ?? "idle"} · target: ${fileName}`
       : "not targeting this file";
-    row.textContent = `${s.targetsThisFile ? "●" : "○"} ${s.label} ${status}`;
-    rows.appendChild(row);
+    row.textContent = `${s.targetsThisFile ? "●" : "○"} ${s.label} ${status}${n > 1 ? ` ×${n}` : ""}`;
+    parent.appendChild(row);
+  };
+
+  // Only sessions that target this file get a row; the rest fold into one line.
+  for (const g of collapse(sessions.filter((x) => x.targetsThisFile))) addRow(rows, g.s, g.n);
+  const others = sessions.filter((x) => !x.targetsThisFile);
+  if (others.length > 0) {
+    const details = document.createElement("details");
+    details.className = "session-others";
+    details.open = wasOpen;
+    const summary = document.createElement("summary");
+    summary.textContent = `${others.length} other agent ${others.length === 1 ? "session" : "sessions"} connected`;
+    details.appendChild(summary);
+    for (const g of collapse(others)) addRow(details, g.s, g.n);
+    rows.appendChild(details);
   }
   const le = payload?.lastEdit ?? null;
   footer.hidden = le === null;

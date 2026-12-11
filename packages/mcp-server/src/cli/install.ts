@@ -7,6 +7,10 @@ import { homedir } from "node:os";
 import { runCursorAgent } from "./agents/cursor.js";
 import { runGenericAgent } from "./agents/generic.js";
 import { getPackageVersion } from "../version.js";
+import { MAC_FINDER_TIP, ALREADY_IMPORTED_NOTE_CLI } from "@pluginos/shared";
+import { bridgeTargetDir, bridgeManifestPath } from "../bridge-paths.js";
+
+export { bridgeTargetDir, bridgeManifestPath };
 
 const SUPPORTED_AGENTS = new Set(["cursor", "generic"]);
 
@@ -17,6 +21,9 @@ export function npmInstallHint(): string {
 
 export interface RunInstallOptions {
   skipBridge?: boolean;
+  /** Test seams: default to the real platform and home directory. */
+  platform?: NodeJS.Platform;
+  home?: string;
 }
 
 export interface InstallOptions {
@@ -52,7 +59,27 @@ function defaultSourceDir(): string {
 }
 
 function defaultTargetDir(): string {
-  return join(homedir(), ".pluginos", "bridge");
+  return bridgeTargetDir();
+}
+
+/** What `pluginos install` prints after a successful bridge install. */
+export function installSuccessLines(
+  r: { action?: "installed" | "updated"; version?: string },
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir()
+): string[] {
+  const verb = r.action === "updated" ? "✓ updated to" : "✓ PluginOS Bridge";
+  const lines = [
+    `${verb} v${r.version} installed to:`,
+    `  ${bridgeTargetDir(home, platform)}`,
+    "",
+    "Next: open Figma → Plugins → Development → Import plugin from manifest…",
+    `      and select: ${bridgeManifestPath(home, platform)}`,
+  ];
+  if (platform === "darwin") lines.push(`      ${MAC_FINDER_TIP}`);
+  lines.push(`      ${ALREADY_IMPORTED_NOTE_CLI}`);
+  lines.push("", 'Then run "PluginOS Bridge" from the Plugins menu and you\'re connected.');
+  return lines;
 }
 
 async function pathExists(p: string): Promise<boolean> {
@@ -154,15 +181,7 @@ export async function runInstall(args: string[], opts: RunInstallOptions = {}): 
       return 1;
     }
 
-    const verb = result.action === "updated" ? "✓ updated to" : "✓ PluginOS Bridge";
-    const target = join(homedir(), ".pluginos", "bridge");
-    console.log(`${verb} v${result.version} installed to:`);
-    console.log(`  ${target}`);
-    console.log("");
-    console.log("Next: open Figma → Plugins → Development → Import plugin from manifest…");
-    console.log(`      and select: ${join(target, "manifest.json")}`);
-    console.log("");
-    console.log('Then run "PluginOS Bridge" from the Plugins menu and you\'re connected.');
+    for (const line of installSuccessLines(result, opts.platform, opts.home)) console.log(line);
   }
 
   if (agent === "cursor") {

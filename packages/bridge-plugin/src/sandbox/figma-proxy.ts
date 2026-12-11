@@ -30,8 +30,10 @@ export interface Recorder {
    * A write the journal cannot record (execute_figma): a property outside
    * JOURNALED_PROPS (`what` = prop name) or a write method without a known
    * effect on journaled props (`what` = "<method>()"). Called after the write.
+   * `args` are the call's real (unwrapped) arguments, so a recorder can tell
+   * which nodes a tree move involved.
    */
-  untracked?(node: BaseNode, what: string): void;
+  untracked?(node: BaseNode, what: string, args?: unknown[]): void;
   /** A page finished loadAsync() (execute_figma listens to its nodechange). */
   pageLoaded?(page: PageNode): void;
 }
@@ -260,7 +262,8 @@ export function createSandbox(
         if (touched) for (const p of touched) recordBefore(target, p);
         if (name === "remove" && recorder.beforeRemove) recorder.beforeRemove(target as BaseNode);
       }
-      let result = fn.apply(target, args.map(unwrapArg));
+      const realArgs = args.map(unwrapArg);
+      let result = fn.apply(target, realArgs);
       // Only after the real remove() succeeded: a throwing remove records nothing.
       if (kind === "node" && recorder && name === "remove") recorder.removed(target as BaseNode);
       if (CREATOR_RE.test(name)) result = noteCreated(result);
@@ -272,7 +275,7 @@ export function createSandbox(
         !METHOD_TOUCHES[name] &&
         isWriteMethod(name)
       ) {
-        recorder.untracked(target as BaseNode, `${name}()`);
+        recorder.untracked(target as BaseNode, `${name}()`, realArgs);
       }
       if (kind === "node" && name === "loadAsync") result = notePageLoaded(target, result);
       return wrap(result);

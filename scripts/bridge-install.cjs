@@ -20,7 +20,7 @@ function blockBody(version, id) {
     id === "bridge-install"
       ? "If you installed PluginOS with Claude Code or Cursor, install the Figma plugin from the same version:"
       : "**Update the Figma plugin.** Install the plugin that matches the version your Claude Code or Cursor install runs:";
-  return [
+  const lines = [
     lead,
     "",
     "```bash",
@@ -28,7 +28,15 @@ function blockBody(version, id) {
     "```",
     "",
     "Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.",
-  ].join("\n");
+  ];
+  if (id === "bridge-install-install-md") {
+    lines.push(
+      "",
+      "- On a Mac the `.pluginos` folder is hidden in Finder: in the file picker press ⌘⇧G and paste the path (`npx pluginos install` prints it). On Windows it is `%USERPROFILE%\\.pluginos\\bridge\\manifest.json`.",
+      "- Already imported PluginOS Bridge from this folder? Just run it again after the install command; no need to import it twice."
+    );
+  }
+  return lines.join("\n");
 }
 
 function markerBlock(version, id) {

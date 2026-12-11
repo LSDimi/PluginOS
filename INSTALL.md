@@ -131,6 +131,9 @@ npx -y pluginos@1.0.0-beta.3 install
 
 Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
 
+- On a Mac the `.pluginos` folder is hidden in Finder: in the file picker press ⌘⇧G and paste the path (`npx pluginos install` prints it). On Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json`.
+- Already imported PluginOS Bridge from this folder? Just run it again after the install command; no need to import it twice.
+
 <!-- bridge-install-install-md:end -->
 
 ---

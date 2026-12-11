@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect, beforeEach } from "vitest";
 import { pillStateFor, pillTextFor, formatElapsed, type AppState } from "../ui/render-ui.js";
 import { renderUI } from "../ui/render-ui.js";
@@ -113,6 +115,11 @@ function setupDom(): void {
     </section>
     <section id="view-mismatch" hidden>
       <span id="mismatch-text">—</span>
+      <code id="mismatch-cmd">npx pluginos install</code>
+      <code id="mismatch-path">~/.pluginos/bridge/manifest.json</code>
+      <div id="mismatch-tip" hidden></div>
+      <div id="mismatch-already"></div>
+      <button id="btn-copy-prompt">Copy prompt for your AI agent</button>
     </section>
   `;
 }
@@ -336,5 +343,79 @@ describe("renderUI", () => {
     const firstHtml = document.body.innerHTML;
     renderUI(state);
     expect(document.body.innerHTML).toBe(firstHtml);
+  });
+});
+
+describe("renderUI mismatch upgrade details", () => {
+  beforeEach(() => setupDom());
+  const base = {
+    kind: "mismatch" as const,
+    reason: "r",
+    serverVersion: "1.2.3",
+    pluginVersion: "1.0.0",
+    command: "npx -y pluginos@1.2.3 install",
+  };
+
+  it("shows the real manifest path, the Finder tip on darwin, and the agent prompt", () => {
+    renderUI({
+      ...base,
+      manifestPath: "/Users/dimi/.pluginos/bridge/manifest.json",
+      platform: "darwin",
+    });
+    expect(document.getElementById("mismatch-path")!.textContent).toBe(
+      "/Users/dimi/.pluginos/bridge/manifest.json"
+    );
+    const tip = document.getElementById("mismatch-tip")!;
+    expect(tip.hidden).toBe(false);
+    expect(tip.textContent).toContain("⌘⇧G");
+    expect(document.getElementById("mismatch-already")!.textContent).toBe(
+      "Already imported PluginOS Bridge from this folder? Just run it again after step 1."
+    );
+    expect(document.getElementById("btn-copy-prompt")!.dataset.copyText).toBe(
+      'Update the PluginOS Figma bridge: run "npx -y pluginos@1.2.3 install" in a terminal, then tell me to run PluginOS Bridge again in Figma.'
+    );
+  });
+
+  it("win32: backslash path, no Finder tip", () => {
+    renderUI({
+      ...base,
+      manifestPath: "C:\\Users\\Dimi\\.pluginos\\bridge\\manifest.json",
+      platform: "win32",
+    });
+    expect(document.getElementById("mismatch-path")!.textContent).toBe(
+      "C:\\Users\\Dimi\\.pluginos\\bridge\\manifest.json"
+    );
+    expect(document.getElementById("mismatch-tip")!.hidden).toBe(true);
+  });
+
+  it("falls back to today's text when an older daemon sends no path or platform", () => {
+    renderUI(base);
+    expect(document.getElementById("mismatch-path")!.textContent).toBe(
+      "~/.pluginos/bridge/manifest.json"
+    );
+    expect(document.getElementById("mismatch-tip")!.hidden).toBe(true);
+  });
+});
+
+describe("ui.html mismatch view", () => {
+  const html = readFileSync(join(__dirname, "..", "ui.html"), "utf8");
+
+  it("step 1 is the install command; doctor is a secondary hint", () => {
+    expect(html).toMatch(/id="mismatch-cmd">npx pluginos install</);
+    expect(html).toContain("Something still wrong? Run <code>npx pluginos doctor</code>.");
+  });
+
+  it("renderUI puts the pinned install command in step 1", () => {
+    setupDom();
+    renderUI({
+      kind: "mismatch",
+      reason: "r",
+      serverVersion: "1.2.3",
+      pluginVersion: "1.0.0",
+      command: "npx -y pluginos@1.2.3 install",
+    });
+    expect(document.getElementById("mismatch-cmd")!.textContent).toBe(
+      "npx -y pluginos@1.2.3 install"
+    );
   });
 });

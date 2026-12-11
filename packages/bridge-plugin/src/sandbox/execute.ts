@@ -26,6 +26,9 @@ import { createSandbox, type Recorder } from "./figma-proxy";
 
 export const NOT_JOURNALED_MAX = 20;
 
+/** Parent calls that move nodes in the tree (`what` = "<method>()"). */
+const TREE_MOVE_RE = /^(appendChild|insertChild)\(\)$/;
+
 export interface ExecuteRequest {
   /** The compiled agent code: called with the sandboxed `figma`. */
   run: (figma: PluginAPI) => Promise<unknown>;
@@ -187,7 +190,17 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
       }
       addRemoved(node);
     },
-    untracked(node, what) {
+    untracked(node, what, args) {
+      // A tree move between nodes this entry created: revert removes them
+      // anyway, so there is nothing to journal. A moved pre-existing node
+      // (or a pre-existing parent) is still noted.
+      if (TREE_MOVE_RE.test(what) && created.indexOf(node.id) !== -1) {
+        const moved = (args ?? []).filter(
+          (a): a is { id: string } =>
+            a !== null && typeof a === "object" && typeof (a as any).id === "string"
+        );
+        if (moved.length > 0 && moved.every((c) => created.indexOf(c.id) !== -1)) return;
+      }
       note(`${what} on ${node.id}`);
     },
     pageLoaded: listen,
@@ -227,10 +240,32 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
 // (JavaScript cannot cancel it): it keeps running, and anything it changes
 // after the partial commit is not journaled (the recorder is finished and
 // closed) and not stamped. Only the checkpoint covers those later changes.
-function withTimeout<T>(p: Promise<T>, timeout: number): Promise<T> {
+export function timeoutText(
+  timeout: number,
+  checkpoint: string | null,
+  readOnly: boolean = false
+): string {
+  const head = `Execution timed out after ${timeout} ms. The script may still be running`;
+  // A readOnly script cannot change the file, so there is nothing to journal.
+  if (readOnly) return `${head}; check the file.`;
+  const restore = checkpoint
+    ? `Check the file, or restore checkpoint ${checkpoint} if one was saved.`
+    : "Check the file.";
+  return `${head}; changes it makes from now on are not journaled. ${restore}`;
+}
+
+function withTimeout<T>(
+  p: Promise<T>,
+  timeout: number,
+  checkpoint: string | null = null,
+  readOnly: boolean = false
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const t = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Execution timed out after ${timeout}ms`)), timeout);
+    timer = setTimeout(
+      () => reject(new Error(timeoutText(timeout, checkpoint, readOnly))),
+      timeout
+    );
   });
   return Promise.race([p, t]).then(
     (v) => {
@@ -263,7 +298,7 @@ export async function runExecute(
 ): Promise<ExecuteOutcome> {
   if (req.readOnly === true) {
     const sandbox = createSandbox(real, { readOnly: true, allowFocus: false });
-    const value = await withTimeout(req.run(sandbox.figma), req.timeout);
+    const value = await withTimeout(req.run(sandbox.figma), req.timeout, null, true);
     return { value: safeSerialize(sandbox.unwrap(value)), meta: {} };
   }
 
@@ -282,7 +317,7 @@ export async function runExecute(
     try {
       run = await runWithJournal(writer, store, async () => {
         try {
-          return await withTimeout(req.run(sandbox.figma), req.timeout);
+          return await withTimeout(req.run(sandbox.figma), req.timeout, checkpoint);
         } finally {
           // nodechange is batched: let pending events arrive before commit.
           await Promise.resolve();

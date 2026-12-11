@@ -60,10 +60,25 @@ export function detectHostApp(ancestry: string[] = readAncestry()): string {
   return claudeApp.length > 0 ? "Claude" : "unknown";
 }
 
-const CLIENT_NAMES: Record<string, string> = {
-  "claude-ai": "Claude",
-  "claude-code": "Claude Code",
-};
+/** First match wins; a client name matches when it contains the needle (case-insensitive). */
+const CLIENT_RULES: Array<[RegExp, string]> = [
+  [/local-agent-mode/i, "Cowork"], // before claude-ai: Cowork reports "local-agent-mode-claude-ai"
+  [/claude-code/i, "Claude Code"],
+  [/claude-ai/i, "Claude"],
+  [/cursor/i, "Cursor"],
+  [/windsurf|codeium/i, "Windsurf"],
+  [/codex/i, "Codex"],
+  [/(^|[^a-z])cline([^a-z]|$)/i, "Cline"], // before VS Code: "cline-vscode" is Cline
+  [/visual studio code|vscode/i, "VS Code"],
+  [/(^|[^a-z])zed([^a-z]|$)/i, "Zed"],
+  [/goose/i, "Goose"],
+];
+
+/** Readable name for an MCP client name; names that match no rule are returned as they are. */
+export function clientDisplayName(clientName: string): string {
+  for (const [re, label] of CLIENT_RULES) if (re.test(clientName)) return label;
+  return clientName;
+}
 
 /**
  * Human label for a session, e.g. "Claude (Steve)" or "Claude Code".
@@ -75,7 +90,7 @@ export function sessionLabel(
   override: string | undefined = process.env.PLUGINOS_SESSION_LABEL
 ): string {
   if (override && override.trim()) return override.trim();
-  const base = clientName ? (CLIENT_NAMES[clientName] ?? clientName) : undefined;
+  const base = clientName ? clientDisplayName(clientName) : undefined;
   if (!base) return hostApp;
   if (hostApp === "unknown" || hostApp === base) return base;
   return `${base} (${hostApp})`;

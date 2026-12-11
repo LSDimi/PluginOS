@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi } from "vitest";
-import { connectWithHello, type SocketLike } from "../../ui/connect.js";
+import { connectWithHello, readHello, type SocketLike } from "../../ui/connect.js";
 
 class FakeSocket implements SocketLike {
   listeners = new Map<string, Array<(e: unknown) => void>>();
@@ -105,5 +105,30 @@ describe("connectWithHello", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("readHello upgrade fields", () => {
+  it("reads manifestPath and platform when present", () => {
+    expect(
+      readHello({
+        protocol: 1,
+        packageVersion: "1.0.0",
+        manifestPath: "/a/manifest.json",
+        platform: "darwin",
+      })
+    ).toEqual({
+      protocol: 1,
+      packageVersion: "1.0.0",
+      manifestPath: "/a/manifest.json",
+      platform: "darwin",
+    });
+  });
+
+  it("leaves them out for an older daemon", () => {
+    expect(readHello({ protocol: 1, packageVersion: "1.0.0" })).toEqual({
+      protocol: 1,
+      packageVersion: "1.0.0",
+    });
   });
 });
