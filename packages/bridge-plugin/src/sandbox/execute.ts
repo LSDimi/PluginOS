@@ -18,6 +18,7 @@ import {
   isSceneNode,
   runWithJournal,
   safeRead,
+  subtreeIds,
   type JournalWriter,
 } from "../journal/journal";
 import { createJournalStore, type JournalStore } from "../journal/store";
@@ -72,6 +73,8 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
   let closed = false;
   const pages = new Map<any, (event: any) => void>();
   const created: string[] = [];
+  // Descendants of each created node at creation time (Ruling 24).
+  const subtrees = new Map<string, string[]>();
   const removed = new Map<string, BaseNode>();
 
   /** Capture name/type/scene while the node is readable; keep earlier values otherwise. */
@@ -152,7 +155,10 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
         note(safeRead(node, "type") === "PAGE" ? "page creation" : `created ${id}`);
         return;
       }
-      if (node) remember(node, true);
+      if (node) {
+        remember(node, true);
+        if (!subtrees.has(id)) subtrees.set(id, subtreeIds(node));
+      }
       addCreated(id);
     },
     beforeRemove(node) {
@@ -184,7 +190,11 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
       if (closed) return;
       // Events after this point belong to no entry (the commit follows).
       closed = true;
-      for (const id of created) if (!removed.has(id)) writer.created(id);
+      for (const id of created) {
+        // Netted ids (Ruling 18) are dropped from the values too.
+        if (removed.has(id)) writer.drop(id);
+        else writer.created(id, undefined, subtrees.get(id) ?? []);
+      }
       for (const [id, stub] of removed) if (created.indexOf(id) === -1) writer.removed(stub);
       if (overflow > 0) writer.notJournaled(`… and ${overflow} more`);
       overflow = 0;

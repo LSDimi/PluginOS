@@ -219,3 +219,26 @@ describe("journal: built-in write ops", () => {
     expect(shouldJournal(getOperation("remove_hidden")!.manifest, { dry_run: false })).toBe(true);
   });
 });
+
+describe("created subtree (Ruling 24)", () => {
+  it("created(id, node) records the node's descendants at that moment", () => {
+    const mm = installMockFigma();
+    const frame = mm.addNode("FRAME");
+    const a = mm.addNode("RECTANGLE");
+    const b = mm.addNode("TEXT");
+    a.parent = frame;
+    b.parent = a;
+    frame.children = [a];
+    a.children = [b];
+    const w = beginEntry({ id: "sx", label: "C" }, "clone_node", null, {
+      store: createJournalStore(mm.figma),
+    });
+    w.created(frame.id, frame as any);
+    const later = mm.addNode("ELLIPSE");
+    later.parent = frame;
+    frame.children!.push(later);
+    const e = w.commit();
+    expect(e.created).toEqual([frame.id]);
+    expect(e.createdSubtree).toEqual([a.id, b.id]);
+  });
+});

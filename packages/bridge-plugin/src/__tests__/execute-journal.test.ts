@@ -184,6 +184,36 @@ describe("execute_figma journal", () => {
     expect(entry.removed).toEqual([]);
   });
 
+  it("drops a netted id from nodes too, so revert never reports it (Ruling 18)", async () => {
+    const keep = m.addNode("RECTANGLE", { x: 0 });
+    const out = await exec(async (figma) => {
+      const f: any = figma.createFrame();
+      f.name = "temp";
+      f.remove();
+      ((await figma.getNodeByIdAsync(keep.id)) as any).x = 1;
+      return {};
+    });
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.created).toEqual([]);
+    expect(entry.nodes.map((n) => n.id)).toEqual([keep.id]);
+  });
+
+  it("records a created node's descendants at creation time (Ruling 24)", async () => {
+    const source = m.addNode("FRAME", { name: "Src" });
+    const out = await exec(async (figma) => {
+      const f: any = figma.createFrame();
+      // A copy with a child, made through the API.
+      const kid = m.addNode("RECTANGLE");
+      kid.parent = m.nodes.get(f.id)!;
+      m.nodes.get(f.id)!.children = [kid];
+      void source;
+      return {};
+    });
+    const entry = store.get(out.meta.journal_entry as string)!;
+    // The frame was empty when created: the child added later is not recorded.
+    expect(entry.createdSubtree ?? []).toEqual([]);
+  });
+
   it("nets out a node created and removed per CREATE + DELETE events (Ruling 18)", async () => {
     const keep = m.addNode("RECTANGLE", { x: 0 });
     const out = await exec(async (figma) => {

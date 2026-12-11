@@ -77,6 +77,11 @@ export interface OperationManifest {
    * Set to "selection" for ops that should act on current selection by default (e.g. extract_css).
    */
   defaultScope?: "page" | "selection";
+  /**
+   * Set to false for ops that act on no nodes (journal, revert, checkpoint):
+   * the dispatcher then skips the page scan and the "0 nodes" hint (Ruling 25).
+   */
+  nodeScope?: false;
 }
 
 /** What a write would touch, computed without mutating anything (plan-then-apply). */

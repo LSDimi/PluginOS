@@ -68,7 +68,7 @@ registerOperation({
     var { params, figma, hexToRgb, journal } = ctx;
     var frame = figma.createFrame();
     if (journal) {
-      journal.created(frame.id);
+      journal.created(frame.id, frame);
       for (var fp = 0; fp < CREATE_FRAME_TOUCHES.length; fp++) {
         if (CREATE_FRAME_TOUCHES[fp] !== "create") journal.before(frame, CREATE_FRAME_TOUCHES[fp]);
       }
@@ -417,7 +417,8 @@ registerOperation({
     }
     var clone = (node as FrameNode).clone();
     if (ctx.journal) {
-      ctx.journal.created(clone.id);
+      // The copy's descendants are recorded so revert can remove them with it.
+      ctx.journal.created(clone.id, clone);
       ctx.journal.before(clone, "x");
       ctx.journal.before(clone, "y");
       ctx.journal.before(clone, "name");

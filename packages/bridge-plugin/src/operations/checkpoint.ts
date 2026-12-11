@@ -9,6 +9,7 @@ registerOperation({
     kind: "write" as const,
     touches: [] as const,
     journaled: false as const,
+    nodeScope: false as const,
     description:
       "Save a named version in the file's version history now, so the user can restore this point.",
     category: "collab" as const,

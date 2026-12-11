@@ -42,11 +42,25 @@ export interface JournalEntry {
   truncated: boolean;
   /** Set on truncated entries: how many node ids did not fit under the byte cap. */
   omittedNodes?: number;
+  /**
+   * Descendant ids of created nodes, taken when each was created (Ruling 24):
+   * revert removes a created node only if its live subtree holds nothing else.
+   */
+  createdSubtree?: string[];
+  /** createdSubtree did not fit the byte cap: revert keeps every created node. */
+  createdSubtreeTruncated?: boolean;
   /** Set by `revert` once the entry was reverted; a second revert is a no-op. */
   reverted?: boolean;
 }
 
 export interface JournalWriter extends Recorder {
+  /**
+   * A created node. With `node` (or an explicit `subtree`) its descendants at
+   * this moment are recorded, so revert can tell them from content added later.
+   */
+  created(id: string, node?: BaseNode, subtree?: string[]): void;
+  /** Forget a node entirely (created and removed in one call, Ruling 18). */
+  drop(id: string): void;
   /** Note a property that was written but is not journaled (execute_figma). */
   notJournaled(prop: string): void;
   /** Read after-values and return the entry (not saved, nothing stamped). */
@@ -97,6 +111,22 @@ function isRemoved(node: any): boolean {
 }
 
 /** SceneNodes only: has a parent slot and is not a document or page. */
+/** Ids of every descendant of `node` (depth first); [] when it has none or reads throw. */
+export function subtreeIds(node: any): string[] {
+  const out: string[] = [];
+  const walk = (n: any) => {
+    const kids = safeRead(n, "children");
+    if (!Array.isArray(kids)) return;
+    for (const k of kids) {
+      if (!k || typeof k.id !== "string") continue;
+      out.push(k.id);
+      walk(k);
+    }
+  };
+  walk(node);
+  return out;
+}
+
 export function isSceneNode(node: any): boolean {
   if (!node || typeof node !== "object" || typeof node.id !== "string") return false;
   if (!("parent" in node)) return false;
@@ -115,6 +145,7 @@ export function beginEntry(
   const before = new Map<string, Partial<Record<JournaledProp, unknown>>>();
   const props = new Map<string, Set<ValueProp>>();
   const created: string[] = [];
+  const subtree = new Set<string>();
   const removed: JournalEntry["removed"] = [];
   const notJournaled: string[] = [];
   const mixed = () => (deps.figma ?? currentFigma())?.mixed;
@@ -139,8 +170,20 @@ export function beginEntry(
       if (v !== undefined) before.get(node.id)![prop] = v;
     },
 
-    created(id) {
+    created(id, node, ids) {
       if (created.indexOf(id) === -1) created.push(id);
+      const desc = ids ?? (node ? subtreeIds(node) : []);
+      for (const d of desc) subtree.add(d);
+    },
+
+    drop(id) {
+      const i = order.indexOf(id);
+      if (i !== -1) order.splice(i, 1);
+      refs.delete(id);
+      const c = created.indexOf(id);
+      if (c !== -1) created.splice(c, 1);
+      const r = removed.findIndex((x) => x.id === id);
+      if (r !== -1) removed.splice(r, 1);
     },
 
     removed(node) {
@@ -183,7 +226,7 @@ export function beginEntry(
         }
         nodes.push({ id, before: before.get(id)!, after });
       }
-      return {
+      const entry: JournalEntry = {
         id: store.nextId(session.id),
         sessionId: session.id,
         sessionLabel: session.label,
@@ -197,6 +240,9 @@ export function beginEntry(
         partial: opts?.partial === true,
         truncated: false,
       };
+      const desc = Array.from(subtree).filter((d) => created.indexOf(d) === -1);
+      if (desc.length > 0) entry.createdSubtree = desc;
+      return entry;
     },
 
     stamp(at) {

@@ -13,7 +13,13 @@
 import { JOURNALED_PROPS, type JournaledProp } from "@pluginos/shared";
 import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
-import { cloneValue, MIXED_VALUE, safeRead, type JournalEntry } from "../journal/journal";
+import {
+  cloneValue,
+  MIXED_VALUE,
+  safeRead,
+  subtreeIds,
+  type JournalEntry,
+} from "../journal/journal";
 import { createJournalStore, type JournalStore } from "../journal/store";
 
 const REVERT_TOUCHES: readonly JournaledProp[] = [...JOURNALED_PROPS, "remove"];
@@ -126,16 +132,27 @@ async function loadFonts(figma: any, node: any): Promise<void> {
   }
 }
 
+function isAliasOrAbsent(v: any): boolean {
+  if (v === undefined || v === null) return true;
+  return (
+    typeof v === "object" &&
+    !Array.isArray(v) &&
+    v.type === "VARIABLE_ALIAS" &&
+    typeof v.id === "string"
+  );
+}
+
 async function restoreBoundVariables(figma: any, node: any, before: any): Promise<void> {
   const target = (before && typeof before === "object" ? before : {}) as Record<string, any>;
   const current = (safeRead(node, "boundVariables") ?? {}) as Record<string, any>;
   const fields = new Set<string>([...Object.keys(target), ...Object.keys(current)]);
   for (const field of fields) {
     const want = target[field];
-    // List bindings (fills, strokes, effects...) live inside the paints and
-    // are restored with those props.
-    if (Array.isArray(want) || Array.isArray(current[field])) continue;
-    if (want && typeof want.id === "string") {
+    // Only scalar alias fields are restored here. List bindings (fills,
+    // strokes, effects...) come back with the paints; other object fields
+    // (e.g. componentProperties maps) are left alone.
+    if (!isAliasOrAbsent(want) || !isAliasOrAbsent(current[field])) continue;
+    if (want) {
       const variable = await figma.variables.getVariableByIdAsync(want.id);
       if (!variable) throw new Error(`variable ${want.id} no longer exists`);
       node.setBoundVariable(field, variable);
@@ -211,12 +228,13 @@ function holdsAny(node: any, guards: any[]): boolean {
   return false;
 }
 
+/** Reverts one entry; false when it could not be reverted at all (truncated). */
 async function revertEntry(
   figma: any,
   entry: JournalEntry,
   totals: RevertTotals,
   loader: NodeLoader
-): Promise<void> {
+): Promise<boolean> {
   const checkpoint = entry.checkpoint;
   const manual = (what: string) => totals.manual.push({ what, checkpoint });
 
@@ -226,24 +244,27 @@ async function revertEntry(
     manual(
       `${entry.op} (${entry.id}) was too large to journal values for its ${count} nodes: nothing was restored`
     );
-    return;
+    return false;
   }
 
   const mixed = figma.mixed;
   const created = new Set(entry.created);
   const removed = new Set(entry.removed.map((r) => r.id));
+  // What a created node may hold (Ruling 24): other created nodes and the
+  // descendants it had when it was created. Anything else is someone's work.
+  const createdSubtree = new Set(entry.createdSubtree ?? []);
+  const allowed = new Set<string>([...entry.created, ...createdSubtree]);
 
   // Existing nodes: restore before-values when nothing changed since.
-  const touched: any[] = [];
+  // Descendants of created nodes go with them, so they are not restored.
   for (const n of entry.nodes) {
-    if (created.has(n.id)) continue;
+    if (created.has(n.id) || createdSubtree.has(n.id)) continue;
     const node = await loader.get(n.id);
     if (!node) {
       // Removed in the same call: reported in manual below.
       if (!removed.has(n.id)) totals.skipped.push({ id: n.id, reason: GONE });
       continue;
     }
-    touched.push(node);
     if (!unchangedSince(node, n.after, n.before, mixed)) {
       totals.skipped.push({ id: n.id, reason: CHANGED });
       continue;
@@ -252,8 +273,10 @@ async function revertEntry(
   }
 
   // Created nodes: deepest first, so children go before their parents. A
-  // created node that holds a kept created node or a pre-existing node this
-  // entry touched stays, since removing it would take those with it.
+  // created node stays (reported "changed by someone since") when its values
+  // changed, when its live subtree holds a node it did not hold at creation
+  // (human work, a node moved in) or a kept created node, or when the entry
+  // could not record its subtree (createdSubtreeTruncated).
   const after = new Map<string, Values>();
   for (const n of entry.nodes) if (created.has(n.id)) after.set(n.id, n.after);
   const live: Array<{ id: string; node: any; depth: number }> = [];
@@ -263,11 +286,15 @@ async function revertEntry(
     if (node) live.push({ id, node, depth: ancestors(node).length });
   }
   live.sort((a, b) => b.depth - a.depth);
-  const keep: any[] = touched.slice();
+  const keep: any[] = [];
   for (const c of live) {
     if (isGone(c.node)) continue;
     const values = after.get(c.id);
-    if ((values && !unchangedSince(c.node, values, {}, mixed)) || holdsAny(c.node, keep)) {
+    const foreign =
+      entry.createdSubtreeTruncated === true ||
+      subtreeIds(c.node).some((d) => !allowed.has(d)) ||
+      holdsAny(c.node, keep);
+    if (foreign || (values && !unchangedSince(c.node, values, {}, mixed))) {
       keep.push(c.node);
       totals.skipped.push({ id: c.id, reason: CHANGED });
       continue;
@@ -294,6 +321,15 @@ async function revertEntry(
       `${entry.op} (${entry.id}) failed partway (partial entry): only its journaled changes were reverted`
     );
   }
+  return true;
+}
+
+function readLast(v: unknown): number {
+  if (v === undefined) return 1;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 1) {
+    throw new Error(`last must be a number of at least 1 (got ${JSON.stringify(v)}).`);
+  }
+  return Math.floor(v);
 }
 
 function positiveInt(v: unknown, fallback: number): number {
@@ -306,6 +342,7 @@ registerOperation({
     kind: "write" as const,
     touches: REVERT_TOUCHES,
     journaled: false as const,
+    nodeScope: false as const,
     description:
       "Undo journaled writes: one entry by id, or this session's last N. Only values nobody changed since are restored; removed nodes are not recreated (restore the named checkpoint instead).",
     category: "collab" as const,
@@ -341,7 +378,7 @@ registerOperation({
       if (entry.reverted) return out([], `Entry ${id} was already reverted; nothing changed.`);
       entries = [entry];
     } else {
-      const n = positiveInt(ctx.params.last, 1);
+      const n = readLast(ctx.params.last);
       entries = store
         .list(ctx.session.id)
         .filter((e) => !e.reverted)
@@ -355,7 +392,27 @@ registerOperation({
     const reverted: string[] = [];
     const notes: string[] = [];
     for (const entry of entries) {
-      await revertEntry(figma, entry, totals, loader);
+      let done: boolean;
+      try {
+        done = await revertEntry(figma, entry, totals, loader);
+      } catch (err) {
+        // One bad entry never loses the totals of the others.
+        const msg = err instanceof Error ? err.message : String(err);
+        totals.manual.push({
+          what: `${entry.op} (${entry.id}) could not be reverted (${msg})`,
+          checkpoint: entry.checkpoint ?? null,
+        });
+        continue;
+      }
+      if (!done) {
+        notes.push(
+          `Entry ${entry.id} could not be reverted (too large to journal values); ` +
+            (entry.checkpoint
+              ? `restore checkpoint ${entry.checkpoint} instead.`
+              : "no checkpoint was taken.")
+        );
+        continue;
+      }
       reverted.push(entry.id);
       try {
         if (!store.markReverted(entry.id))
@@ -373,6 +430,7 @@ registerOperation({
   manifest: {
     name: "journal",
     kind: "read" as const,
+    nodeScope: false as const,
     description:
       "List write-journal entries in this file, newest first: this session's, or every session's with all_sessions.",
     category: "collab" as const,

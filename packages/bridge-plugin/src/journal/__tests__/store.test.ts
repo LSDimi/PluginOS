@@ -186,3 +186,18 @@ describe("journal store: markReverted", () => {
     expect(got.truncated).toBe(true);
   });
 });
+
+describe("journal store: created subtree over the cap (Ruling 24)", () => {
+  it("drops createdSubtree first and marks createdSubtreeTruncated, keeping the values", () => {
+    const store = createJournalStore(m.figma);
+    const ids = Array.from({ length: 8000 }, (_, i) => `12:${i}`);
+    const stored = store.save(entry("s1", 1, { created: ["9:1"], createdSubtree: ids }));
+    expect(stored.truncated).toBe(false);
+    expect(stored.createdSubtreeTruncated).toBe(true);
+    expect(stored.createdSubtree).toEqual([]);
+    expect(stored.nodes[0].after).toEqual({ name: "b" });
+    expect(utf8Length(m.rootData.get("pluginos/journal/s1/1")!)).toBeLessThanOrEqual(
+      JOURNAL_MAX_BYTES
+    );
+  });
+});

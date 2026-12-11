@@ -381,6 +381,150 @@ describe("journal", () => {
   });
 });
 
+function adopt(parent: MockNode, child: MockNode): void {
+  if (child.parent && child.parent.children) {
+    child.parent.children = child.parent.children.filter((c) => c !== child);
+  }
+  child.parent = parent;
+  parent.children = [...(parent.children ?? []), child];
+}
+
+describe("revert never deletes human work inside a created node (Ruling 24)", () => {
+  it("a human-added child keeps the frame", async () => {
+    const created = await run("create_frame", { name: "Card" });
+    const frame = m.nodes.get(created.nodeId)!;
+    const human = m.addNode("TEXT", { name: "Mine" });
+    adopt(frame, human);
+    const out = await run("revert", {});
+    expect(out.removed_created).toBe(0);
+    expect(out.skipped).toEqual([{ id: frame.id, reason: "changed by someone since" }]);
+    expect(frame.removed).toBe(false);
+    expect(human.removed).toBe(false);
+  });
+
+  it("a pre-existing node moved in keeps the frame", async () => {
+    const existing = m.addNode("RECTANGLE", { name: "Old" });
+    const created = await run("create_frame", { name: "Card" });
+    const frame = m.nodes.get(created.nodeId)!;
+    adopt(frame, existing);
+    const out = await run("revert", {});
+    expect(out.removed_created).toBe(0);
+    expect(frame.removed).toBe(false);
+    expect(existing.removed).toBe(false);
+  });
+
+  it("an entry whose created subtree did not fit the cap skips its created nodes", async () => {
+    const frame = m.addNode("FRAME");
+    createJournalStore(m.figma).save(
+      baseEntry("s1/1", { created: [frame.id], createdSubtreeTruncated: true })
+    );
+    const out = await run("revert", { entry: "s1/1" });
+    expect(out.removed_created).toBe(0);
+    expect(out.skipped).toEqual([{ id: frame.id, reason: "changed by someone since" }]);
+    expect(frame.removed).toBe(false);
+  });
+
+  it("clone_node revert still removes the clone with its copied children", async () => {
+    const source = m.addNode("FRAME", { name: "Src" });
+    const kid = m.addNode("RECTANGLE", { name: "Kid" });
+    adopt(source, kid);
+    source.clone = () => {
+      const copy = m.addNode("FRAME", { name: "Src" });
+      const copyKid = m.addNode("RECTANGLE", { name: "Kid" });
+      adopt(copy, copyKid);
+      return copy;
+    };
+    const cloned = await run("clone_node", { node_id: source.id, x: 500 });
+    const copy = m.nodes.get(cloned.cloneId)!;
+    const copyKid = copy.children![0];
+    const out = await run("revert", {});
+    expect(out.removed_created).toBe(1);
+    expect(out.skipped).toEqual([]);
+    expect(copy.removed).toBe(true);
+    expect(source.removed).toBe(false);
+    expect(kid.removed).toBe(false);
+    expect(copyKid.parent).toBe(copy);
+  });
+
+  it("a created id without after-values next to human content is kept", async () => {
+    const frame = m.addNode("FRAME");
+    const human = m.addNode("TEXT");
+    adopt(frame, human);
+    createJournalStore(m.figma).save(
+      baseEntry("s1/1", { op: "execute_figma", created: [frame.id], createdSubtree: [] })
+    );
+    const out = await run("revert", { entry: "s1/1" });
+    expect(out.removed_created).toBe(0);
+    expect(out.skipped).toEqual([{ id: frame.id, reason: "changed by someone since" }]);
+    expect(frame.removed).toBe(false);
+    expect(human.removed).toBe(false);
+  });
+});
+
+describe("revert: fix round 1 minors", () => {
+  it("a truncated entry is not marked reverted; the note names the checkpoint", async () => {
+    createJournalStore(m.figma).save(
+      baseEntry("s1/1", {
+        checkpoint: "PluginOS · Claude · rename_layers",
+        truncated: true,
+        nodes: [{ id: "1:99", before: {}, after: {} }],
+      })
+    );
+    const out = await run("revert", { entry: "s1/1" });
+    expect(out.reverted).toEqual([]);
+    expect(out._note).toContain("s1/1");
+    expect(out._note).toContain("could not be reverted");
+    expect(out._note).toContain("PluginOS · Claude · rename_layers");
+    expect((await run("journal", {})).entries[0].reverted).toBe(false);
+  });
+
+  it("last: N keeps going when one entry fails; the error becomes a manual line", async () => {
+    const [node] = rects(1);
+    await run("set_fills", { node_ids: [node.id], color: "#FF0000" });
+    const store = createJournalStore(m.figma);
+    store.save(baseEntry("s1/2", { nodes: null as any }));
+    const out = await run("revert", { last: 2 });
+    expect(out.restored).toBe(1);
+    expect(node.fills).toEqual(WHITE);
+    expect(out.reverted).toEqual(["s1/1"]);
+    expect(out.manual.some((x: any) => /s1\/2.*could not be reverted/.test(x.what))).toBe(true);
+  });
+
+  it("last below 1 is rejected", async () => {
+    await expect(run("revert", { last: 0 })).rejects.toThrow(/last/);
+    await expect(run("revert", { last: -2 })).rejects.toThrow(/last/);
+    await expect(run("revert", { last: "two" })).rejects.toThrow(/last/);
+  });
+
+  it("boundVariables: only alias fields are restored, other object fields are skipped", async () => {
+    const v = m.addVariable("space/md");
+    const [node] = rects(1);
+    const cp = { componentProperties: { label: { type: "VARIABLE_ALIAS", id: v.id } } };
+    node.boundVariables = cp;
+    node.setBoundVariable = vi.fn();
+    createJournalStore(m.figma).save(
+      baseEntry("s1/1", {
+        nodes: [
+          {
+            id: node.id,
+            before: {
+              boundVariables: {
+                itemSpacing: { type: "VARIABLE_ALIAS", id: v.id },
+                fills: [{ type: "VARIABLE_ALIAS", id: v.id }],
+              },
+            },
+            after: { boundVariables: cp },
+          },
+        ],
+      })
+    );
+    const out = await run("revert", { entry: "s1/1" });
+    expect(out.restored).toBe(1);
+    expect(node.setBoundVariable).toHaveBeenCalledTimes(1);
+    expect(node.setBoundVariable).toHaveBeenCalledWith("itemSpacing", v);
+  });
+});
+
 function baseEntry(id: string, extra: Partial<JournalEntry> = {}): JournalEntry {
   const sessionId = id.slice(0, id.lastIndexOf("/"));
   return {

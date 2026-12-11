@@ -61,11 +61,18 @@ export function utf8Length(s: string): number {
 const fits = (e: JournalEntry) => utf8Length(JSON.stringify(e)) <= JOURNAL_MAX_BYTES;
 
 /**
- * Keep only node ids and the checkpoint reference. If that is still over the
+ * Drop the created subtree first (createdSubtreeTruncated). Then keep only
+ * node ids and the checkpoint reference. If that is still over the
  * cap, keep the leading ids that fit (nodes, then created, then removed) and
  * count the rest in `omittedNodes`. The result always fits.
  */
 function truncate(entry: JournalEntry): JournalEntry {
+  // Ruling 24: the created subtree goes first (revert then keeps every
+  // created node); the values stay if that is enough.
+  if (entry.createdSubtree && entry.createdSubtree.length > 0) {
+    entry = { ...entry, createdSubtree: [], createdSubtreeTruncated: true };
+    if (fits(entry)) return entry;
+  }
   const t: JournalEntry = {
     ...entry,
     nodes: entry.nodes.map((n) => ({ id: n.id, before: {}, after: {} })),

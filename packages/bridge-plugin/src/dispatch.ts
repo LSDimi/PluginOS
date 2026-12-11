@@ -135,13 +135,16 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   // Warn-on-empty: a page-scope scan that matches 0 nodes is almost always
   // the wrong page (e.g. currentPage drifted). Surface a hint instead of a
   // silent clean pass.
+  // Ops with no node scope (Ruling 25) never read ctx.nodes: no page scan.
   const scope = typeof opParams.scope === "string" ? opParams.scope : defaultScope;
-  result = withEmptyPageHint(result, {
-    usedPageScope: pageRes != null || scope === "page",
-    pageName: pageRes ? pageRes.pageName : undefined,
-    nodeCount: ctx.nodes.length,
-    missingCount: ctx.missing.length,
-  });
+  if (manifest.nodeScope !== false) {
+    result = withEmptyPageHint(result, {
+      usedPageScope: pageRes != null || scope === "page",
+      pageName: pageRes ? pageRes.pageName : undefined,
+      nodeCount: ctx.nodes.length,
+      missingCount: ctx.missing.length,
+    });
+  }
 
   let out: object = { ...(safeSerialize(result) as object), _duration_ms: duration };
   if (ctx.missing.length > 0) out = { ...out, missing_node_ids: ctx.missing };
