@@ -8,6 +8,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import type { RoleDecision } from "../role.js";
+import { SERVER_INSTRUCTIONS } from "../instructions.js";
 
 export const LINK_WAIT_MS = 10_000;
 /** Must exceed wait_for_reconnect's 300s ceiling — the daemon owns real timeouts. */
@@ -40,7 +41,6 @@ export function blockedMessage(reason: RoleDecision | null): string | null {
   }
   return null;
 }
-
 /**
  * The session layer: a stdio-facing MCP server that terminates the MCP
  * session locally (so the client never re-initializes) and forwards tool
@@ -56,7 +56,7 @@ export function createShimServer(
 
   const server = new Server(
     { name: "pluginos", version: shimVersion },
-    { capabilities: { tools: { listChanged: true } } }
+    { capabilities: { tools: { listChanged: true } }, instructions: SERVER_INSTRUCTIONS }
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {

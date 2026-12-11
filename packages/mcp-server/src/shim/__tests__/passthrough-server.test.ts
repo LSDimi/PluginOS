@@ -58,6 +58,12 @@ async function shimFacingClient(
 }
 
 describe("createShimServer", () => {
+  it("initialize result carries the server instructions", async () => {
+    const { SERVER_INSTRUCTIONS } = await import("../../instructions.js");
+    const front = await shimFacingClient(async () => null);
+    expect(front.getInstructions()).toBe(SERVER_INSTRUCTIONS);
+  });
+
   it("forwards tools/list to the daemon", async () => {
     const link = await daemonClient();
     const front = await shimFacingClient(async () => link);

@@ -414,7 +414,7 @@ export function createPluginOSServer(
       title: "List Figma operations",
       description:
         "PRIMARY FIGMA TOOL — use this before any other Figma tool. " +
-        "Lists all available Figma operations executable via run_operation, optionally filtered by category. " +
+        'Without a category it returns the categories with operation counts; pass a category for that category\'s operations with params, or "all" for everything. ' +
         "Start every Figma workflow here to discover what operations are available. " +
         "Categories: " +
         Object.keys(CATEGORY_DESCRIPTIONS).join(", "),
@@ -423,7 +423,8 @@ export function createPluginOSServer(
           .string()
           .optional()
           .describe(
-            "Filter by category. Options: " + Object.keys(CATEGORY_DESCRIPTIONS).join(", ")
+            "Omit for the category list. Options: all, " +
+              Object.keys(CATEGORY_DESCRIPTIONS).join(", ")
           ),
       },
       outputSchema: z.object({}).passthrough(),
@@ -452,7 +453,11 @@ export function createPluginOSServer(
       try {
         const result = await bridge.sendAndWait(msg, 5000, via?.fileId);
         if (result.success) {
-          const ops = Array.isArray(result.result) ? result.result : [];
+          const out = result.result;
+          if (out && typeof out === "object" && !Array.isArray(out)) {
+            return okResult(out as Record<string, unknown>);
+          }
+          const ops = Array.isArray(out) ? out : [];
           return okResult({ operations: ops, total: ops.length });
         }
         return errorResult(`Error: ${result.error}`);

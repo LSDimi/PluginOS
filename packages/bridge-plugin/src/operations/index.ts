@@ -1,4 +1,4 @@
-export { registerOperation, getOperation, listOperations } from "./registry";
+export { registerOperation, getOperation, listOperations, listCategories } from "./registry";
 export type { OperationHandler, PluginOperationHandler } from "./registry";
 export type { OperationContext } from "./context";
 export { createOperationContext, MAX_RESULTS } from "./context";

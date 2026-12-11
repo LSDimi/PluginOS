@@ -1,6 +1,6 @@
 // Server-message handling split out of code.ts (which calls showUI and cannot
 // be imported by tests). code.ts only sends the returned envelope.
-import { listOperations } from "./operations/index";
+import { listOperations, listCategories } from "./operations/index";
 import { NO_SESSION } from "./operations/context";
 import { dispatchRunOperation, type DispatchEnv } from "./dispatch";
 import { runExecute } from "./sandbox/execute";
@@ -57,7 +57,34 @@ export async function handleRunOperationMessage(
   const { id, operation, params } = msg;
   try {
     if (operation === "__list_operations") {
-      return { id, success: true, result: listOperations(params?.category || undefined) };
+      const category: string | undefined = params?.category || undefined;
+      if (!category) {
+        return {
+          id,
+          success: true,
+          result: {
+            categories: listCategories(),
+            total: listOperations().length,
+            _hint: "Call list_operations({category}) for the operations in one category.",
+          },
+        };
+      }
+      if (category === "all") {
+        const operations = listOperations();
+        return { id, success: true, result: { operations, total: operations.length } };
+      }
+      const operations = listOperations(category);
+      if (operations.length === 0) {
+        return {
+          id,
+          success: true,
+          result: {
+            error: "unknown_category",
+            available: [...listCategories().map((c) => c.name), "all"],
+          },
+        };
+      }
+      return { id, success: true, result: { operations, total: operations.length } };
     }
     const out = await dispatchRunOperation(msg, env);
     return out.success
