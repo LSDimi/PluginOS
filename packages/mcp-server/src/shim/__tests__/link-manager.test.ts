@@ -359,6 +359,7 @@ describe("LinkManager", () => {
         id: "plan_0000abcd",
         sessionId: "s1",
         fileId: "f1",
+        fileName: "One",
         op: "rename_layers",
         params: {},
         plan: {

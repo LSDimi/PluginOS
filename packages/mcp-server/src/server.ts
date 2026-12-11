@@ -44,6 +44,11 @@ export interface ServerOptions {
 
 export const PLAN_HINT = "Review, then run_operation({ plan_id }) to apply.";
 
+/** The plan store was handed to a newer daemon: this one stores and applies nothing. */
+export const HANDING_OVER_TEXT =
+  "Nothing was changed: PluginOS is handing over to a newer daemon, which now holds the plans. " +
+  "Retry this call in a moment.";
+
 /** The plugin's `{ _plan }` answer to a bulk write, if this result is one. */
 function planOf(result: unknown): PlanPayload | null {
   if (!result || typeof result !== "object") return null;
@@ -446,7 +451,10 @@ export function createPluginOSServer(
         }
       }
       if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
-      return sendOperation(name, params, t.fileId, kind, extra.signal, t.note);
+      // `_apply` is the server's (plan_id applies only): never from the agent.
+      const { _apply: _ignored, ...opParams } = params;
+      void _ignored;
+      return sendOperation(name, opParams, t.fileId, kind, extra.signal, t.note);
     }
   );
 
@@ -465,9 +473,14 @@ export function createPluginOSServer(
       const result = await bridge.sendAndWait(msg, 30000, fileId, kind, signal);
       if (result.success) {
         const plan = kind === "write" ? planOf(result.result) : null;
+        if (plan && plans.sealed) return errorResult(HANDING_OVER_TEXT);
+        const planned = plan ? bridge.listFiles().find((f) => f.fileId === fileId) : undefined;
         const out = plan
           ? {
-              plan_id: plans.create(session.id, fileId, name, params, plan),
+              plan_id: plans.create(session.id, fileId, name, params, plan, {
+                fileName: planned?.fileName ?? null,
+                connId: connOf(fileId),
+              }),
               summary: plan.summary,
               counts: { nodes: plan.nodeIds.length, pages: plan.pageIds.length },
               sample: plan.sample,
@@ -518,6 +531,7 @@ export function createPluginOSServer(
    * back so the agent can retry it.
    */
   async function applyPlan(planId: string, signal: AbortSignal): Promise<ToolText> {
+    if (plans.sealed) return errorResult(HANDING_OVER_TEXT);
     const taken = plans.take(planId, session.id);
     if (taken === "missing") {
       return errorResult(
@@ -540,11 +554,26 @@ export function createPluginOSServer(
       restore();
       return errorResult(CANCELLED_TEXT);
     }
-    if (!bridge.listFiles().some((f) => f.fileId === plan.fileId)) {
+    const file = bridge.listFiles().find((f) => f.fileId === plan.fileId);
+    if (!file) {
       restore();
       return errorResult(
         `Nothing was changed: the file this plan was made in (${plan.fileId}) is not connected. ` +
           "Open it with the PluginOS plugin running, then apply the plan again."
+      );
+    }
+    // Same identity rule as checkIdentity for writes: the plan's own plugin
+    // connection, or the same file name. A duplicate that inherited the id
+    // under another name gets nothing (its fingerprint could match).
+    const conn = connOf(plan.fileId);
+    const sameConnection = conn !== null && plan.connId != null && conn === plan.connId;
+    if (!sameConnection && file.fileName !== plan.fileName) {
+      restore();
+      return errorResult(
+        `Nothing was changed. This plan was made in "${plan.fileName ?? "an unnamed file"}" ` +
+          `(${plan.fileId}), but the file now connected under that id is named ` +
+          `"${file.fileName}". It may be a duplicate of the file or a rename. Ask the user; ` +
+          `if "${file.fileName}" is the right file, re-run the operation there for a new plan.`
       );
     }
     const params = {

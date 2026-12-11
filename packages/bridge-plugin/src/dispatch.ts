@@ -72,6 +72,7 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   const startTime = Date.now();
 
   let planned: OperationContext | undefined;
+  let plannedIds: string[] = [];
   if (gated) {
     planned = await createOperationContextAsync(opParams, defaultScope, {
       opName: manifest.name,
@@ -80,6 +81,7 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
     });
     if (planned.guard) return { success: true, result: planned.guard };
     const plan = await handler.plan!(planned);
+    plannedIds = plan.nodeIds;
     const fp = await fingerprintNodes(figma, plan.nodeIds, fingerprintProps(manifest.touches));
     if (apply) {
       const stale = staleMessage(apply, fp);
@@ -101,6 +103,13 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
         force: gated && apply !== null,
       })
     : null;
+  // Saving the checkpoint can take a while: a node edited meanwhile makes the
+  // plan stale too (checked again right before the write).
+  if (gated && apply) {
+    const fp = await fingerprintNodes(figma, plannedIds, fingerprintProps(manifest.touches));
+    const stale = staleMessage(apply, fp);
+    if (stale) return { success: false, error: stale };
+  }
   const writer = journaled ? beginEntry(session, manifest.name, checkpoint) : undefined;
 
   const ctx = planned

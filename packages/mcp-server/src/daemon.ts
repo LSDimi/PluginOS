@@ -239,7 +239,13 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
   const coordinator = new HandoverCoordinator({
     isIdle: () => agentEndpoint.isIdle(),
     exportState: () => sessions.export(),
-    exportPlans: () => plans.export(),
+    // From here the new daemon owns the plans: this one stops handing them
+    // out (unsealed again if the handover aborts). Connection ids are this
+    // bridge's own, so they do not travel; the new daemon checks names.
+    exportPlans: () => {
+      plans.seal();
+      return plans.export().map((p) => ({ ...p, connId: null }));
+    },
     closeListeners: async () => {
       stopListening(controlServer);
       stopListening(pluginServer);
@@ -268,8 +274,15 @@ export async function runDaemon(opts: DaemonOptions): Promise<DaemonHandle | { m
     );
     void coordinator
       .offerTo(newest.socket)
-      .then((result) => (result === "done" ? finishHandover() : undefined))
-      .catch((err: unknown) => console.error(`[daemon] handover failed: ${String(err)}`))
+      .then((result) => {
+        if (result === "done") return finishHandover();
+        plans.unseal();
+        return undefined;
+      })
+      .catch((err: unknown) => {
+        if (!handedOver) plans.unseal();
+        console.error(`[daemon] handover failed: ${String(err)}`);
+      })
       .finally(() => {
         handoverRunning = false;
         scheduleRecheck();

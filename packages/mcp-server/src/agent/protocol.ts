@@ -51,6 +51,12 @@ export interface HandoverPlan {
   id: string;
   sessionId: string;
   fileId: string;
+  /** The file's name when planned: the apply's identity check (a duplicate
+   *  that inherits the id under another name gets nothing). */
+  fileName: string | null;
+  /** Bridge connection the plan was made on; meaningless after a handover
+   *  (the new daemon numbers its own connections), so exported as null. */
+  connId?: number | null;
   op: string;
   params: Record<string, unknown>;
   plan: PlanPayload;

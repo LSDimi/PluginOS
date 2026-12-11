@@ -15,6 +15,8 @@ function isPlan(x: unknown): x is Plan {
     typeof p.id === "string" &&
     typeof p.sessionId === "string" &&
     typeof p.fileId === "string" &&
+    (p.fileName === null || typeof p.fileName === "string") &&
+    (p.connId === undefined || p.connId === null || typeof p.connId === "number") &&
     typeof p.op === "string" &&
     typeof p.createdAt === "number" &&
     !!p.params &&
@@ -29,6 +31,7 @@ function isPlan(x: unknown): x is Plan {
 
 export class PlanStore {
   private plans = new Map<string, Plan>();
+  private isSealed = false;
 
   constructor(
     private now: () => number = Date.now,
@@ -48,14 +51,42 @@ export class PlanStore {
     fileId: string,
     op: string,
     params: Record<string, unknown>,
-    plan: PlanPayload
+    plan: PlanPayload,
+    file: { fileName: string | null; connId: number | null } = { fileName: null, connId: null }
   ): string {
     this.prune();
     let id: string;
     do id = "plan_" + randomBytes(4).toString("hex");
     while (this.plans.has(id));
-    this.plans.set(id, { id, sessionId, fileId, op, params, plan, createdAt: this.now() });
+    this.plans.set(id, {
+      id,
+      sessionId,
+      fileId,
+      fileName: file.fileName,
+      connId: file.connId,
+      op,
+      params,
+      plan,
+      createdAt: this.now(),
+    });
     return id;
+  }
+
+  /**
+   * True once the plans were exported for a handover: the new daemon owns
+   * them, so this one must neither hand them out nor make new ones (the
+   * server tells the agent to retry). Cleared if the handover aborts.
+   */
+  get sealed(): boolean {
+    return this.isSealed;
+  }
+
+  seal(): void {
+    this.isSealed = true;
+  }
+
+  unseal(): void {
+    this.isSealed = false;
   }
 
   /** Single use. Another session's plan is "missing" (and stays for its owner). */

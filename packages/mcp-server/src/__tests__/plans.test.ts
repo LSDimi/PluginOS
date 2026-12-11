@@ -3,7 +3,8 @@ import type { FileInfo, IPluginBridge, PlanPayload } from "@pluginos/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { PlanStore } from "../plans.js";
-import { createPluginOSServer } from "../server.js";
+import { createPluginOSServer, HANDING_OVER_TEXT } from "../server.js";
+import { WriteNotStartedError } from "../write-queue.js";
 import { SessionRegistry } from "../sessions/session-registry.js";
 
 const PAYLOAD: PlanPayload = {
@@ -115,28 +116,52 @@ function file(fileId: string, fileName: string): FileInfo {
   };
 }
 
+interface PlanningBridge {
+  bridge: IPluginBridge;
+  sent: Array<{ fileId?: string; msg: any }>;
+  /** The connected files; replace to simulate (re)connections. */
+  files: FileInfo[];
+  /** Bridge connection id per file id. */
+  conns: Map<string, number>;
+  /** Set to make the next apply fail this way (then cleared). */
+  failApply: null | { error: string } | { throws: Error };
+}
+
 /** A bridge whose plugin plans every write without `_apply` and applies with it. */
-function planningBridge(files: FileInfo[]) {
-  const sent: Array<{ fileId?: string; msg: any }> = [];
-  const bridge: IPluginBridge = {
+function planningBridge(files: FileInfo[]): PlanningBridge {
+  const pb: PlanningBridge = {
+    bridge: null as never,
+    sent: [],
+    files,
+    conns: new Map(files.map((f, i) => [f.fileId, i + 1])),
+    failApply: null,
+  };
+  pb.bridge = {
     sendAndWait: vi.fn(async (msg: any, _t: number, fileId?: string) => {
-      sent.push({ fileId, msg });
+      pb.sent.push({ fileId, msg });
+      if (msg.params?._apply && pb.failApply) {
+        const fail = pb.failApply;
+        pb.failApply = null;
+        if ("throws" in fail) throw fail.throws;
+        return { id: msg.id, type: "result", success: false, error: fail.error } as never;
+      }
       const result = msg.params?._apply
         ? { renamed: 30, applied_in: fileId }
         : { _plan: PAYLOAD, _duration_ms: 1 };
       return { id: msg.id, type: "result", success: true, result } as never;
     }) as never,
     getStatus: vi.fn().mockReturnValue({ connected: true }) as never,
-    listFiles: vi.fn(() => files) as never,
+    listFiles: vi.fn(() => pb.files) as never,
     isConnected: vi.fn(() => true) as never,
+    connectionId: (fileId: string) => pb.conns.get(fileId) ?? null,
   };
-  return { bridge, sent };
+  return pb;
 }
 
-async function connect(bridge: IPluginBridge, plans: PlanStore) {
+async function connect(bridge: IPluginBridge, plans: PlanStore, targetWaitMs?: number) {
   const registry = new SessionRegistry();
   const session = registry.create("test");
-  const server = createPluginOSServer(bridge, session, registry, { plans });
+  const server = createPluginOSServer(bridge, session, registry, { plans, targetWaitMs });
   const [c, s] = InMemoryTransport.createLinkedPair();
   await server.connect(s);
   const client = new Client({ name: "t", version: "1" });
@@ -144,8 +169,12 @@ async function connect(bridge: IPluginBridge, plans: PlanStore) {
   return { client, session, registry };
 }
 
-async function call(client: Client, args: Record<string, unknown>) {
-  const res = (await client.callTool({ name: "run_operation", arguments: args })) as ToolResult;
+async function call(client: Client, args: Record<string, unknown>, signal?: AbortSignal) {
+  const res = (await client.callTool(
+    { name: "run_operation", arguments: args },
+    undefined,
+    signal ? { signal } : undefined
+  )) as ToolResult;
   return { isError: res.isError, text: res.content[0].text };
 }
 
@@ -237,5 +266,128 @@ describe("run_operation plan_id", () => {
     const { client } = await connect(bridge, new PlanStore());
     const r = await call(client, {});
     expect(r.isError).toBe(true);
+  });
+
+  it("_apply from the agent is stripped: a named write is planned, never applied", async () => {
+    const { bridge, sent } = planningBridge([file("f1", "One")]);
+    const { client } = await connect(bridge, new PlanStore());
+    const r = await call(client, {
+      name: "rename_layers",
+      params: { prefix: "x", _apply: { fingerprint: PAYLOAD.fingerprint } },
+    });
+    expect(JSON.parse(r.text).plan_id).toMatch(/^plan_/);
+    expect(sent[0].msg.params).toEqual({ prefix: "x" });
+  });
+
+  it("PLAN_STALE from the plugin passes through without the 'Operation … failed' prefix", async () => {
+    const pb = planningBridge([file("f1", "One")]);
+    const { client } = await connect(pb.bridge, new PlanStore());
+    const { plan_id } = JSON.parse(
+      (await call(client, { name: "rename_layers", params: {} })).text
+    );
+    const stale = "PLAN_STALE: 1 nodes differ from the plan (e.g. 1:1). Nothing was changed.";
+    pb.failApply = { error: stale };
+    const r = await call(client, { plan_id });
+    expect(r.isError).toBe(true);
+    expect(r.text).toBe(stale);
+  });
+});
+
+describe("run_operation plan_id: identity and restore", () => {
+  async function planned(pb: PlanningBridge, plans = new PlanStore(), waitMs = 50) {
+    const conn = await connect(pb.bridge, plans, waitMs);
+    const { plan_id } = JSON.parse(
+      (await call(conn.client, { name: "rename_layers", params: {} })).text
+    );
+    return { ...conn, plan_id: plan_id as string, plans };
+  }
+
+  it("a duplicate under the planned file's id (new connection, other name) gets nothing", async () => {
+    const pb = planningBridge([file("f1", "One")]);
+    const { client, plan_id } = await planned(pb);
+    pb.files = [file("f1", "One copy")];
+    pb.conns.set("f1", 7);
+    const r = await call(client, { plan_id });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/^Nothing was changed\./);
+    expect(r.text).toContain("One copy");
+    expect(pb.sent.some((x) => x.msg.params?._apply)).toBe(false);
+    // The plan is kept: back in the right file, it applies.
+    pb.files = [file("f1", "One")];
+    pb.conns.set("f1", 1);
+    expect((await call(client, { plan_id })).isError).toBeFalsy();
+  });
+
+  it("same connection, renamed in place: the plan applies", async () => {
+    const pb = planningBridge([file("f1", "One")]);
+    const { client, plan_id } = await planned(pb);
+    pb.files = [file("f1", "One renamed")];
+    expect((await call(client, { plan_id })).isError).toBeFalsy();
+  });
+
+  it("new connection, same name (plugin reload): the plan applies", async () => {
+    const pb = planningBridge([file("f1", "One")]);
+    const { client, plan_id } = await planned(pb);
+    pb.conns.set("f1", 9);
+    expect((await call(client, { plan_id })).isError).toBeFalsy();
+  });
+
+  it("file not connected after the wait: error, plan kept", async () => {
+    const pb = planningBridge([file("f1", "One")]);
+    const { client, plan_id } = await planned(pb);
+    pb.files = [];
+    const r = await call(client, { plan_id });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/^Nothing was changed: .* not connected/);
+    pb.files = [file("f1", "One")];
+    expect((await call(client, { plan_id })).isError).toBeFalsy();
+  });
+
+  it("cancelled while waiting for the file: plan kept", async () => {
+    const pb = planningBridge([file("f1", "One")]);
+    const { client, plan_id } = await planned(pb, new PlanStore(), 5_000);
+    pb.files = [];
+    const ac = new AbortController();
+    const pending = call(client, { plan_id }, ac.signal).catch(() => "aborted");
+    await new Promise((r) => setTimeout(r, 100));
+    ac.abort();
+    expect(await pending).toBe("aborted");
+    // Give the server's handler time to notice the cancellation and restore.
+    await new Promise((r) => setTimeout(r, 300));
+    pb.files = [file("f1", "One")];
+    expect((await call(client, { plan_id })).isError).toBeFalsy();
+  });
+
+  it("WriteNotStartedError (never sent): plan kept", async () => {
+    const pb = planningBridge([file("f1", "One")]);
+    const { client, plan_id } = await planned(pb);
+    pb.failApply = { throws: new WriteNotStartedError("queue wait timed out", "queue-timeout") };
+    const r = await call(client, { plan_id });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("queue wait timed out");
+    expect((await call(client, { plan_id })).isError).toBeFalsy();
+  });
+
+  it("a sealed store (handed over) neither makes nor applies plans, and keeps them", async () => {
+    const pb = planningBridge([file("f1", "One")]);
+    const { client, plan_id, plans } = await planned(pb);
+    plans.seal();
+    const apply = await call(client, { plan_id });
+    expect(apply.isError).toBe(true);
+    expect(apply.text).toBe(HANDING_OVER_TEXT);
+    const fresh = await call(client, { name: "rename_layers", params: {} });
+    expect(fresh.isError).toBe(true);
+    expect(fresh.text).toBe(HANDING_OVER_TEXT);
+    expect(plans.export().map((p) => p.id)).toEqual([plan_id]);
+    plans.unseal();
+    expect((await call(client, { plan_id })).isError).toBeFalsy();
+  });
+
+  it("plans record the file name and connection they were made on", async () => {
+    const pb = planningBridge([file("f1", "One")]);
+    const { plans } = await planned(pb);
+    const [p] = plans.export();
+    expect(p.fileName).toBe("One");
+    expect(p.connId).toBe(1);
   });
 });

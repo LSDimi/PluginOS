@@ -92,11 +92,38 @@ describe("plan-then-apply (rename_layers)", () => {
     );
     expect(apply.success).toBe(false);
     expect(apply.error).toMatch(
-      new RegExp(`^PLAN_STALE: 1 nodes changed since the plan \\(e\\.g\\. ${nodes[7].id}\\)`)
+      new RegExp(`^PLAN_STALE: 1 nodes differ from the plan \\(e\\.g\\. ${nodes[7].id}\\)`)
     );
     expect(nodes.filter((n) => n.name.startsWith("x-"))).toHaveLength(0);
     expect(nodes[7].name).toBe("Edited by a human");
     expect(m.checkpoints).toHaveLength(0);
+  });
+
+  it("a node edited while the checkpoint saves: PLAN_STALE, nothing applied", async () => {
+    const nodes = frames(30);
+    const first = await dispatchRunOperation(msg("rename_layers", renameParams(nodes)), env);
+    const plan = (first.result as any)._plan;
+    const save = m.figma.saveVersionHistoryAsync;
+    m.figma.saveVersionHistoryAsync = async (title: string) => {
+      nodes[3].name = "Edited during the save";
+      return save(title);
+    };
+    const apply = await dispatchRunOperation(
+      msg("rename_layers", {
+        ...renameParams(nodes),
+        _apply: { fingerprint: plan.fingerprint, nodeFingerprints: plan.nodeFingerprints },
+      }),
+      env
+    );
+    expect(apply.success).toBe(false);
+    expect(apply.error).toMatch(
+      new RegExp(`^PLAN_STALE: 1 nodes differ from the plan \\(e\\.g\\. ${nodes[3].id}\\)`)
+    );
+    expect(nodes.filter((n) => n.name.startsWith("x-"))).toHaveLength(0);
+    expect(nodes[3].name).toBe("Edited during the save");
+    expect(Array.from(m.rootData.keys()).filter((k) => k.startsWith("pluginos/journal/"))).toEqual(
+      []
+    );
   });
 
   it("10 nodes on one page apply at once with no _plan", async () => {

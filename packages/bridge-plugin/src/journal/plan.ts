@@ -105,7 +105,7 @@ export function staleMessage(
   const n = Math.max(changed.length, 1);
   const example = changed.length > 0 ? ` (e.g. ${changed[0]})` : "";
   return (
-    `PLAN_STALE: ${n} nodes changed since the plan${example}. ` +
+    `PLAN_STALE: ${n} nodes differ from the plan${example}. ` +
     "Nothing was changed. Re-run the operation for a fresh plan."
   );
 }
