@@ -49,13 +49,13 @@ Using Cursor or Claude Code CLI? Open the section below for the right config.
   "mcpServers": {
     "pluginos": {
       "command": "npx",
-      "args": ["-y", "pluginos@1.0.0-beta.2"]
+      "args": ["-y", "pluginos@1.0.0-beta.3"]
     }
   }
 }
 ```
 
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuMiJdfQ%3D%3D)
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuMyJdfQ%3D%3D)
 
 <!-- cursor-deeplink:end -->
 
@@ -94,7 +94,7 @@ Audit/lint/check operations default to `scope: "selection"`. Pass `scope: "page"
 If you installed PluginOS with Claude Code or Cursor, install the Figma plugin from the same version:
 
 ```bash
-npx -y pluginos@1.0.0-beta.2 install
+npx -y pluginos@1.0.0-beta.3 install
 ```
 
 Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.

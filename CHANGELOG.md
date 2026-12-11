@@ -2,7 +2,7 @@
 
 All notable changes to PluginOS are documented here. Versions are kept in lockstep across `mcp-server`, `shared`, `bridge-plugin`, and `claude-plugin` (see `scripts/check-version-lockstep.cjs`).
 
-## Unreleased
+## 1.0.0-beta.3 — 2026-12-11
 
 - **Safe writes.** Writes over 25 nodes or more than 1 page return a plan and `plan_id`; `run_operation({ plan_id })` applies it (`PLAN_STALE` / `PLAN_EXPIRED` / `PLAN_NOT_FOUND`). A version-history checkpoint `PluginOS · <label> · <op>` is saved once per session per file before the first write, and before every bulk apply (`PLUGINOS_CHECKPOINTS=off` disables the automatic ones).
 - **Focus guard.** `execute_figma` no longer changes the user's page, selection or viewport (`PLUGINOS_FOCUS_GUARD`); new `reveal` op for when the user asks to see something (`REVEAL_NOT_ACTIVE_FILE` outside the active file). `execute_figma` gains `readOnly: true` (`PLUGINOS_READ_ONLY`).
