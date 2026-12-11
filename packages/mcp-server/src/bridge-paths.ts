@@ -22,3 +22,15 @@ export function bridgeManifestPath(
     "manifest.json"
   );
 }
+
+/**
+ * The manifest path as shown on pages and sent over the socket: never the real
+ * home directory (the page is served with CORS `*` and the socket accepts
+ * Origin null, so any website could read the OS username). Both forms are
+ * accepted by a file picker (Go to Folder takes `~`).
+ */
+export function displayManifestPath(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32"
+    ? "%USERPROFILE%\\.pluginos\\bridge\\manifest.json"
+    : "~/.pluginos/bridge/manifest.json";
+}

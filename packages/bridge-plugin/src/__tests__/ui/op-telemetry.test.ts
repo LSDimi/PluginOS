@@ -1,36 +1,32 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach } from "vitest";
 import { ActivityLog } from "../../ui/activity-log.js";
-import { handleOpTelemetry } from "../../ui/op-telemetry.js";
+import { createOpTelemetryHandler } from "../../ui/op-telemetry.js";
 
-describe("handleOpTelemetry", () => {
+describe("createOpTelemetryHandler", () => {
   let host: HTMLElement;
   let log: ActivityLog;
   let running: Array<[boolean, string | undefined]>;
-  const handlers = () => ({
-    showRunning: (r: boolean, op?: string) => running.push([r, op]),
-    recordHistory: (e: Parameters<ActivityLog["push"]>[0]) => {
-      log.push(e);
-      log.render();
-    },
-  });
+  let handle: (msg: any) => boolean;
 
   beforeEach(() => {
     document.body.innerHTML = `<div id="activity-log"></div>`;
     host = document.getElementById("activity-log")!;
     log = new ActivityLog(host);
     running = [];
+    handle = createOpTelemetryHandler({
+      showRunning: (r, op) => running.push([r, op]),
+      recordHistory: (e) => {
+        log.push(e);
+        log.render();
+      },
+    });
   });
 
   it("one OP_START + OP_END pair renders exactly one row", () => {
-    const h = handlers();
-    expect(
-      handleOpTelemetry({ type: "OP_START", op: "audit_motion", label: "C", params: {} }, h)
-    ).toBe(true);
+    expect(handle({ type: "OP_START", op: "audit_motion", label: "C", params: {} })).toBe(true);
     expect(host.querySelectorAll(".activity-row").length).toBe(0);
-    expect(
-      handleOpTelemetry({ type: "OP_END", op: "audit_motion", status: "ok", durationMs: 12 }, h)
-    ).toBe(true);
+    expect(handle({ type: "OP_END", op: "audit_motion", status: "ok", durationMs: 12 })).toBe(true);
     expect(host.querySelectorAll(".activity-row").length).toBe(1);
     expect(host.textContent).toContain("audit_motion");
     expect(running).toEqual([
@@ -39,15 +35,22 @@ describe("handleOpTelemetry", () => {
     ]);
   });
 
+  it("the first OP_END does not clear the running card while another op runs", () => {
+    handle({ type: "OP_START", op: "a", label: "C", params: {} });
+    handle({ type: "OP_START", op: "b", label: "C", params: {} });
+    handle({ type: "OP_END", op: "b", status: "ok", durationMs: 1 });
+    expect(running.at(-1)).toEqual([true, "a"]);
+    handle({ type: "OP_END", op: "a", status: "ok", durationMs: 1 });
+    expect(running.at(-1)).toEqual([false, undefined]);
+    expect(host.querySelectorAll(".activity-row").length).toBe(2);
+  });
+
   it("an error END renders an err row", () => {
-    handleOpTelemetry(
-      { type: "OP_END", op: "x", status: "error", durationMs: 1, error: "boom" },
-      handlers()
-    );
+    handle({ type: "OP_END", op: "x", status: "error", durationMs: 1, error: "boom" });
     expect(host.querySelector(".activity-op.err")).not.toBeNull();
   });
 
   it("ignores other messages", () => {
-    expect(handleOpTelemetry({ type: "SESSIONS" }, handlers())).toBe(false);
+    expect(handle({ type: "SESSIONS" })).toBe(false);
   });
 });

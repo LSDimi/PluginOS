@@ -7,10 +7,10 @@ import { homedir } from "node:os";
 import { runCursorAgent } from "./agents/cursor.js";
 import { runGenericAgent } from "./agents/generic.js";
 import { getPackageVersion } from "../version.js";
+import { MAC_FINDER_TIP, ALREADY_IMPORTED_NOTE_CLI } from "@pluginos/shared";
 import { bridgeTargetDir, bridgeManifestPath } from "../bridge-paths.js";
 
 export { bridgeTargetDir, bridgeManifestPath };
-import { MAC_FINDER_TIP, ALREADY_IMPORTED_NOTE_CLI } from "@pluginos/shared";
 
 const SUPPORTED_AGENTS = new Set(["cursor", "generic"]);
 

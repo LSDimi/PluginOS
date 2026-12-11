@@ -68,9 +68,9 @@ const CLIENT_RULES: Array<[RegExp, string]> = [
   [/cursor/i, "Cursor"],
   [/windsurf|codeium/i, "Windsurf"],
   [/codex/i, "Codex"],
+  [/(^|[^a-z])cline([^a-z]|$)/i, "Cline"], // before VS Code: "cline-vscode" is Cline
   [/visual studio code|vscode/i, "VS Code"],
-  [/cline/i, "Cline"],
-  [/zed/i, "Zed"],
+  [/(^|[^a-z])zed([^a-z]|$)/i, "Zed"],
   [/goose/i, "Goose"],
 ];
 

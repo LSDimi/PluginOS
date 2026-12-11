@@ -4,7 +4,7 @@ import {
   upgradeCommand,
   agentUpgradePrompt,
 } from "@pluginos/shared";
-import { bridgeManifestPath } from "./bridge-paths.js";
+import { displayManifestPath } from "./bridge-paths.js";
 
 /**
  * Served to pre-1.0 Figma plugins that fetch a bare /ui.html. Their bootloader
@@ -21,16 +21,15 @@ function escapeHtml(s: string): string {
 }
 
 export interface LegacyUpgradeOptions {
-  /** Test seams: default to the real platform and home directory. */
+  /** Test seam: defaults to the real platform. */
   platform?: NodeJS.Platform;
-  home?: string;
 }
 
 export function legacyUpgradeHtml(serverVersion: string, opts: LegacyUpgradeOptions = {}): string {
   const v = escapeHtml(serverVersion);
   const platform = opts.platform ?? process.platform;
   const command = escapeHtml(upgradeCommand(serverVersion));
-  const path = escapeHtml(bridgeManifestPath(opts.home, platform));
+  const path = escapeHtml(displayManifestPath(platform));
   const prompt = escapeHtml(agentUpgradePrompt(serverVersion));
   const tip = platform === "darwin" ? `<p class="hint">${escapeHtml(MAC_FINDER_TIP)}</p>\n` : "";
   return `<!DOCTYPE html>
@@ -59,7 +58,7 @@ export function legacyUpgradeHtml(serverVersion: string, opts: LegacyUpgradeOpti
 ${tip}<p class="hint">${escapeHtml(ALREADY_IMPORTED_NOTE)}</p>
 <p>Then run the plugin again.</p>
 <p><button data-copy="prompt">Copy prompt for your AI agent</button></p>
-<span id="prompt" hidden>${prompt}</span>
+<code id="prompt" hidden style="display:block;margin:0 0 12px">${prompt}</code>
 <button id="upgrade" data-url="${LEGACY_UPGRADE_URL}">Open upgrade instructions</button>
 <script>
 function selectText(el) {
@@ -74,7 +73,7 @@ function copyFrom(id, btn) {
   var text = el.textContent;
   var label = btn.textContent;
   function done(ok) {
-    if (!ok && id !== 'prompt') selectText(el);
+    if (!ok) { el.hidden = false; selectText(el); }
     btn.textContent = ok ? 'Copied' : 'Press Cmd/Ctrl+C to copy';
     setTimeout(function () { btn.textContent = label; }, 1500);
   }
@@ -86,6 +85,7 @@ function copyFrom(id, btn) {
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     document.body.appendChild(ta);
+    ta.focus();
     ta.select();
     var ok = false;
     try { ok = document.execCommand('copy'); } catch (e) { ok = false; }

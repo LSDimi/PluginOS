@@ -20,7 +20,7 @@ import { describeFiles, NO_PLUGIN_TEXT, notConnectedText } from "./targeting.js"
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import type { SessionRegistry } from "./sessions/session-registry.js";
 import { getPackageVersion } from "./version.js";
-import { bridgeManifestPath } from "./bridge-paths.js";
+import { displayManifestPath } from "./bridge-paths.js";
 import { WriteQueue } from "./write-queue.js";
 
 interface ConnectedFile {
@@ -208,7 +208,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
           type: "SERVER_HELLO",
           protocol: PLUGINOS_PROTOCOL,
           packageVersion: getPackageVersion(),
-          manifestPath: bridgeManifestPath(),
+          manifestPath: displayManifestPath(),
           platform: process.platform,
         };
         ws.send(JSON.stringify(hello));
@@ -612,7 +612,11 @@ export class WebSocketPluginBridge implements IPluginBridge {
         if (ended) return;
         ended = true;
         const m: OpEndMessage = { type: "OP_END", op, status, durationMs: Date.now() - t0 };
-        if (error) m.error = error.slice(0, 200);
+        if (error) {
+          // User code can appear after the first line of an execute error.
+          m.error =
+            op === "execute_figma" ? error.split(/\r?\n/)[0]!.slice(0, 120) : error.slice(0, 200);
+        }
         send(m);
       },
     };

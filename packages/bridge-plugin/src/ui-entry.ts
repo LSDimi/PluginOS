@@ -4,7 +4,8 @@ import { getLastPort, setLastPort } from "./ui/storage";
 import { ActivityLog, type LogEntry } from "./ui/activity-log";
 import { isCompatibleProtocol } from "./ui/version-check";
 import { connectWithHello, readHello, type HelloInfo } from "./ui/connect";
-import { handleOpTelemetry } from "./ui/op-telemetry";
+import { upgradeCommand } from "@pluginos/shared";
+import { createOpTelemetryHandler } from "./ui/op-telemetry";
 import { copyText } from "./ui/clipboard";
 import { discoverDaemons } from "./discovery";
 import { answerPing, serverErrorText, startVisibilityReporting } from "./ui/presence";
@@ -296,15 +297,21 @@ function recordHistory(entry: LogEntry): void {
 
 const DOCTOR_COMMAND = "npx pluginos doctor";
 
+/** Step 1 on the update screen: the install command pinned to the server's version. */
+function updateCommand(serverVersion: string): string {
+  return serverVersion ? upgradeCommand(serverVersion) : DOCTOR_COMMAND;
+}
+
 function showMismatch(serverVersion: string, hello?: HelloInfo): void {
   // Only the protocol decides compatibility; doctor reports which versions
   // are running and which pin to change.
   setState({
     kind: "mismatch",
-    reason: `It speaks a different PluginOS protocol. Run ${DOCTOR_COMMAND} to see what is running and which version to pin.`,
+    reason:
+      "It speaks a different PluginOS protocol. Run the install command below, then run PluginOS Bridge again.",
     serverVersion: serverVersion || "unknown",
     pluginVersion: VERSION,
-    command: DOCTOR_COMMAND,
+    command: updateCommand(serverVersion),
     manifestPath: hello?.manifestPath,
     platform: hello?.platform,
   });
@@ -389,6 +396,11 @@ function handleHello(socket: WebSocket, port: number, hello: HelloInfo): void {
   parent.postMessage({ pluginMessage: { type: "__ui_list_operations" } }, "*");
 }
 
+const handleOpTelemetry = createOpTelemetryHandler({
+  showRunning: (r, op, params) => showRunning(r, op, params),
+  recordHistory: (e) => recordHistory(e),
+});
+
 function attachSocketHandlers(socket: WebSocket, port: number): void {
   socket.addEventListener("message", (e: MessageEvent) => {
     const raw = typeof e.data === "string" ? e.data : "";
@@ -423,7 +435,7 @@ function attachSocketHandlers(socket: WebSocket, port: number): void {
       }
       return;
     }
-    if (handleOpTelemetry(msg, { showRunning, recordHistory })) return;
+    if (handleOpTelemetry(msg)) return;
     // Everything else (run_operation, execute, etc.) is forwarded to code.ts via postMessage.
     parent.postMessage({ pluginMessage: { type: "ws-message", payload: msg } }, "*");
   });

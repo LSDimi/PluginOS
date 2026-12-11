@@ -62,6 +62,24 @@ describe("renderSessions", () => {
     );
   });
 
+  it("folded rows group by label only, whatever their activity", () => {
+    renderSessions(
+      {
+        sessions: [
+          { label: "Cursor", targetsThisFile: false, activity: "idle" },
+          { label: "Cursor", targetsThisFile: false, activity: "audit_motion" },
+        ],
+        lastEdit: null,
+      },
+      "F",
+      NOW
+    );
+    const inner = document.querySelectorAll("#session-rows details .session-row");
+    expect(Array.from(inner).map((r) => r.textContent)).toEqual([
+      "○ Cursor not targeting this file ×2",
+    ]);
+  });
+
   it("same label and same state collapse into one row marked ×2", () => {
     const targeting = { label: "Claude Code", targetsThisFile: true, activity: "idle" };
     renderSessions(

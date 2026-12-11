@@ -3,7 +3,8 @@ import http from "http";
 import type { DiscoveryInfo } from "@pluginos/shared";
 import { createHttpServer } from "../http-server.js";
 import { legacyUpgradeHtml } from "../legacy-upgrade-page.js";
-import { bridgeManifestPath } from "../bridge-paths.js";
+import { homedir } from "node:os";
+import { displayManifestPath } from "../bridge-paths.js";
 import { getPackageVersion } from "../version.js";
 
 const DISCOVERY: DiscoveryInfo = {
@@ -69,7 +70,8 @@ describe("createHttpServer", () => {
       expect(res.body).not.toBe(UI_CONTENT);
       expect(res.body).toContain(`pluginos@${getPackageVersion()}`);
       expect(res.body).toContain(`npx -y pluginos@${getPackageVersion()} install`);
-      expect(res.body).toContain(bridgeManifestPath());
+      expect(res.body).toContain(displayManifestPath());
+      expect(res.body).not.toContain(homedir());
       expect(res.headers["cache-control"]).toContain("no-store");
     }
   });

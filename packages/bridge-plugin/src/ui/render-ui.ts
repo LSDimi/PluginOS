@@ -1,5 +1,5 @@
-import { MAC_FINDER_TIP, ALREADY_IMPORTED_NOTE, agentUpgradePrompt } from "@pluginos/shared";
 // packages/bridge-plugin/src/ui/render-ui.ts
+import { MAC_FINDER_TIP, ALREADY_IMPORTED_NOTE, agentUpgradePrompt } from "@pluginos/shared";
 
 export type RunningOp = {
   name: string;
@@ -190,11 +190,15 @@ export function renderSessions(
   rows.textContent = "";
 
   // Same label and same state collapse into one row marked "×N".
+  // Targeting rows show activity, so they group by label + activity; the
+  // folded ones show no state, so they group by label alone.
   const collapse = (list: typeof sessions) => {
     const groups: Array<{ s: (typeof sessions)[number]; n: number }> = [];
     for (const s of list) {
       const g = groups.find(
-        (x) => x.s.label === s.label && (x.s.activity ?? "idle") === (s.activity ?? "idle")
+        (x) =>
+          x.s.label === s.label &&
+          (!s.targetsThisFile || (x.s.activity ?? "idle") === (s.activity ?? "idle"))
       );
       if (g) g.n++;
       else groups.push({ s, n: 1 });

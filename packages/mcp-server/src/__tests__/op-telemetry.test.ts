@@ -108,6 +108,24 @@ describe("OP_START / OP_END telemetry", () => {
     expect(b.telemetry()).toEqual([]);
   });
 
+  it("an execute_figma error sends only the first line, capped at 120 chars", async () => {
+    const { a } = await setup();
+    reply(a, {
+      success: false,
+      error: `SyntaxError: ${"x".repeat(300)}\nfigma.root.name = 'TOPSECRET'`,
+    });
+    await bridge!.sendAndWait(
+      createExecuteMessage("code", 3000, SESSION, true, true),
+      3000,
+      "fa",
+      "read"
+    );
+    await until(() => a.telemetry().length === 2, "start+end");
+    const err = a.telemetry()[1]!.error!;
+    expect(err.length).toBe(120);
+    expect(err).not.toContain("TOPSECRET");
+  });
+
   it("a timeout sends OP_END status error", async () => {
     const { a, b } = await setup();
     await expect(

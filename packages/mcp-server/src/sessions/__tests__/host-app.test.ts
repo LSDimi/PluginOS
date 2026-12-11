@@ -76,6 +76,13 @@ describe("clientDisplayName", () => {
     expect(clientDisplayName("Claude-Code")).toBe("Claude Code");
   });
 
+  it("zed and cline match whole words only", () => {
+    expect(clientDisplayName("customized-agent")).toBe("customized-agent");
+    expect(clientDisplayName("incline-bot")).toBe("incline-bot");
+    expect(clientDisplayName("cline-vscode")).toBe("Cline");
+    expect(clientDisplayName("zed-editor")).toBe("Zed");
+  });
+
   it("shows a raw name that matches no rule as it is", () => {
     expect(clientDisplayName("my-custom-agent")).toBe("my-custom-agent");
   });

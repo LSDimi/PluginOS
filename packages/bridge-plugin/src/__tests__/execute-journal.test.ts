@@ -447,7 +447,9 @@ describe("execute_figma journal", () => {
         { run: hang, timeout: 20, session, readOnly: true },
         { store }
       ).catch((e: Error) => e);
-      expect((err as Error).message).toContain("The script may still be running");
+      const msg = (err as Error).message;
+      expect(msg).toContain("The script may still be running");
+      expect(msg).not.toContain("not journaled");
     });
   });
 });

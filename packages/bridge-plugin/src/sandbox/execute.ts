@@ -240,21 +240,32 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
 // (JavaScript cannot cancel it): it keeps running, and anything it changes
 // after the partial commit is not journaled (the recorder is finished and
 // closed) and not stamped. Only the checkpoint covers those later changes.
-export function timeoutText(timeout: number, checkpoint: string | null): string {
+export function timeoutText(
+  timeout: number,
+  checkpoint: string | null,
+  readOnly: boolean = false
+): string {
+  const head = `Execution timed out after ${timeout} ms. The script may still be running`;
+  // A readOnly script cannot change the file, so there is nothing to journal.
+  if (readOnly) return `${head}; check the file.`;
   const restore = checkpoint
     ? `Check the file, or restore checkpoint ${checkpoint} if one was saved.`
     : "Check the file.";
-  return `Execution timed out after ${timeout} ms. The script may still be running; changes it makes from now on are not journaled. ${restore}`;
+  return `${head}; changes it makes from now on are not journaled. ${restore}`;
 }
 
 function withTimeout<T>(
   p: Promise<T>,
   timeout: number,
-  checkpoint: string | null = null
+  checkpoint: string | null = null,
+  readOnly: boolean = false
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const t = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(timeoutText(timeout, checkpoint))), timeout);
+    timer = setTimeout(
+      () => reject(new Error(timeoutText(timeout, checkpoint, readOnly))),
+      timeout
+    );
   });
   return Promise.race([p, t]).then(
     (v) => {
@@ -287,7 +298,7 @@ export async function runExecute(
 ): Promise<ExecuteOutcome> {
   if (req.readOnly === true) {
     const sandbox = createSandbox(real, { readOnly: true, allowFocus: false });
-    const value = await withTimeout(req.run(sandbox.figma), req.timeout);
+    const value = await withTimeout(req.run(sandbox.figma), req.timeout, null, true);
     return { value: safeSerialize(sandbox.unwrap(value)), meta: {} };
   }
 
