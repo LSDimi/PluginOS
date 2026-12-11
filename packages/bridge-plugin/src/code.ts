@@ -12,6 +12,7 @@ import { createStatusReporter } from "./status";
 import { runExecute } from "./sandbox/execute";
 import { beginEntry, runWithJournal, shouldJournal } from "./journal/journal";
 import { createJournalStore } from "./journal/store";
+import { addNoCheckpointNote, ensureCheckpoint } from "./journal/checkpoint";
 
 // Show the UI (which handles WebSocket)
 figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
@@ -133,11 +134,18 @@ async function handleServerMessage(msg: any): Promise<void> {
 
       // Journaled write ops record before/after values through ctx.journal
       // (Ruling 2: ops with `journaled: false` and dry runs are not wrapped).
-      // Checkpoints (Task 6) are not taken yet: checkpoint is null.
+      // A journaled write first ensures the session's checkpoint (once per
+      // session per file); a failed or disabled checkpoint never blocks it.
       const session = msg.session ?? NO_SESSION;
-      const writer = shouldJournal(handler.manifest, opParams)
-        ? beginEntry(session, handler.manifest.name, null)
-        : undefined;
+      const checkpointsOn = msg.checkpoints !== false;
+      const journaled = shouldJournal(handler.manifest, opParams);
+      const checkpoint = journaled
+        ? await ensureCheckpoint(session, handler.manifest.name, {
+            enabled: checkpointsOn,
+            force: false,
+          })
+        : null;
+      const writer = journaled ? beginEntry(session, handler.manifest.name, checkpoint) : undefined;
 
       const startTime = Date.now();
       const ctx = await createOperationContextAsync(
@@ -181,22 +189,36 @@ async function handleServerMessage(msg: any): Promise<void> {
       if (status.isHidden() && scope === "selection" && !opParams.node_ids) {
         out = { ...out, _note: BACKGROUND_SELECTION_NOTE };
       }
+      if (journaled && checkpointsOn && !checkpoint) {
+        out = { ...out, _note: addNoCheckpointNote((out as any)._note) };
+      }
       sendResult(id, true, out);
     } else if (type === "execute") {
       const { code, timeout } = msg;
       // Agent code sees the sandbox proxy under the name `figma`: focus calls
       // throw PLUGINOS_FOCUS_GUARD, readOnly calls cannot write, and write
-      // calls are journaled best-effort (sandbox/execute.ts). Checkpoints
-      // (Task 6) are not taken yet: checkpoint is null.
+      // calls are journaled best-effort (sandbox/execute.ts). A checkpoint is
+      // taken first, except for readOnly calls.
       const wrappedCode = `(async function(figma) {\n${code}\n})`;
       const run = eval(wrappedCode) as (f: PluginAPI) => Promise<unknown>;
+      const readOnly = msg.readOnly === true;
+      const checkpoint = readOnly
+        ? null
+        : await ensureCheckpoint(msg.session ?? NO_SESSION, "execute_figma", {
+            enabled: msg.checkpoints !== false,
+            force: false,
+          });
       const out = await runExecute(
         figma,
-        { run, timeout, readOnly: msg.readOnly === true, session: msg.session },
-        { checkpoint: null }
+        { run, timeout, readOnly, session: msg.session },
+        { checkpoint }
       );
       // Journal fields travel beside the result, never inside it (Ruling 17).
-      sendResult(id, true, out.value, undefined, out.meta);
+      const meta = { ...out.meta };
+      if (!readOnly && msg.checkpoints !== false && !checkpoint) {
+        meta._note = addNoCheckpointNote(meta._note);
+      }
+      sendResult(id, true, out.value, undefined, meta);
     }
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);

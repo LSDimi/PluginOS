@@ -38,6 +38,7 @@ export const MUTATING_OPS: ReadonlySet<string> = new Set([
   "populate_text",
   "rename_layers",
   "reply_comment",
+  "checkpoint",
   "remove_hidden",
   "round_values",
 ]);

@@ -18,3 +18,4 @@ import "./export";
 import "./validate";
 import "./comments";
 import "./reveal";
+import "./checkpoint";
