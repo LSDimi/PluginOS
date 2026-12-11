@@ -14,14 +14,27 @@ import type {
   SessionsMessage,
   OpStartMessage,
   OpEndMessage,
+  ProgressMessage,
 } from "@pluginos/shared";
-import { parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
+import { createCancelMessage, parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
 import { describeFiles, NO_PLUGIN_TEXT, notConnectedText } from "./targeting.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import type { SessionRegistry } from "./sessions/session-registry.js";
 import { getPackageVersion } from "./version.js";
 import { displayManifestPath } from "./bridge-paths.js";
-import { WriteQueue } from "./write-queue.js";
+import { WriteNotStartedError, WriteQueue } from "./write-queue.js";
+
+/** After CANCEL, how long the bridge waits for the plugin's (cancelled) result. */
+export const CANCEL_CONFIRM_MS = 5000;
+export const UNCONFIRMED_CANCEL_TEXT =
+  "Cancelled; the plugin did not confirm in 5 s, so the op may still finish.";
+
+/** A request's progress, as the plugin reports it. */
+export interface BridgeProgress {
+  done: number;
+  total?: number;
+  message?: string;
+}
 
 interface ConnectedFile {
   ws: WebSocket;
@@ -48,6 +61,8 @@ interface PendingRequest {
   timer: ReturnType<typeof setTimeout>;
   /** The socket the request went out on: only its close rejects it. */
   ws: WebSocket;
+  /** A PROGRESS frame for this request arrived (resets the idle timer). */
+  onProgress: (p: BridgeProgress) => void;
 }
 
 interface WebSocketServerOptions {
@@ -262,6 +277,18 @@ export class WebSocketPluginBridge implements IPluginBridge {
             entry.fileId = newId;
             this.files.set(newId, entry);
             fileKey = newId;
+          }
+          return;
+        }
+
+        if (msg.type === "PROGRESS") {
+          const p = msg as ProgressMessage;
+          const pending = this.pending.get(p.id);
+          if (pending && pending.ws === ws && typeof p.done === "number") {
+            const out: BridgeProgress = { done: p.done };
+            if (typeof p.total === "number") out.total = p.total;
+            if (typeof p.message === "string") out.message = p.message;
+            pending.onProgress(out);
           }
           return;
         }
@@ -488,8 +515,11 @@ export class WebSocketPluginBridge implements IPluginBridge {
     timeout: number = 30000,
     fileId?: string,
     kind: "read" | "write" = "read",
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onProgress?: (p: BridgeProgress) => void
   ): Promise<ResultMessage> {
+    // `timeout` is an idle window: each PROGRESS for this request restarts it.
+    if (onProgress) (message as RunOperationMessage | ExecuteMessage).progress = true;
     const s = (message as RunOperationMessage | ExecuteMessage).session;
     const name =
       message.type === "execute"
@@ -497,7 +527,9 @@ export class WebSocketPluginBridge implements IPluginBridge {
         : ((message as RunOperationMessage).operation ?? message.type);
     const sessionId = s?.id ?? "";
     if (kind === "read")
-      return this.tracked(sessionId, name, () => this.dispatch(message, timeout, fileId));
+      return this.tracked(sessionId, name, () =>
+        this.dispatch(message, timeout, fileId, undefined, signal, onProgress)
+      );
     // Queue key: the named file, else the lone connected one (dispatch rejects otherwise).
     const key = fileId ?? (this.files.size === 1 ? [...this.files.keys()][0]! : "");
     const { value, note } = await this.writeQueue.run(
@@ -508,7 +540,14 @@ export class WebSocketPluginBridge implements IPluginBridge {
           // Credit the file the write actually went to (with no id, the lone
           // file at dispatch), even if files connect while it runs.
           let sentTo = "";
-          const r = await this.dispatch(message, timeout, fileId, (k) => (sentTo = k));
+          const r = await this.dispatch(
+            message,
+            timeout,
+            fileId,
+            (k) => (sentTo = k),
+            signal,
+            onProgress
+          );
           if (sentTo) this.noteJournalCommit(sentTo, s?.label ?? "", r);
           this.noteReverts(r);
           return r;
@@ -522,7 +561,9 @@ export class WebSocketPluginBridge implements IPluginBridge {
     message: ServerToPluginMessage,
     timeout: number,
     fileId?: string,
-    onSent?: (fileKey: string) => void
+    onSent?: (fileKey: string) => void,
+    signal?: AbortSignal,
+    onProgress?: (p: BridgeProgress) => void
   ): Promise<ResultMessage> {
     return new Promise((resolve, reject) => {
       // Sessions resolve their target before calling; the bridge never
@@ -553,28 +594,64 @@ export class WebSocketPluginBridge implements IPluginBridge {
         return;
       }
 
+      if (signal?.aborted) {
+        reject(new WriteNotStartedError("Cancelled before it was sent; nothing ran.", "aborted"));
+        return;
+      }
+
+      const ws = file.ws;
       const requestId = (message as RunOperationMessage | ExecuteMessage).id;
-      const telemetry = this.opTelemetry(message, file.ws);
-      const timer = setTimeout(() => {
+      const telemetry = this.opTelemetry(message, ws);
+      let cancelling = false;
+      const fail = (err: Error): void => {
+        if (this.pending.get(requestId) !== entry) return;
         this.pending.delete(requestId);
-        const err = new Error(`Operation timed out after ${timeout}ms`);
+        signal?.removeEventListener("abort", onAbort);
         telemetry.end("error", err.message);
         reject(err);
-      }, timeout);
-
-      this.pending.set(requestId, {
+      };
+      // Idle window: restarted by every PROGRESS until a CANCEL went out.
+      const idle = () =>
+        setTimeout(() => fail(new Error(`No response or progress for ${timeout} ms`)), timeout);
+      const onAbort = (): void => {
+        if (cancelling || this.pending.get(requestId) !== entry) return;
+        cancelling = true;
+        clearTimeout(entry.timer);
+        try {
+          ws.send(JSON.stringify(createCancelMessage(requestId)));
+        } catch {
+          // socket closing: its close rejects the request
+        }
+        entry.timer = setTimeout(() => fail(new Error(UNCONFIRMED_CANCEL_TEXT)), CANCEL_CONFIRM_MS);
+      };
+      const entry: PendingRequest = {
         resolve: (r) => {
+          signal?.removeEventListener("abort", onAbort);
           telemetry.end(r.success ? "ok" : "error", r.success ? undefined : r.error);
           resolve(r);
         },
         reject: (e) => {
+          signal?.removeEventListener("abort", onAbort);
           telemetry.end("error", e.message);
           reject(e);
         },
-        timer,
-        ws: file.ws,
-      });
-      file.ws.send(JSON.stringify(message));
+        timer: idle(),
+        ws,
+        onProgress: (p) => {
+          if (cancelling) return;
+          clearTimeout(entry.timer);
+          entry.timer = idle();
+          try {
+            onProgress?.(p);
+          } catch {
+            // a caller's progress hook never breaks the request
+          }
+        },
+      };
+
+      this.pending.set(requestId, entry);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      ws.send(JSON.stringify(message));
       telemetry.start();
       onSent?.(file.fileId);
     });

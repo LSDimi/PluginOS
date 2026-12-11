@@ -6,6 +6,7 @@ import {
   createExecuteMessage,
   CATEGORY_DESCRIPTIONS,
   CHECKPOINT_WAIT_MS,
+  IDLE_TIMEOUT_MS,
   SAFE_WRITES_FEATURE,
 } from "@pluginos/shared";
 import type { FileInfo, IPluginBridge, PlanPayload } from "@pluginos/shared";
@@ -556,8 +557,9 @@ export function createPluginOSServer(
   ): Promise<ToolResult> {
     const msg = createRunOperationMessage(name, params, sessionCtx(), checkpointsOn());
     try {
-      // A write may first wait up to CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
-      const budget = kind === "write" ? 30000 + CHECKPOINT_WAIT_MS : 30000;
+      // Idle window (PROGRESS restarts it). A write may first wait up to
+      // CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
+      const budget = kind === "write" ? IDLE_TIMEOUT_MS + CHECKPOINT_WAIT_MS : IDLE_TIMEOUT_MS;
       const result = await bridge.sendAndWait(msg, budget, fileId, kind, signal);
       if (result.success) {
         const plan = kind === "write" ? planOf(result.result) : null;
@@ -712,8 +714,10 @@ export function createPluginOSServer(
       try {
         const result = await bridge.sendAndWait(
           msg,
-          // A write may first wait up to CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
-          safeTimeout + 2000 + (readOnly ? 0 : CHECKPOINT_WAIT_MS),
+          // Idle window: never shorter than the script's own timeout (enforced
+          // in the plugin) plus slack; a write may first wait up to
+          // CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
+          Math.max(IDLE_TIMEOUT_MS, safeTimeout + 2000 + (readOnly ? 0 : CHECKPOINT_WAIT_MS)),
           t.fileId,
           readOnly ? "read" : "write",
           extra.signal

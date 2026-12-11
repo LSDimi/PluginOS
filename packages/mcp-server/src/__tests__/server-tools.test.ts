@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import { CHECKPOINT_WAIT_MS, type FileInfo, type IPluginBridge } from "@pluginos/shared";
+import {
+  CHECKPOINT_WAIT_MS,
+  IDLE_TIMEOUT_MS,
+  type FileInfo,
+  type IPluginBridge,
+} from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
 import { SessionRegistry } from "../sessions/session-registry.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -347,7 +352,7 @@ describe("run_operation tool", () => {
     await serverTransport.close();
   });
 
-  it("uses 30000ms timeout for bridge.sendAndWait", async () => {
+  it("uses the IDLE_TIMEOUT_MS idle window for bridge.sendAndWait", async () => {
     const bridge = createMockBridge();
     const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
 
@@ -357,7 +362,7 @@ describe("run_operation tool", () => {
     });
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
-    expect(lastCall[1]).toBe(30000); // second argument = timeout
+    expect(lastCall[1]).toBe(IDLE_TIMEOUT_MS); // second argument = idle window
 
     await clientTransport.close();
     await serverTransport.close();
@@ -401,9 +406,9 @@ describe("execute_figma tool", () => {
     });
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
-    // safeTimeout = Math.min(99999, 30000) = 30000
-    // bridge.sendAndWait called with safeTimeout + 2000 (+ the write's checkpoint allowance)
-    expect(lastCall[1]).toBe(32000 + CHECKPOINT_WAIT_MS);
+    // safeTimeout = Math.min(99999, 30000) = 30000; the idle window is
+    // max(IDLE_TIMEOUT_MS, safeTimeout + 2000 + the write's checkpoint allowance)
+    expect(lastCall[1]).toBe(Math.max(IDLE_TIMEOUT_MS, 32000 + CHECKPOINT_WAIT_MS));
 
     // Also verify the execute message itself has capped timeout
     const sentMsg = lastCall[0];
@@ -424,8 +429,8 @@ describe("execute_figma tool", () => {
     });
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
-    // default timeout = 5000, sendAndWait gets 5000 + 2000 (+ the write's checkpoint allowance)
-    expect(lastCall[1]).toBe(7000 + CHECKPOINT_WAIT_MS);
+    // default timeout = 5000: 5000 + 2000 + CHECKPOINT_WAIT_MS is under the idle window
+    expect(lastCall[1]).toBe(Math.max(IDLE_TIMEOUT_MS, 7000 + CHECKPOINT_WAIT_MS));
 
     await clientTransport.close();
     await serverTransport.close();

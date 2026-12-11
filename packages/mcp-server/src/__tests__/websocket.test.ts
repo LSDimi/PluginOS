@@ -145,7 +145,7 @@ describe("WebSocketPluginBridge", () => {
 
     const { createRunOperationMessage } = await import("@pluginos/shared");
     const msg = createRunOperationMessage("test_op", {});
-    await expect(server.sendAndWait(msg, 500)).rejects.toThrow(/timed out/i);
+    await expect(server.sendAndWait(msg, 500)).rejects.toThrow("No response or progress for 500 ms");
 
     client.close();
     await new Promise((r) => setTimeout(r, 50));

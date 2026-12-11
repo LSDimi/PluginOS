@@ -1,5 +1,9 @@
 import { listOperations } from "./operations/index";
-import { handleExecuteMessage, handleRunOperationMessage } from "./handle-execute";
+import {
+  handleCancelMessage,
+  handleExecuteMessage,
+  handleRunOperationMessage,
+} from "./handle-execute";
 import { handleOpenExternal } from "./handlers/open-external";
 import { getPat, setPat, clearPat } from "./utils/pat";
 import { createStatusReporter } from "./status";
@@ -35,6 +39,11 @@ function sendFileStatus(): Promise<void> {
 
 // Handle messages from the UI (which come from the WebSocket)
 figma.ui.onmessage = async (msg: any) => {
+  // CANCEL first, synchronously: it must mark the running request before any
+  // other work (each message is its own onmessage call, so the request it
+  // targets is suspended at an await, not blocking this one).
+  if (msg.type === "ws-message" && handleCancelMessage(msg.payload)) return;
+
   if (msg.type === "__ui_list_operations") {
     figma.ui.postMessage({ type: "__ui_list_operations_result", operations: listOperations() });
     return;
@@ -95,7 +104,10 @@ figma.ui.onmessage = async (msg: any) => {
 async function handleServerMessage(msg: any): Promise<void> {
   let env;
   if (msg.type === "run_operation") {
-    env = await handleRunOperationMessage(msg, { isHidden: () => status.isHidden() });
+    env = await handleRunOperationMessage(msg, {
+      isHidden: () => status.isHidden(),
+      post: (m) => figma.ui.postMessage(m),
+    });
   } else if (msg.type === "execute") {
     env = await handleExecuteMessage(msg, figma);
   } else return;
@@ -107,7 +119,7 @@ function sendResult(
   success: boolean,
   result?: unknown,
   error?: string,
-  meta?: Record<string, string>
+  meta?: Record<string, unknown>
 ): void {
   const payload: Record<string, unknown> = { id, type: "result", success, result, error };
   if (meta && Object.keys(meta).length > 0) payload.meta = meta;

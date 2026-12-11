@@ -1,4 +1,9 @@
-import { SAFE_WRITES_FEATURE, type EditorType, type StatusMessage } from "@pluginos/shared";
+import {
+  PROGRESS_FEATURE,
+  SAFE_WRITES_FEATURE,
+  type EditorType,
+  type StatusMessage,
+} from "@pluginos/shared";
 import { resolveFileId, restampFileId } from "./utils/file-identity";
 
 /**
@@ -48,7 +53,8 @@ export function createStatusReporter(figmaApi: PluginAPI, deps: StatusDeps): Sta
       lastUserActivityAt,
       rest_configured: restConfigured,
       // Ruling 31: lets the daemon tell this plugin from one that ignores readOnly.
-      features: [SAFE_WRITES_FEATURE],
+      // "progress": this build sends PROGRESS when asked and honours CANCEL.
+      features: [SAFE_WRITES_FEATURE, PROGRESS_FEATURE],
     };
   }
 

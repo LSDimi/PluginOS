@@ -41,6 +41,14 @@ export interface OperationContext {
    */
   readonly journal?: Recorder;
   /**
+   * Report progress on a long op. Throttled to one message per 500 ms; sends
+   * nothing unless the daemon asked for progress. Each message resets the
+   * daemon's idle timeout.
+   */
+  progress(done: number, total?: number, message?: string): void;
+  /** True once the daemon sent CANCEL for this request: stop early and return what you have. */
+  isCancelled(): boolean;
+  /**
    * Set when a guard condition fires (e.g. no selection when scope defaults
    * to "selection" and nothing is selected, or page scan exceeds the node
    * threshold). Dispatcher short-circuits and returns this to the caller
@@ -62,6 +70,42 @@ export interface CreateOperationContextOptions {
   session?: SessionContext;
   /** Journal recorder for write ops. */
   journal?: Recorder;
+  /** Progress sender for this request (see createProgressSender). Default: silent. */
+  progress?: (done: number, total?: number, message?: string) => void;
+  /** Whether this request was cancelled. Default: never. */
+  isCancelled?: () => boolean;
+}
+
+/** Minimum gap between two PROGRESS messages for one request. */
+export const PROGRESS_MIN_INTERVAL_MS = 500;
+
+/**
+ * A request's ctx.progress: posts `ws-send` PROGRESS frames, at most one per
+ * PROGRESS_MIN_INTERVAL_MS, and nothing when the request lacks
+ * `progress: true` (a beta.3 daemon never asks). Throttled by comparing
+ * timestamps, never by a timer: timers are clamped in background tabs.
+ */
+export function createProgressSender(
+  id: string,
+  enabled: boolean,
+  post: ((msg: unknown) => void) | undefined,
+  now: () => number = () => Date.now()
+): (done: number, total?: number, message?: string) => void {
+  let last: number | null = null;
+  return (done, total, message) => {
+    if (!enabled || !post || typeof done !== "number") return;
+    const t = now();
+    if (last !== null && t - last < PROGRESS_MIN_INTERVAL_MS) return;
+    last = t;
+    const payload: Record<string, unknown> = { type: "PROGRESS", id, done };
+    if (typeof total === "number") payload.total = total;
+    if (typeof message === "string") payload.message = message;
+    try {
+      post({ type: "ws-send", payload });
+    } catch {
+      // progress is best-effort; it never fails the op
+    }
+  };
 }
 
 /** Session used when a message carries none (pre-1.0 servers). */
@@ -156,6 +200,8 @@ export function createOperationContext(
     session: options?.session ?? NO_SESSION,
     missing: options?.missing ?? [],
     journal: options?.journal,
+    progress: options?.progress ?? (() => {}),
+    isCancelled: options?.isCancelled ?? (() => false),
     guard,
   };
 }

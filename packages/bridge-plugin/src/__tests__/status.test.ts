@@ -46,9 +46,9 @@ describe("buildStatus", () => {
     });
   });
 
-  it('advertises features ["safe-writes"] (Ruling 31)', () => {
+  it('advertises features ["safe-writes", "progress"] (Ruling 31)', () => {
     const { reporter } = setup(mockFigma());
-    expect(reporter.buildStatus(false).features).toEqual(["safe-writes"]);
+    expect(reporter.buildStatus(false).features).toEqual(["safe-writes", "progress"]);
   });
 
   it("keeps one id across calls on a read-only file", () => {
