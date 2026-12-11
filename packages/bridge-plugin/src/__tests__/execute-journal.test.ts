@@ -417,4 +417,37 @@ describe("execute_figma journal", () => {
     expect(out.value).toEqual({ done: true });
     expect(out.meta).toEqual({ journal_error: "view-only file" });
   });
+
+  describe("timeout text", () => {
+    const hang = () => new Promise<never>(() => {});
+
+    it("says the script may still be running and names the checkpoint", async () => {
+      const err = await runExecute(
+        m.figma,
+        { run: hang, timeout: 20, session },
+        { store, checkpoint: "PluginOS checkpoint 1" }
+      ).catch((e: Error) => e);
+      expect((err as Error).message).toContain(
+        "Execution timed out after 20 ms. The script may still be running; changes it makes from now on are not journaled. Check the file, or restore checkpoint PluginOS checkpoint 1 if one was saved."
+      );
+    });
+
+    it("without a checkpoint it still says so", async () => {
+      const err = await runExecute(m.figma, { run: hang, timeout: 20, session }, { store }).catch(
+        (e: Error) => e
+      );
+      expect((err as Error).message).toMatch(
+        /^Execution timed out after 20 ms\. The script may still be running; changes it makes from now on are not journaled\. Check the file\./
+      );
+    });
+
+    it("a readOnly timeout carries the same text", async () => {
+      const err = await runExecute(
+        m.figma,
+        { run: hang, timeout: 20, session, readOnly: true },
+        { store }
+      ).catch((e: Error) => e);
+      expect((err as Error).message).toContain("The script may still be running");
+    });
+  });
 });

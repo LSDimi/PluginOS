@@ -240,10 +240,21 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
 // (JavaScript cannot cancel it): it keeps running, and anything it changes
 // after the partial commit is not journaled (the recorder is finished and
 // closed) and not stamped. Only the checkpoint covers those later changes.
-function withTimeout<T>(p: Promise<T>, timeout: number): Promise<T> {
+export function timeoutText(timeout: number, checkpoint: string | null): string {
+  const restore = checkpoint
+    ? `Check the file, or restore checkpoint ${checkpoint} if one was saved.`
+    : "Check the file.";
+  return `Execution timed out after ${timeout} ms. The script may still be running; changes it makes from now on are not journaled. ${restore}`;
+}
+
+function withTimeout<T>(
+  p: Promise<T>,
+  timeout: number,
+  checkpoint: string | null = null
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const t = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Execution timed out after ${timeout}ms`)), timeout);
+    timer = setTimeout(() => reject(new Error(timeoutText(timeout, checkpoint))), timeout);
   });
   return Promise.race([p, t]).then(
     (v) => {
@@ -295,7 +306,7 @@ export async function runExecute(
     try {
       run = await runWithJournal(writer, store, async () => {
         try {
-          return await withTimeout(req.run(sandbox.figma), req.timeout);
+          return await withTimeout(req.run(sandbox.figma), req.timeout, checkpoint);
         } finally {
           // nodechange is batched: let pending events arrive before commit.
           await Promise.resolve();
