@@ -8,6 +8,7 @@ import {
   CHECKPOINT_WAIT_MS,
   IDLE_TIMEOUT_MS,
   SAFE_WRITES_FEATURE,
+  PROGRESS_FEATURE,
 } from "@pluginos/shared";
 import type { FileInfo, IPluginBridge, PlanPayload } from "@pluginos/shared";
 import { WriteNotStartedError } from "./write-queue.js";
@@ -645,6 +646,17 @@ export function createPluginOSServer(
             }
           : withQueueNote(result.result, result.queueNote);
         return withImage(asObject(withNote(out, note)));
+      }
+      // A plugin older than this server (no "progress" feature) lacks the newer ops.
+      const f = bridge.listFiles().find((x) => x.fileId === fileId);
+      if (
+        /^Unknown operation\b/.test(result.error ?? "") &&
+        !(f?.features ?? []).includes(PROGRESS_FEATURE)
+      ) {
+        return errorResult(
+          `Operation '${name}' failed: ${result.error}. The PluginOS plugin in ` +
+            `"${f?.fileName ?? fileId}" is older than this server: ${UPDATE_PLUGIN_TEXT}.`
+        );
       }
       return errorResult(
         LEADING_CODE.test(result.error ?? "")
