@@ -31,7 +31,12 @@ registerOperation({
     description:
       "One-call map of the file: pages with frame/component counts, variable collections, and local style counts. Loads pages one at a time; resumable.",
     category: "lint" as const,
-    params: { start: START_PARAM },
+    params: {
+      start: {
+        ...START_PARAM,
+        description: "Resume a partial overview at this page index (from next_offset).",
+      },
+    },
     returns:
       "{ editor_type, file_name, current_page, pages: [{ id, name, top_level, frames, components, component_sets }], variables: { collections: [{ name, modes, count }] }, styles: { paint, text, effect, grid, effect_blur }, partial?, scanned?, total?, next_offset?, _hint?, _next_hints }",
   },
@@ -84,7 +89,7 @@ registerOperation({
         grid: grid.length,
         effect_blur: effect.filter(hasBlur).length,
       },
-      ...partialFields(scan),
+      ...partialFields(scan, "pages"),
       _next_hints: ["validate_ds_compliance", "list_variables"],
     };
   },

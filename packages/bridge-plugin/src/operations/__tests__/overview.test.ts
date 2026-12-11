@@ -113,6 +113,20 @@ describe("overview op", () => {
     expect(r2.next_offset).toBe(2);
   });
 
+  it("partial hint speaks of pages, without node-scope advice", async () => {
+    const r = await run(makeFigma(threePages()), { scan_budget_ms: 0 });
+    expect(r._hint).toMatch(
+      /^Scan stopped at 1\/3 pages after \d+\.\ds\. Re-run with start: 1 to continue\.$/
+    );
+    expect(r._hint).not.toMatch(/scope|node_id/);
+  });
+
+  it("start is described as a page index", () => {
+    const d = getOperation("overview")!.manifest.params.start!.description;
+    expect(d).toMatch(/page index/);
+    expect(d).not.toMatch(/node index/);
+  });
+
   it("does not move the user's page", async () => {
     const figma = makeFigma(threePages());
     figma.setCurrentPageAsync = vi.fn();

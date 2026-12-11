@@ -64,17 +64,22 @@ export async function budgetedScan<T extends SceneNode>(
   };
 }
 
-/** Additive result fields for a stopped scan; `{}` when the scan finished. */
+/**
+ * Additive result fields for a stopped scan; `{}` when the scan finished.
+ * `unit` names what was scanned; only a node scan gets the scope advice.
+ */
 export function partialFields(
-  r: ScanResult
+  r: ScanResult,
+  unit: "nodes" | "pages" = "nodes"
 ):
   | { partial: true; scanned: number; total: number; next_offset: number | null; _hint: string }
   | Record<string, never> {
   if (!r.partial) return {};
   const next = r.nextOffset;
+  const narrow = unit === "nodes" ? ", or narrow with scope:'selection' or node_id" : "";
   const _hint = r.cancelled
-    ? `Cancelled at ${r.scanned}/${r.total} nodes. Re-run with start: ${next} to continue.`
-    : `Scan stopped at ${r.scanned}/${r.total} nodes after ${((r.elapsedMs ?? 0) / 1000).toFixed(1)}s. Re-run with start: ${next} to continue, or narrow with scope:'selection' or node_id.`;
+    ? `Cancelled at ${r.scanned}/${r.total} ${unit}. Re-run with start: ${next} to continue.`
+    : `Scan stopped at ${r.scanned}/${r.total} ${unit} after ${((r.elapsedMs ?? 0) / 1000).toFixed(1)}s. Re-run with start: ${next} to continue${narrow}.`;
   return { partial: true, scanned: r.scanned, total: r.total, next_offset: next, _hint };
 }
 
