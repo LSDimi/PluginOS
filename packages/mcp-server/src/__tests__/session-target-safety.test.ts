@@ -20,6 +20,7 @@ function file(fileId: string, fileName: string, lastUserActivityAt = 1): FileInf
     stale: false,
     lastUserActivityAt,
     targetedBy: [],
+    features: ["safe-writes"],
   };
 }
 

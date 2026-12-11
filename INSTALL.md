@@ -97,6 +97,9 @@ Manual equivalent: `npx pluginos@latest install` to refresh both halves.
 **Plugin shows "PluginOS 1.0 needs the updated Figma plugin".**
 An old (0.x) Figma plugin reached a 1.x server. Update the plugin (see Migrating from 0.x above). The same page appears if you still run a 0.x server alongside: update the plugin, or quit the 0.x app.
 
+**`PLUGINOS_READ_ONLY unavailable: update the PluginOS bridge plugin`.**
+After upgrading PluginOS, update the bridge plugin too: re-run `npx pluginos install` (or re-import the plugin from `~/.pluginos/bridge/manifest.json`), then reopen it in the file. Until then `readOnly: true` calls are refused in that file and nothing runs. `get_status` lists the files whose plugin needs the update under `pluginUpdateNeeded`.
+
 **Port conflict — "All PluginOS ports in use".**
 PluginOS scans plugin ports 9500–9510 and uses control port 9499 (override with `PLUGINOS_CONTROL_PORT`). Run `npx pluginos doctor` to see what is holding them.
 

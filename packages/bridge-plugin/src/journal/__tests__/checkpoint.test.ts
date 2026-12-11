@@ -1,6 +1,9 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { CHECKPOINT_WAIT_MS } from "@pluginos/shared";
 import { installMockFigma, type MockFigma } from "../../__tests__/helpers/mock-figma";
 import { addNoCheckpointNote, ensureCheckpoint } from "../checkpoint";
+import { handleExecuteMessage } from "../../handle-execute";
+import { dispatchRunOperation } from "../../dispatch";
 import { beginEntry, runWithJournal } from "../journal";
 import { createJournalStore } from "../store";
 import { getOperation } from "../../operations/registry";
@@ -77,6 +80,76 @@ describe("ensureCheckpoint", () => {
   it("the no-checkpoint note appends to an existing _note", () => {
     expect(addNoCheckpointNote(undefined)).toMatch(/no checkpoint/);
     expect(addNoCheckpointNote("background tab.")).toMatch(/^background tab\. .*no checkpoint/);
+  });
+});
+
+describe("checkpoint wait bound (Ruling 30)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is 8000 ms", () => {
+    expect(CHECKPOINT_WAIT_MS).toBe(8000);
+  });
+
+  it("a slow save gives up after CHECKPOINT_WAIT_MS; the save still records its title later", async () => {
+    vi.useFakeTimers();
+    m = installMockFigma({ saveVersionHistoryDelayMs: 20_000 });
+    let settled: string | null | undefined;
+    const p = ensureCheckpoint(steve, "set_fills", { ...on, waitMs: CHECKPOINT_WAIT_MS }).then(
+      (t) => (settled = t)
+    );
+    await vi.advanceTimersByTimeAsync(CHECKPOINT_WAIT_MS - 1);
+    expect(settled).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await p;
+    expect(settled).toBeNull();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(m.rootData.get("pluginos/checkpointed/s1")).toBe(
+      "PluginOS · Claude (Steve) · set_fills"
+    );
+  });
+
+  it("execute_figma write proceeds with the no-checkpoint note within the budget", async () => {
+    vi.useFakeTimers();
+    m = installMockFigma({ saveVersionHistoryDelayMs: 60_000 });
+    const n = m.addNode("RECTANGLE", { x: 1 });
+    const p = handleExecuteMessage(
+      {
+        id: "e1",
+        type: "execute",
+        code: `(await figma.getNodeByIdAsync(${JSON.stringify(n.id)})).x = 5; return 1;`,
+        timeout: 2000,
+        session: steve,
+      },
+      m.figma
+    );
+    await vi.advanceTimersByTimeAsync(CHECKPOINT_WAIT_MS);
+    const out = await p;
+    expect(out.success).toBe(true);
+    expect(n.x).toBe(5);
+    expect(out.meta?._note).toMatch(/no checkpoint/);
+    await vi.advanceTimersByTimeAsync(60_000); // let the slow save settle
+  });
+
+  it("a write run_operation proceeds with the no-checkpoint note within the budget", async () => {
+    vi.useFakeTimers();
+    m = installMockFigma({ saveVersionHistoryDelayMs: 60_000 });
+    const n = m.addNode("RECTANGLE", { x: 1 });
+    const p = dispatchRunOperation(
+      {
+        operation: "move_node",
+        params: { node_ids: [n.id], x: 7 },
+        session: steve,
+      },
+      { isHidden: () => false }
+    );
+    await vi.advanceTimersByTimeAsync(CHECKPOINT_WAIT_MS);
+    const out: any = await p;
+    expect(out.success).toBe(true);
+    expect(n.x).toBe(7);
+    expect(out.result._note).toMatch(/no checkpoint/);
+    await vi.advanceTimersByTimeAsync(60_000); // let the slow save settle
   });
 });
 

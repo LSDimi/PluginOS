@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import type { FileInfo, IPluginBridge } from "@pluginos/shared";
+import { CHECKPOINT_WAIT_MS, type FileInfo, type IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
 import { SessionRegistry } from "../sessions/session-registry.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -35,6 +35,7 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
         stale: false,
         lastUserActivityAt: 0,
         targetedBy: [],
+        features: ["safe-writes"],
       },
     ]),
     isConnected: vi.fn<IPluginBridge["isConnected"]>().mockReturnValue(true),
@@ -401,8 +402,8 @@ describe("execute_figma tool", () => {
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
     // safeTimeout = Math.min(99999, 30000) = 30000
-    // bridge.sendAndWait called with safeTimeout + 2000 = 32000
-    expect(lastCall[1]).toBe(32000);
+    // bridge.sendAndWait called with safeTimeout + 2000 (+ the write's checkpoint allowance)
+    expect(lastCall[1]).toBe(32000 + CHECKPOINT_WAIT_MS);
 
     // Also verify the execute message itself has capped timeout
     const sentMsg = lastCall[0];
@@ -423,8 +424,8 @@ describe("execute_figma tool", () => {
     });
 
     const lastCall = vi.mocked(bridge.sendAndWait).mock.lastCall!;
-    // default timeout = 5000, sendAndWait gets 5000 + 2000 = 7000
-    expect(lastCall[1]).toBe(7000);
+    // default timeout = 5000, sendAndWait gets 5000 + 2000 (+ the write's checkpoint allowance)
+    expect(lastCall[1]).toBe(7000 + CHECKPOINT_WAIT_MS);
 
     await clientTransport.close();
     await serverTransport.close();

@@ -54,6 +54,8 @@ export interface StatusMessage {
   visibility: "visible" | "hidden";
   lastUserActivityAt: number;
   rest_configured?: boolean;
+  /** Capabilities of this plugin build, e.g. "safe-writes". Absent from pre-1.0-beta.3 plugins. */
+  features?: string[];
 }
 
 export interface RestampedMessage {

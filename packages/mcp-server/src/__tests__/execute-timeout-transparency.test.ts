@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import type { IPluginBridge } from "@pluginos/shared";
+import { CHECKPOINT_WAIT_MS, type IPluginBridge } from "@pluginos/shared";
 import { createPluginOSServer } from "../server.js";
 import { SessionRegistry } from "../sessions/session-registry.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -39,6 +39,7 @@ function createMockBridge(overrides?: Partial<IPluginBridge>): IPluginBridge {
         stale: false,
         lastUserActivityAt: 0,
         targetedBy: [],
+        features: ["safe-writes"],
       },
     ]),
     isConnected: vi.fn<IPluginBridge["isConnected"]>().mockReturnValue(true),
@@ -88,5 +89,38 @@ describe("execute_figma timeout transparency (F3)", () => {
     expect(res.content[0].text).toContain("(requestedTimeout: 3000ms)");
     await clientTransport.close();
     await serverTransport.close();
+  });
+});
+
+describe("checkpoint allowance in the dispatch timeout (Ruling 30)", () => {
+  async function timeoutOf(tool: string, args: Record<string, unknown>): Promise<number> {
+    const sendAndWait = vi
+      .fn()
+      .mockResolvedValue({ id: "t", type: "result", success: true, result: {} });
+    const bridge = createMockBridge({ sendAndWait });
+    const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
+    await client.callTool({ name: tool, arguments: args });
+    await clientTransport.close();
+    await serverTransport.close();
+    return sendAndWait.mock.calls[0][1] as number;
+  }
+
+  it("a write execute_figma gets CHECKPOINT_WAIT_MS on top of timeout + 2000", async () => {
+    expect(await timeoutOf("execute_figma", { code: "return 1", timeout: 3000 })).toBe(
+      3000 + 2000 + CHECKPOINT_WAIT_MS
+    );
+  });
+
+  it("a readOnly execute_figma takes no checkpoint, so no allowance", async () => {
+    expect(
+      await timeoutOf("execute_figma", { code: "return 1", timeout: 3000, readOnly: true })
+    ).toBe(5000);
+  });
+
+  it("a write run_operation gets 30000 + CHECKPOINT_WAIT_MS; a read stays at 30000", async () => {
+    expect(
+      await timeoutOf("run_operation", { name: "move_node", params: { node_ids: ["1:2"], x: 1 } })
+    ).toBe(30000 + CHECKPOINT_WAIT_MS);
+    expect(await timeoutOf("run_operation", { name: "lint_styles", params: {} })).toBe(30000);
   });
 });

@@ -30,6 +30,19 @@ function renameParams(nodes: MockNode[]) {
   return { node_ids: nodes.map((n) => n.id), prefix: "x-" };
 }
 
+describe("planning gate (Ruling 31)", () => {
+  it("a message without session (an old daemon) is not planned: it writes as before", async () => {
+    const nodes = frames(30);
+    const out = await dispatchRunOperation(
+      { id: "old", type: "run_operation", operation: "rename_layers", params: renameParams(nodes) },
+      env
+    );
+    expect(out.success).toBe(true);
+    expect((out as any).result._plan).toBeUndefined();
+    expect(nodes.every((n) => n.name.startsWith("x-"))).toBe(true);
+  });
+});
+
 describe("plan-then-apply (rename_layers)", () => {
   it("30 nodes: the first call returns _plan and renames nothing", async () => {
     const nodes = frames(30);

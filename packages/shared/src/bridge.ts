@@ -9,6 +9,8 @@ export interface FileInfo {
   stale: boolean;
   lastUserActivityAt: number;
   targetedBy: string[];
+  /** Capabilities the file's plugin advertised ([] for an old plugin). */
+  features?: string[];
 }
 
 export interface BridgeStatus {

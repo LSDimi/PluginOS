@@ -84,7 +84,13 @@ describe("safe writes through a real bridge", () => {
       }
     });
     plugin.send(
-      JSON.stringify({ type: "status", fileId: "f1", fileName: "F", currentPage: "Page 1" })
+      JSON.stringify({
+        type: "status",
+        fileId: "f1",
+        fileName: "F",
+        currentPage: "Page 1",
+        features: ["safe-writes"],
+      })
     );
     while (!bridge.isConnected("f1")) await new Promise((r) => setTimeout(r, 10));
 

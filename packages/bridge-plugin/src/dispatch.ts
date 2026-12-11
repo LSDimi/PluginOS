@@ -7,7 +7,7 @@
 // `{ _plan }` and changes nothing. With `params._apply = { fingerprint }` the
 // op is re-planned and its fingerprint recomputed: a mismatch fails with
 // PLAN_STALE and nothing is written; a match applies with a forced checkpoint.
-import { isBulkPlan } from "@pluginos/shared";
+import { CHECKPOINT_WAIT_MS, isBulkPlan } from "@pluginos/shared";
 import { getOperation } from "./operations/index";
 import {
   createOperationContext,
@@ -68,7 +68,9 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   // Journaled write ops record before/after values through ctx.journal
   // (Ruling 2: ops with `journaled: false` and dry runs are not wrapped).
   const journaled = shouldJournal(manifest, opParams);
-  const gated = journaled && typeof handler.plan === "function";
+  // Only a daemon that sends `session` understands `_plan` (Ruling 31): an
+  // older daemon's call writes as before.
+  const gated = journaled && typeof handler.plan === "function" && msg.session !== undefined;
   const startTime = Date.now();
 
   let planned: OperationContext | undefined;
@@ -96,11 +98,13 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
 
   // A journaled write first ensures the session's checkpoint (once per
   // session per file; every bulk apply forces a new one). A failed or
-  // disabled checkpoint never blocks it.
+  // disabled checkpoint never blocks it, and a slow one is waited for at most
+  // CHECKPOINT_WAIT_MS (Ruling 30).
   const checkpoint = journaled
     ? await ensureCheckpoint(session, manifest.name, {
         enabled: checkpointsOn,
         force: gated && apply !== null,
+        waitMs: CHECKPOINT_WAIT_MS,
       })
     : null;
   // Saving the checkpoint can take a while: a node edited meanwhile makes the

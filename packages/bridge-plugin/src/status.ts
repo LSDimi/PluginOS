@@ -1,4 +1,4 @@
-import type { EditorType, StatusMessage } from "@pluginos/shared";
+import { SAFE_WRITES_FEATURE, type EditorType, type StatusMessage } from "@pluginos/shared";
 import { resolveFileId, restampFileId } from "./utils/file-identity";
 
 /**
@@ -47,6 +47,8 @@ export function createStatusReporter(figmaApi: PluginAPI, deps: StatusDeps): Sta
       visibility,
       lastUserActivityAt,
       rest_configured: restConfigured,
+      // Ruling 31: lets the daemon tell this plugin from one that ignores readOnly.
+      features: [SAFE_WRITES_FEATURE],
     };
   }
 

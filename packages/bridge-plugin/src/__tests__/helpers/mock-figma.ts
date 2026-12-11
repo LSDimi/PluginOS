@@ -40,6 +40,8 @@ export interface MockFigma {
 
 export interface MockFigmaOptions {
   saveVersionHistory?: "ok" | "reject";
+  /** Delay (ms, via setTimeout) before saveVersionHistoryAsync records and resolves. */
+  saveVersionHistoryDelayMs?: number;
   /**
    * Like real Figma: after remove(), reading or writing any prop of the node
    * except `id` and `removed` throws.
@@ -231,6 +233,9 @@ export function createMockFigma(opts: MockFigmaOptions = {}): MockFigma {
     commitUndo() {},
     async saveVersionHistoryAsync(title: string, description?: string) {
       if (opts.saveVersionHistory === "reject") throw new Error("Cannot save version (view-only)");
+      if (opts.saveVersionHistoryDelayMs) {
+        await new Promise((r) => setTimeout(r, opts.saveVersionHistoryDelayMs));
+      }
       checkpoints.push({ title, description });
       return { id: `v${checkpoints.length}` };
     },

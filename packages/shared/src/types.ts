@@ -50,6 +50,19 @@ export const JOURNALED_PROPS = [
   "componentProperties",
 ] as const;
 
+/**
+ * How long a write waits for its version-history checkpoint before going ahead
+ * without one (Ruling 30). The daemon adds the same allowance to a write's
+ * dispatch timeout, so a slow save cannot eat the write's own budget.
+ */
+export const CHECKPOINT_WAIT_MS = 8000;
+
+/**
+ * Capability the 1.0 bridge plugin advertises in its status (Ruling 31): it
+ * honours readOnly, the focus guard, plans, the journal and checkpoints.
+ */
+export const SAFE_WRITES_FEATURE = "safe-writes";
+
 /** Node plugin data key stamped by every journaled write: JSON `{"label": string, "at": ISO-8601}`. */
 export const LAST_EDITED_BY_KEY = "pluginos/lastEditedBy";
 

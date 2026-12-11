@@ -193,4 +193,17 @@ describe("bridge files by id", () => {
     expect((err as Error).message).toMatch(/"unknown-id" is not connected right now/);
     expect((err as Error).message).not.toContain("name-syn_k");
   });
+
+  it("listFiles carries the plugin's features; a status without them means none (old plugin)", async () => {
+    bridge = new WebSocketPluginBridge({ portRange: [9797, 9797] });
+    const port = await bridge.start();
+    const a = await open(port);
+    const b = await open(port);
+    a.ws.send(status("syn_new", { features: ["safe-writes"] }));
+    b.ws.send(status("syn_old"));
+    await until(() => bridge.listFiles().length === 2);
+    const byId = new Map(bridge.listFiles().map((f) => [f.fileId, f]));
+    expect(byId.get("syn_new")!.features).toEqual(["safe-writes"]);
+    expect(byId.get("syn_old")!.features).toEqual([]);
+  });
 });

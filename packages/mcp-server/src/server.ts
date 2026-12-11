@@ -5,6 +5,8 @@ import {
   createRunOperationMessage,
   createExecuteMessage,
   CATEGORY_DESCRIPTIONS,
+  CHECKPOINT_WAIT_MS,
+  SAFE_WRITES_FEATURE,
 } from "@pluginos/shared";
 import type { FileInfo, IPluginBridge, PlanPayload } from "@pluginos/shared";
 import { WriteNotStartedError } from "./write-queue.js";
@@ -43,6 +45,15 @@ export interface ServerOptions {
 }
 
 export const PLAN_HINT = "Review, then run_operation({ plan_id }) to apply.";
+
+/** How to get a bridge plugin that advertises SAFE_WRITES_FEATURE (Ruling 31). */
+export const UPDATE_PLUGIN_TEXT =
+  "update the PluginOS bridge plugin (re-run `npx pluginos install` or re-import the plugin)";
+
+/** The file's plugin predates safe writes: it would ignore readOnly. */
+function lacksSafeWrites(f: FileInfo | undefined): boolean {
+  return !f || !(f.features ?? []).includes(SAFE_WRITES_FEATURE);
+}
 
 /** The plan store was handed to a newer daemon: this one stores and applies nothing. */
 export const HANDING_OVER_TEXT =
@@ -470,7 +481,9 @@ export function createPluginOSServer(
   ): Promise<ToolText> {
     const msg = createRunOperationMessage(name, params, sessionCtx(), checkpointsOn());
     try {
-      const result = await bridge.sendAndWait(msg, 30000, fileId, kind, signal);
+      // A write may first wait up to CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
+      const budget = kind === "write" ? 30000 + CHECKPOINT_WAIT_MS : 30000;
+      const result = await bridge.sendAndWait(msg, budget, fileId, kind, signal);
       if (result.success) {
         const plan = kind === "write" ? planOf(result.result) : null;
         if (plan && plans.sealed) return errorResult(HANDING_OVER_TEXT);
@@ -608,6 +621,16 @@ export function createPluginOSServer(
     async ({ code, timeout, readOnly, file, file_key }, extra) => {
       const t = await target(file ?? file_key, readOnly ? "read" : "write", extra.signal);
       if ("error" in t) return t.error;
+      if (readOnly) {
+        // An old plugin ignores readOnly and would run the code with writes on.
+        const f = bridge.listFiles().find((x) => x.fileId === t.fileId);
+        if (lacksSafeWrites(f)) {
+          return errorResult(
+            `PLUGINOS_READ_ONLY unavailable: ${UPDATE_PLUGIN_TEXT} in "${f?.fileName ?? t.fileId}", ` +
+              "then reopen it. Nothing was run."
+          );
+        }
+      }
       if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
       const safeTimeout = Math.min(timeout, 30000);
       const lint = runLint(code);
@@ -624,7 +647,8 @@ export function createPluginOSServer(
       try {
         const result = await bridge.sendAndWait(
           msg,
-          safeTimeout + 2000,
+          // A write may first wait up to CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
+          safeTimeout + 2000 + (readOnly ? 0 : CHECKPOINT_WAIT_MS),
           t.fileId,
           readOnly ? "read" : "write",
           extra.signal
@@ -686,6 +710,12 @@ export function createPluginOSServer(
       const shown = shownFile(files);
       const base = bridge.getStatus(shown ? shown.fileId : null);
       const d = base.connected ? null : await safeDiagnose();
+      // Ruling 31: files whose plugin predates safe writes (readOnly is refused
+      // there). Another session's file is not named (same rule as shownFile).
+      const outdated = files
+        .filter((f) => f.fileId === session.targetFileId || othersOn(f.fileId).length === 0)
+        .filter((f) => lacksSafeWrites(f))
+        .map((f) => ({ fileId: f.fileId, fileName: f.fileName, missing: [SAFE_WRITES_FEATURE] }));
       const status = {
         ...base,
         // File fields describe this session's file only (see shownFile).
@@ -697,6 +727,12 @@ export function createPluginOSServer(
         session: { label: session.label, target: session.targetFileId },
         ...(opts.getAgentCount ? { attachedAgents: opts.getAgentCount() } : {}),
         ...(d ? { diagnosis: { legacyServers: d.legacyServers, advice: d.advice } } : {}),
+        ...(outdated.length > 0
+          ? {
+              pluginUpdateNeeded: outdated,
+              _hint: `To use readOnly in these files, ${UPDATE_PLUGIN_TEXT}.`,
+            }
+          : {}),
       };
       return {
         content: [

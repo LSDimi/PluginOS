@@ -4,6 +4,7 @@ import { listOperations } from "./operations/index";
 import { NO_SESSION } from "./operations/context";
 import { dispatchRunOperation, type DispatchEnv } from "./dispatch";
 import { runExecute } from "./sandbox/execute";
+import { CHECKPOINT_WAIT_MS } from "@pluginos/shared";
 import { addNoCheckpointNote, ensureCheckpoint } from "./journal/checkpoint";
 
 export interface ResultEnvelope {
@@ -30,6 +31,7 @@ export async function handleExecuteMessage(msg: any, figma: any): Promise<Result
       : await ensureCheckpoint(msg.session ?? NO_SESSION, "execute_figma", {
           enabled: msg.checkpoints !== false,
           force: false,
+          waitMs: CHECKPOINT_WAIT_MS,
         });
     const out = await runExecute(
       figma,

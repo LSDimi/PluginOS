@@ -11,6 +11,12 @@ export interface CheckpointOptions {
   enabled: boolean;
   /** Save again even if this session already has one (bulk applies, manual op). */
   force: boolean;
+  /**
+   * Stop waiting after this many ms and resolve null (writes pass
+   * CHECKPOINT_WAIT_MS). The save keeps going and, if it finishes, still
+   * records its title, so the session's next write finds it.
+   */
+  waitMs?: number;
 }
 
 export function checkpointTitle(session: SessionContext, op: string): string {
@@ -55,17 +61,30 @@ export function ensureCheckpoint(
   if (!figma) return Promise.resolve(null);
   const key = session.id;
   const pending = inFlight.get(key);
-  if (pending && !opts.force) return pending;
+  if (pending && !opts.force) {
+    return opts.waitMs === undefined ? pending : bounded(pending, opts.waitMs);
+  }
   // save() never rejects; clear the slot when it settles (ES2015 target: no .finally).
   const p: Promise<string | null> = save(figma, session, op, opts).then((t) => {
     if (inFlight.get(key) === p) inFlight.delete(key);
     return t;
   });
   inFlight.set(key, p);
-  return p;
+  return opts.waitMs === undefined ? p : bounded(p, opts.waitMs);
 }
 
-export const NO_CHECKPOINT_NOTE = "no checkpoint (saving a version failed; the write went ahead)";
+function bounded(p: Promise<string | null>, ms: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    p.then((t) => {
+      clearTimeout(timer);
+      resolve(t);
+    });
+  });
+}
+
+export const NO_CHECKPOINT_NOTE =
+  "no checkpoint (saving a version failed or took too long; the write went ahead)";
 
 /** Append the "no checkpoint" text to an existing `_note` instead of replacing it. */
 export function addNoCheckpointNote(existing: unknown): string {

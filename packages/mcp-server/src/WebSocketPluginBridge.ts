@@ -35,6 +35,8 @@ interface ConnectedFile {
   editorType: FileInfo["editorType"];
   /** The Figma tab is hidden: its timers are throttled but it still answers. */
   background: boolean;
+  /** Capabilities the plugin advertised in its status ([] for an old plugin). */
+  features: string[];
 }
 
 interface PendingRequest {
@@ -304,6 +306,9 @@ export class WebSocketPluginBridge implements IPluginBridge {
             restConfigured: status.rest_configured === true,
             editorType: status.editorType ?? "figma",
             background: status.visibility === "hidden",
+            features: Array.isArray(status.features)
+              ? status.features.filter((x): x is string => typeof x === "string")
+              : [],
           });
           this.scheduleSessionsBroadcast();
         }
@@ -448,6 +453,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
       stale: this.isStale(f),
       lastUserActivityAt: f.lastUserActivityAt,
       targetedBy: this.registry?.targetsOf(f.fileId) ?? [],
+      features: f.features,
     }));
   }
 
