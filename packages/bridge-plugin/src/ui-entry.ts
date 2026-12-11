@@ -370,6 +370,7 @@ async function tryConnect(port: number): Promise<boolean> {
 }
 
 function handleHello(socket: WebSocket, port: number, hello: HelloInfo): void {
+  handleOpTelemetry.reset();
   if (hello.protocol === undefined || !isCompatibleProtocol(hello.protocol)) {
     showMismatch(hello.packageVersion, hello);
     // Stop the relay before tearing down. The close handler still fires and
@@ -441,6 +442,7 @@ function attachSocketHandlers(socket: WebSocket, port: number): void {
   });
 
   socket.addEventListener("close", () => {
+    handleOpTelemetry.reset();
     if (activeSocket === socket) activeSocket = null;
     showSessions(null);
     parent.postMessage({ pluginMessage: { type: "ws-disconnected" } }, "*");

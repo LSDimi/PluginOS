@@ -7,7 +7,7 @@ describe("createOpTelemetryHandler", () => {
   let host: HTMLElement;
   let log: ActivityLog;
   let running: Array<[boolean, string | undefined]>;
-  let handle: (msg: any) => boolean;
+  let handle: ReturnType<typeof createOpTelemetryHandler>;
 
   beforeEach(() => {
     document.body.innerHTML = `<div id="activity-log"></div>`;
@@ -43,6 +43,14 @@ describe("createOpTelemetryHandler", () => {
     handle({ type: "OP_END", op: "a", status: "ok", durationMs: 1 });
     expect(running.at(-1)).toEqual([false, undefined]);
     expect(host.querySelectorAll(".activity-row").length).toBe(2);
+  });
+
+  it("reset forgets ops whose END never came (socket dropped)", () => {
+    handle({ type: "OP_START", op: "a", label: "C", params: {} });
+    handle.reset();
+    handle({ type: "OP_START", op: "b", label: "C", params: {} });
+    handle({ type: "OP_END", op: "b", status: "ok", durationMs: 1 });
+    expect(running.at(-1)).toEqual([false, undefined]);
   });
 
   it("an error END renders an err row", () => {

@@ -11,9 +11,14 @@ export interface OpTelemetryHandlers {
  * It counts ops in flight, so the first OP_END does not clear the running card
  * while another op still runs.
  */
-export function createOpTelemetryHandler(h: OpTelemetryHandlers): (msg: any) => boolean {
+export type OpTelemetryHandler = ((msg: any) => boolean) & {
+  /** Forget ops in flight: their OP_END will never arrive (socket dropped, new server). */
+  reset: () => void;
+};
+
+export function createOpTelemetryHandler(h: OpTelemetryHandlers): OpTelemetryHandler {
   const inFlight: Array<{ op: string; params: Record<string, unknown> | undefined }> = [];
-  return (msg) => {
+  const handle = (msg: any): boolean => {
     if (msg?.type === "OP_START") {
       inFlight.push({ op: msg.op, params: msg.params });
       h.showRunning(true, msg.op, msg.params);
@@ -36,4 +41,9 @@ export function createOpTelemetryHandler(h: OpTelemetryHandlers): (msg: any) => 
     }
     return false;
   };
+  return Object.assign(handle, {
+    reset: () => {
+      inFlight.length = 0;
+    },
+  });
 }
