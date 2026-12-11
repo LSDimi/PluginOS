@@ -535,7 +535,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
     const { value, note } = await this.writeQueue.run(
       key,
       { id: sessionId, label: s?.label ?? "" },
-      () =>
+      (hold) =>
         this.tracked(sessionId, name, async () => {
           // Credit the file the write actually went to (with no id, the lone
           // file at dispatch), even if files connect while it runs.
@@ -546,7 +546,8 @@ export class WebSocketPluginBridge implements IPluginBridge {
             fileId,
             (k) => (sentTo = k),
             signal,
-            onProgress
+            onProgress,
+            hold
           );
           if (sentTo) this.noteJournalCommit(sentTo, s?.label ?? "", r);
           this.noteReverts(r);
@@ -563,7 +564,8 @@ export class WebSocketPluginBridge implements IPluginBridge {
     fileId?: string,
     onSent?: (fileKey: string) => void,
     signal?: AbortSignal,
-    onProgress?: (p: BridgeProgress) => void
+    onProgress?: (p: BridgeProgress) => void,
+    onLinger?: (settled: Promise<void>) => void
   ): Promise<ResultMessage> {
     return new Promise((resolve, reject) => {
       // Sessions resolve their target before calling; the bridge never
@@ -603,11 +605,26 @@ export class WebSocketPluginBridge implements IPluginBridge {
       const requestId = (message as RunOperationMessage | ExecuteMessage).id;
       const telemetry = this.opTelemetry(message, ws);
       let cancelling = false;
+      // Set once the caller was answered without the plugin's result.
+      let endLinger: (() => void) | null = null;
       const fail = (err: Error): void => {
-        if (this.pending.get(requestId) !== entry) return;
-        this.pending.delete(requestId);
+        if (endLinger || this.pending.get(requestId) !== entry) return;
         signal?.removeEventListener("abort", onAbort);
         telemetry.end("error", err.message);
+        // The plugin may still be running it (user code cannot be stopped):
+        // keep the entry until its late result, the socket closing, or a hard
+        // cap of one more idle window, so a write's slot is not freed early.
+        cancelling = true;
+        clearTimeout(entry.timer);
+        let done: () => void = () => {};
+        const settled = new Promise<void>((r) => (done = r));
+        endLinger = () => {
+          clearTimeout(entry.timer);
+          if (this.pending.get(requestId) === entry) this.pending.delete(requestId);
+          done();
+        };
+        entry.timer = setTimeout(endLinger, timeout);
+        onLinger?.(settled);
         reject(err);
       };
       // Idle window: restarted by every PROGRESS until a CANCEL went out.
@@ -626,11 +643,13 @@ export class WebSocketPluginBridge implements IPluginBridge {
       };
       const entry: PendingRequest = {
         resolve: (r) => {
+          if (endLinger) return endLinger();
           signal?.removeEventListener("abort", onAbort);
           telemetry.end(r.success ? "ok" : "error", r.success ? undefined : r.error);
           resolve(r);
         },
         reject: (e) => {
+          if (endLinger) return endLinger();
           signal?.removeEventListener("abort", onAbort);
           telemetry.end("error", e.message);
           reject(e);
