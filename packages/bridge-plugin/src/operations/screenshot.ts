@@ -39,14 +39,18 @@ registerOperation({
     returns: "{ node_id, name, width, height, bytes, _image } | { error, _hint }",
   },
   async execute(ctx: OperationContext) {
+    if (!ctx.imagesSupported) {
+      // A beta.3 daemon would hand the agent the base64 PNG as text.
+      return { error: "daemon_too_old", _hint: "Update PluginOS: run npx pluginos doctor." };
+    }
     const f = ctx.figma;
     let node: BaseNode | null;
     if (typeof ctx.params.node_id === "string" && ctx.params.node_id) {
       node = await f.getNodeByIdAsync(ctx.params.node_id);
       if (!node) {
         return {
-          error: `No node found for: ${ctx.params.node_id}`,
-          _hint: "Pass the id of a node that exists in this file.",
+          error: "not_found",
+          _hint: `No node found for: ${ctx.params.node_id}. Pass the id of a node that exists in this file.`,
         };
       }
     } else {
@@ -59,20 +63,20 @@ registerOperation({
     if (typeof n.exportAsync !== "function") {
       return { error: "not_exportable", _hint: "Pass a layer, not a page or the document." };
     }
+    // Load the node's own page before measuring it.
+    const page = pageOf(n);
+    if (page) await page.loadAsync();
+
     const width = (n as { width?: number }).width ?? 0;
     const height = (n as { height?: number }).height ?? 0;
     if (!(width > 0) || !(height > 0)) {
       return { error: "empty_node", _hint: "The node has no size, so there is nothing to render." };
     }
 
-    const page = pageOf(n);
-    if (page) await page.loadAsync();
-
-    const max = clampSize(ctx.params.max_size);
+    // Never upscale: a node smaller than max_size renders at its own size.
+    const value = Math.min(clampSize(ctx.params.max_size), Math.ceil(Math.max(width, height)));
     const constraint =
-      width >= height
-        ? ({ type: "WIDTH", value: max } as const)
-        : ({ type: "HEIGHT", value: max } as const);
+      width >= height ? ({ type: "WIDTH", value } as const) : ({ type: "HEIGHT", value } as const);
     const bytes = await n.exportAsync({ format: "PNG", constraint });
 
     let data = "";

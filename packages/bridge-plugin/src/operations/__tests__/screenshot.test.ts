@@ -29,9 +29,9 @@ beforeEach(() => {
   (globalThis as any).figma = figma;
 });
 
-async function run(params: Record<string, unknown>) {
+async function run(params: Record<string, unknown>, imagesSupported = true) {
   const op = getOperation("screenshot")!;
-  const ctx = await createOperationContextAsync(params, "selection");
+  const ctx = await createOperationContextAsync(params, "selection", { imagesSupported });
   return op.execute(ctx) as Promise<any>;
 }
 
@@ -98,5 +98,51 @@ describe("screenshot", () => {
     node.exportAsync = vi.fn(async () => new Uint8Array(0x8000 * 2 + 5));
     await run({ node_id: "1:1" });
     expect(figma.base64Encode).toHaveBeenCalledTimes(3);
+  });
+
+  it("an old daemon (no image support) gets daemon_too_old, never base64 text", async () => {
+    const r = await run({ node_id: "1:1" }, false);
+    expect(r).toEqual({
+      error: "daemon_too_old",
+      _hint: "Update PluginOS: run npx pluginos doctor.",
+    });
+    expect(node.exportAsync).not.toHaveBeenCalled();
+  });
+
+  it("unknown node_id -> coded not_found", async () => {
+    const r = await run({ node_id: "9:9" });
+    expect(r.error).toBe("not_found");
+    expect(r._hint).toContain("9:9");
+  });
+
+  it("a page or the document -> not_exportable", async () => {
+    page.selection = [{ id: "0:1", type: "PAGE", name: "A", parent: null }];
+    const r = await run({});
+    expect(r).toEqual({
+      error: "not_exportable",
+      _hint: "Pass a layer, not a page or the document.",
+    });
+  });
+
+  it("never upscales a small node", async () => {
+    node.width = 120.4;
+    node.height = 50;
+    await run({ node_id: "1:1" });
+    expect(node.exportAsync).toHaveBeenCalledWith({
+      format: "PNG",
+      constraint: { type: "WIDTH", value: 121 },
+    });
+  });
+
+  it("measures the node only after its page is loaded", async () => {
+    let loaded = false;
+    page.loadAsync = vi.fn(async () => {
+      loaded = true;
+    });
+    Object.defineProperty(node, "width", { get: () => (loaded ? 300 : 0) });
+    Object.defineProperty(node, "height", { get: () => (loaded ? 200 : 0) });
+    const r = await run({ node_id: "1:1" });
+    expect(r.error).toBeUndefined();
+    expect(r).toMatchObject({ width: 300, height: 200 });
   });
 });

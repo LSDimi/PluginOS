@@ -127,7 +127,8 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   // Last stop before the op runs: a CANCEL that arrived meanwhile wins.
   if (isCancelled()) return notStarted;
   const writer = journaled ? beginEntry(session, manifest.name, checkpoint) : undefined;
-  const live = { progress: env.progress, isCancelled };
+  // Only the new daemon sets `progress: true` (R10); it alone handles `_image`.
+  const live = { progress: env.progress, isCancelled, imagesSupported: msg.progress === true };
 
   const ctx = planned
     ? // Same nodes the plan (and its fingerprint) saw; the guard already passed.

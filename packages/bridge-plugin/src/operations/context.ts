@@ -55,6 +55,11 @@ export interface OperationContext {
   /** True once the daemon sent CANCEL for this request: stop early and return what you have. */
   isCancelled(): boolean;
   /**
+   * The daemon turns `_image` results into MCP image content (and caps
+   * results). A beta.3 daemon does neither: it would pass base64 on as text.
+   */
+  readonly imagesSupported: boolean;
+  /**
    * Set when a guard condition fires (e.g. no selection when scope defaults
    * to "selection" and nothing is selected, or page scan exceeds the node
    * threshold). Dispatcher short-circuits and returns this to the caller
@@ -80,6 +85,8 @@ export interface CreateOperationContextOptions {
   progress?: (done: number, total?: number, message?: string) => void;
   /** Whether this request was cancelled. Default: never. */
   isCancelled?: () => boolean;
+  /** The daemon handles `_image` results (it sent `progress: true`, R10). Default: no. */
+  imagesSupported?: boolean;
 }
 
 /** Minimum gap between two PROGRESS messages for one request. */
@@ -208,6 +215,7 @@ export function createOperationContext(
     journal: options?.journal,
     progress: options?.progress ?? (() => {}),
     isCancelled: options?.isCancelled ?? (() => false),
+    imagesSupported: options?.imagesSupported === true,
     guard,
   };
 }
