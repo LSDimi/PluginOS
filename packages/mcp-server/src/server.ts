@@ -126,17 +126,16 @@ function failObject(obj: Record<string, unknown>): ToolResult {
   return { ...okResult(obj), isError: true };
 }
 
-/** Attach `_warning` to a tool result: into structuredContent and the text mirror, else as an extra text item. */
-function withWarning(result: ToolResult, warning: string): ToolResult {
+/** Attach `_warning` to a tool result: into structuredContent and the first text item (the JSON mirror), else as an extra text item. */
+export function withWarning(result: ToolResult, warning: string): ToolResult {
   const sc = result.structuredContent;
-  const first = result.content[0];
-  if (sc && first && first.type === "text") {
+  // The text mirror is the first TEXT item: an image result puts its image first.
+  const i = result.content.findIndex((c) => c.type === "text");
+  if (sc && i >= 0) {
     const next = { ...sc, _warning: warning };
-    return {
-      ...result,
-      structuredContent: next,
-      content: [{ type: "text", text: JSON.stringify(next) }, ...result.content.slice(1)],
-    };
+    const content = [...result.content];
+    content[i] = { type: "text", text: JSON.stringify(next) };
+    return { ...result, structuredContent: next, content };
   }
   return {
     ...result,

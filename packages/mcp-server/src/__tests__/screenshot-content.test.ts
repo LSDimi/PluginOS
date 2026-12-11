@@ -67,3 +67,18 @@ describe("run_operation screenshot result", () => {
     expect(res.structuredContent._image).toBeUndefined();
   });
 });
+
+describe("withWarning on an image result", () => {
+  it("puts _warning into the first text item and structuredContent, never the image", async () => {
+    const { withImage, withWarning } = await import("../server.js");
+    const res = withWarning(
+      withImage({ node_id: "1:1", _image: { data: "AQID", mimeType: "image/png" } }),
+      "Update PluginOS."
+    );
+    expect(res.content[0]).toEqual({ type: "image", data: "AQID", mimeType: "image/png" });
+    expect(res.content).toHaveLength(2);
+    const text = res.content[1] as { type: "text"; text: string };
+    expect(JSON.parse(text.text)).toEqual({ node_id: "1:1", _warning: "Update PluginOS." });
+    expect(res.structuredContent).toEqual({ node_id: "1:1", _warning: "Update PluginOS." });
+  });
+});
