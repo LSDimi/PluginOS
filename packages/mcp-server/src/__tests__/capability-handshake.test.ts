@@ -98,3 +98,32 @@ describe("capability handshake (Ruling 31)", () => {
     expect(status.pluginUpdateNeeded).toBeUndefined();
   });
 });
+
+describe("known error codes lead the tool text", () => {
+  it("run_operation: an error starting with PLUGINOS_FOCUS_GUARD is passed through first", async () => {
+    const bridge = bridgeWith([file("new", "New", ["safe-writes"])]);
+    vi.mocked(bridge.sendAndWait).mockResolvedValue({
+      id: "t",
+      type: "result",
+      success: false,
+      error: "PLUGINOS_FOCUS_GUARD: figma.viewport.center moves the user's view; x",
+    });
+    const client = await connect(bridge);
+    const r = await call(client, "run_operation", { name: "move_node", params: {} });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toMatch(/^PLUGINOS_FOCUS_GUARD: figma\.viewport\.center/);
+  });
+
+  it("run_operation: other errors keep the Operation '…' failed prefix", async () => {
+    const bridge = bridgeWith([file("new", "New", ["safe-writes"])]);
+    vi.mocked(bridge.sendAndWait).mockResolvedValue({
+      id: "t",
+      type: "result",
+      success: false,
+      error: "boom",
+    });
+    const client = await connect(bridge);
+    const r = await call(client, "run_operation", { name: "move_node", params: {} });
+    expect(r.content[0].text).toBe("Operation 'move_node' failed: boom");
+  });
+});

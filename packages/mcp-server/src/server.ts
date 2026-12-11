@@ -46,6 +46,9 @@ export interface ServerOptions {
 
 export const PLAN_HINT = "Review, then run_operation({ plan_id }) to apply.";
 
+/** Errors that start with one of these codes reach the agent with the code first. */
+const LEADING_CODE = /^(PLAN_STALE|PLUGINOS_FOCUS_GUARD|PLUGINOS_READ_ONLY)\b/;
+
 /** How to get a bridge plugin that advertises SAFE_WRITES_FEATURE (Ruling 31). */
 export const UPDATE_PLUGIN_TEXT =
   "update the PluginOS bridge plugin (re-run `npx pluginos install` or re-import the plugin)";
@@ -519,7 +522,7 @@ export function createPluginOSServer(
         content: [
           {
             type: "text" as const,
-            text: /^PLAN_STALE\b/.test(result.error ?? "")
+            text: LEADING_CODE.test(result.error ?? "")
               ? String(result.error)
               : `Operation '${name}' failed: ${result.error}`,
           },
@@ -685,7 +688,9 @@ export function createPluginOSServer(
           content: [
             {
               type: "text" as const,
-              text: `Execution failed: ${result.error || "Unknown error"} (requestedTimeout: ${safeTimeout}ms)`,
+              text: LEADING_CODE.test(result.error ?? "")
+                ? `${result.error} (requestedTimeout: ${safeTimeout}ms)`
+                : `Execution failed: ${result.error || "Unknown error"} (requestedTimeout: ${safeTimeout}ms)`,
             },
           ],
           isError: true,

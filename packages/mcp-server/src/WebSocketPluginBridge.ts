@@ -404,11 +404,9 @@ export class WebSocketPluginBridge implements IPluginBridge {
 
   /** A revert result lists the entry ids it reverted; the matching last edit stops being revertable. */
   private noteReverts(r: ResultMessage): void {
-    const top = (r as unknown as { reverted?: unknown }).reverted;
-    const inner = (r.result as { reverted?: unknown } | null | undefined)?.reverted;
+    const list = (r.result as { reverted?: unknown } | null | undefined)?.reverted;
     const ids = new Set<string>();
-    for (const v of [top, inner])
-      if (Array.isArray(v)) for (const x of v) if (typeof x === "string") ids.add(x);
+    if (Array.isArray(list)) for (const x of list) if (typeof x === "string") ids.add(x);
     if (ids.size === 0) return;
     for (const e of this.lastEdits.values()) {
       if (e.edit.revertable && ids.has(e.entryId)) {
@@ -502,10 +500,11 @@ export class WebSocketPluginBridge implements IPluginBridge {
       { id: sessionId, label: s?.label ?? "" },
       () =>
         this.tracked(sessionId, name, async () => {
-          const r = await this.dispatch(message, timeout, fileId);
-          // Resolve the file again now: with no id the lone connected file took it.
-          const resolved = fileId ?? (this.files.size === 1 ? [...this.files.keys()][0]! : "");
-          if (resolved) this.noteJournalCommit(resolved, s?.label ?? "", r);
+          // Credit the file the write actually went to (with no id, the lone
+          // file at dispatch), even if files connect while it runs.
+          let sentTo = "";
+          const r = await this.dispatch(message, timeout, fileId, (k) => (sentTo = k));
+          if (sentTo) this.noteJournalCommit(sentTo, s?.label ?? "", r);
           this.noteReverts(r);
           return r;
         }),
@@ -517,7 +516,8 @@ export class WebSocketPluginBridge implements IPluginBridge {
   private dispatch(
     message: ServerToPluginMessage,
     timeout: number,
-    fileId?: string
+    fileId?: string,
+    onSent?: (fileKey: string) => void
   ): Promise<ResultMessage> {
     return new Promise((resolve, reject) => {
       // Sessions resolve their target before calling; the bridge never
@@ -556,6 +556,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
 
       this.pending.set(requestId, { resolve, reject, timer, ws: file.ws });
       file.ws.send(JSON.stringify(message));
+      onSent?.(file.fileId);
     });
   }
 

@@ -73,6 +73,8 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
   let closed = false;
   const pages = new Map<any, (event: any) => void>();
   const created: string[] = [];
+  // Created nodes seen live (proxy result or nodechange), for the stamp.
+  const createdNodes = new Map<string, any>();
   // Descendants of each created node at creation time (Ruling 24).
   const subtrees = new Map<string, string[]>();
   const removed = new Map<string, BaseNode>();
@@ -124,7 +126,10 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
       if (!change || typeof change.id !== "string" || change.origin === "REMOTE") continue;
       if (change.type === "CREATE") {
         // nodechange reports scene nodes of the page only.
-        if (change.node) remember(change.node, true);
+        if (change.node) {
+          remember(change.node, true);
+          if (!createdNodes.has(change.id)) createdNodes.set(change.id, change.node);
+        }
         addCreated(change.id);
       } else if (change.type === "DELETE") {
         // A DELETE'd node is already removed: only its id is safe to read.
@@ -157,6 +162,7 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
       }
       if (node) {
         remember(node, true);
+        createdNodes.set(id, node);
         if (!subtrees.has(id)) subtrees.set(id, subtreeIds(node));
       }
       addCreated(id);
@@ -193,7 +199,7 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
       for (const id of created) {
         // Netted ids (Ruling 18) are dropped from the values too.
         if (removed.has(id)) writer.drop(id);
-        else writer.created(id, undefined, subtrees.get(id) ?? []);
+        else writer.created(id, createdNodes.get(id), subtrees.get(id) ?? []);
       }
       for (const [id, stub] of removed) if (created.indexOf(id) === -1) writer.removed(stub);
       if (overflow > 0) writer.notJournaled(`… and ${overflow} more`);
@@ -216,6 +222,11 @@ function createExecuteRecorder(writer: JournalWriter): ExecuteRecorder {
   };
 }
 
+// On timeout this rejects; in a write call the caller then commits what was
+// journaled so far as a partial entry. The user's code is not stopped
+// (JavaScript cannot cancel it): it keeps running, and anything it changes
+// after the partial commit is not journaled (the recorder is finished and
+// closed) and not stamped. Only the checkpoint covers those later changes.
 function withTimeout<T>(p: Promise<T>, timeout: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const t = new Promise<never>((_, reject) => {

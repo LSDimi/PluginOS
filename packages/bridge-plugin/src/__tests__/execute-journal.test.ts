@@ -161,6 +161,27 @@ describe("execute_figma journal", () => {
     expect(entry.created).toEqual([out.value]);
   });
 
+  it("stamps lastEditedBy on created nodes that still exist, with no props set", async () => {
+    const out = await exec(async (figma) => {
+      const f = figma.createFrame();
+      const g = figma.createFrame();
+      // Created through nodechange only (no proxy call).
+      const h = m.addNode("RECTANGLE");
+      m.emitNodeChange(m.page, [{ type: "CREATE", id: h.id, origin: "LOCAL", node: h }]);
+      void g;
+      return [f.id, h.id];
+    });
+    const [fId, hId] = out.value as string[];
+    const entry = store.get(out.meta.journal_entry as string)!;
+    expect(entry.created).toEqual(expect.arrayContaining([fId, hId]));
+    for (const id of [fId, hId]) {
+      expect(JSON.parse(m.nodes.get(id)!.getPluginData(LAST_EDITED_BY_KEY))).toEqual({
+        label: "Claude A",
+        at: entry.at,
+      });
+    }
+  });
+
   it("leaves a result with its own journal_entry key untouched", async () => {
     const n = m.addNode("RECTANGLE");
     const out = await exec(async (figma) => {

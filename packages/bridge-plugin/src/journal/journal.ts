@@ -145,6 +145,8 @@ export function beginEntry(
   const before = new Map<string, Partial<Record<JournaledProp, unknown>>>();
   const props = new Map<string, Set<ValueProp>>();
   const created: string[] = [];
+  // Live refs of created nodes, so stamp() reaches them (no sync lookup by id).
+  const createdRefs = new Map<string, any>();
   const subtree = new Set<string>();
   const removed: JournalEntry["removed"] = [];
   const notJournaled: string[] = [];
@@ -172,6 +174,7 @@ export function beginEntry(
 
     created(id, node, ids) {
       if (created.indexOf(id) === -1) created.push(id);
+      if (node) createdRefs.set(id, node);
       const desc = ids ?? (node ? subtreeIds(node) : []);
       for (const d of desc) subtree.add(d);
     },
@@ -180,6 +183,7 @@ export function beginEntry(
       const i = order.indexOf(id);
       if (i !== -1) order.splice(i, 1);
       refs.delete(id);
+      createdRefs.delete(id);
       const c = created.indexOf(id);
       if (c !== -1) created.splice(c, 1);
       const r = removed.findIndex((x) => x.id === id);
@@ -247,9 +251,11 @@ export function beginEntry(
 
     stamp(at) {
       const value = JSON.stringify({ label: session.label, at });
-      for (const id of order) {
-        const node = refs.get(id);
-        if (isRemoved(node)) continue;
+      // Every node it touched: changed nodes and created nodes that still exist.
+      const ids = order.concat(created.filter((id) => order.indexOf(id) === -1));
+      for (const id of ids) {
+        const node = refs.get(id) ?? createdRefs.get(id);
+        if (!node || isRemoved(node)) continue;
         try {
           node.setPluginData(LAST_EDITED_BY_KEY, value);
         } catch {

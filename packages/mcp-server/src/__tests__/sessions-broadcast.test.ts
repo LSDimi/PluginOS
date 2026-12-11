@@ -197,12 +197,12 @@ describe("SESSIONS broadcast", () => {
     await until(() => a.last().lastEdit?.revertable === false, "not revertable frame");
   });
 
-  it("a top-level reverted list works too, and a different id leaves revertable true", async () => {
+  it("a revert naming a different id leaves revertable true", async () => {
     const { registry, a } = await setup();
     const s1 = registry.create("Claude Code");
     answer(a, (m) =>
       m.operation === "revert"
-        ? { reverted: [`${s1.id}/9`], result: {} }
+        ? { result: { reverted: [`${s1.id}/9`] } }
         : { result: { journal_entry: `${s1.id}/1` } }
     );
     await write("rename", s1.id, "Claude Code");
@@ -226,7 +226,7 @@ describe("SESSIONS broadcast", () => {
     expect(again.last().lastEdit).toBeNull();
   });
 
-  it("with no file id, the lone connected file is credited", async () => {
+  it("with no file id, the file the write was sent to is credited even if another connects meanwhile", async () => {
     const registry_ = new SessionRegistry();
     bridge = new WebSocketPluginBridge({
       portRange: [PORT, PORT],
@@ -238,7 +238,24 @@ describe("SESSIONS broadcast", () => {
     sockets.push(only.ws);
     await until(() => bridge!.isConnected("fx") && only.sessionFrames().length > 0, "file");
     const s1 = registry_.create("Claude Code");
-    answer(only, () => ({ result: { journal_entry: `${s1.id}/1` } }));
+    let late: MockFile | null = null;
+    // The plugin answers only after a second file has connected: the lone-file
+    // rule no longer holds when the result comes back.
+    only.ws.on("message", async (raw) => {
+      const m = JSON.parse(raw.toString()) as Frame;
+      if (m.type !== "run_operation") return;
+      late = await connectFile("fy", "Late");
+      sockets.push(late.ws);
+      await until(() => bridge!.isConnected("fy"), "late file");
+      only.ws.send(
+        JSON.stringify({
+          type: "result",
+          id: m.id,
+          success: true,
+          result: { journal_entry: `${s1.id}/1` },
+        })
+      );
+    });
     await bridge.sendAndWait(
       createRunOperationMessage("rename", {}, { id: s1.id, label: "Claude Code" }),
       3000,
@@ -246,6 +263,8 @@ describe("SESSIONS broadcast", () => {
       "write"
     );
     await until(() => only.last().lastEdit?.label === "Claude Code", "lastEdit frame");
+    await flush();
+    expect(late!.last().lastEdit ?? null).toBeNull();
   });
 
   it("coalesces a burst of changes into one frame and skips identical frames", async () => {

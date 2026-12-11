@@ -45,8 +45,15 @@ describe("safe writes through a real bridge", () => {
         if (/setCurrentPageAsync/.test(msg.code)) {
           reply(msg.id, {
             success: false,
+            // The plugin's real focusError text (sandbox/figma-proxy.ts).
             error:
-              "PLUGINOS_FOCUS_GUARD: figma.setCurrentPageAsync would move the user's view. Use the reveal op.",
+              "PLUGINOS_FOCUS_GUARD: figma.setCurrentPageAsync moves the user's view; use page.loadAsync() to reach other pages; only the reveal op may change page, selection or viewport.",
+          });
+        } else if (msg.readOnly && /createFrame/.test(msg.code)) {
+          reply(msg.id, {
+            success: false,
+            error:
+              "PLUGINOS_READ_ONLY: figma.createFrame writes to the document, but this execute_figma call is readOnly.",
           });
         } else if (msg.readOnly) {
           reply(msg.id, { success: true, result: 1 });
@@ -119,7 +126,16 @@ describe("safe writes through a real bridge", () => {
       arguments: { code: "await figma.setCurrentPageAsync(p);" },
     })) as ToolResult;
     expect(res.isError).toBe(true);
-    expect(res.content[0].text).toMatch(/PLUGINOS_FOCUS_GUARD/);
+    expect(res.content[0].text).toMatch(/^PLUGINOS_FOCUS_GUARD: figma\.setCurrentPageAsync/);
+  });
+
+  it("a readOnly write error reaches the agent starting with PLUGINOS_READ_ONLY", async () => {
+    const res = (await client.callTool({
+      name: "execute_figma",
+      arguments: { code: "figma.createFrame();", readOnly: true },
+    })) as ToolResult;
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/^PLUGINOS_READ_ONLY: figma\.createFrame/);
   });
 
   it("readOnly and the checkpoint switch reach the plugin; journal fields come back beside result", async () => {
