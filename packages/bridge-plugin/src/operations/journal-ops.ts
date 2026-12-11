@@ -4,7 +4,9 @@
 //     deep-equals the recorded after-value; else "changed by someone since";
 //   - a node that is gone is skipped ("no longer exists"), never a throw;
 //   - a created node is removed only if its journaled values still equal the
-//     after-values (its before-values are defaults and never restored);
+//     after-values (its before-values are defaults and never restored) and
+//     its subtree holds only nodes the entry created ("holds nodes it did not
+//     create" otherwise);
 //   - removed nodes, unjournaled changes and truncated entries are never
 //     recreated: `manual` names the checkpoint instead.
 // revert is a write that is neither journaled nor planned (Rulings 1, 2, 23).
@@ -26,8 +28,9 @@ const REVERT_TOUCHES: readonly JournaledProp[] = [...JOURNALED_PROPS, "remove"];
 
 const CHANGED = "changed by someone since" as const;
 const GONE = "no longer exists" as const;
+const HOLDS = "holds nodes it did not create" as const;
 
-type SkipReason = typeof CHANGED | typeof GONE;
+type SkipReason = typeof CHANGED | typeof GONE | typeof HOLDS;
 type Values = Partial<Record<JournaledProp, unknown>>;
 
 interface RevertTotals {
@@ -255,21 +258,27 @@ async function revertEntry(
   const createdSubtree = new Set(entry.createdSubtree ?? []);
   const allowed = new Set<string>([...entry.created, ...createdSubtree]);
 
-  // Existing nodes: restore before-values when nothing changed since.
-  // Descendants of created nodes go with them, so they are not restored.
-  for (const n of entry.nodes) {
-    if (created.has(n.id) || createdSubtree.has(n.id)) continue;
+  // The revert rule for one node that existed before the entry.
+  const restoreExisting = async (n: JournalEntry["nodes"][number]): Promise<void> => {
     const node = await loader.get(n.id);
     if (!node) {
       // Removed in the same call: reported in manual below.
       if (!removed.has(n.id)) totals.skipped.push({ id: n.id, reason: GONE });
-      continue;
+      return;
     }
     if (!unchangedSince(node, n.after, n.before, mixed)) {
       totals.skipped.push({ id: n.id, reason: CHANGED });
-      continue;
+      return;
     }
     if (await restoreNode(figma, node, n.id, n.before, entry, totals)) totals.restored++;
+  };
+
+  // Existing nodes: restore before-values when nothing changed since.
+  // Descendants of created nodes are handled after the created nodes: they go
+  // with a removed ancestor, or get this same rule when it was kept.
+  for (const n of entry.nodes) {
+    if (created.has(n.id) || createdSubtree.has(n.id)) continue;
+    await restoreExisting(n);
   }
 
   // Created nodes: deepest first, so children go before their parents. A
@@ -287,26 +296,43 @@ async function revertEntry(
   }
   live.sort((a, b) => b.depth - a.depth);
   const keep: any[] = [];
+  // Ids that left the document with a created node this revert removed.
+  const goneWithCreated = new Set<string>();
   for (const c of live) {
     if (isGone(c.node)) continue;
     const values = after.get(c.id);
-    const foreign =
-      entry.createdSubtreeTruncated === true ||
-      subtreeIds(c.node).some((d) => !allowed.has(d)) ||
-      holdsAny(c.node, keep);
-    if (foreign || (values && !unchangedSince(c.node, values, {}, mixed))) {
+    const ids = subtreeIds(c.node);
+    // A value change is reported as such; otherwise a subtree holding nodes
+    // the entry did not create says so; a subtree that could not be recorded
+    // or holds a kept created node stays "changed by someone since".
+    let reason: SkipReason | null = null;
+    if (values && !unchangedSince(c.node, values, {}, mixed)) reason = CHANGED;
+    else if (entry.createdSubtreeTruncated === true) reason = CHANGED;
+    else if (ids.some((d) => !allowed.has(d))) reason = HOLDS;
+    else if (holdsAny(c.node, keep)) reason = CHANGED;
+    if (reason) {
       keep.push(c.node);
-      totals.skipped.push({ id: c.id, reason: CHANGED });
+      totals.skipped.push({ id: c.id, reason });
       continue;
     }
     try {
       c.node.remove();
+      for (const d of ids) goneWithCreated.add(d);
       totals.removed_created++;
     } catch (err) {
       keep.push(c.node);
       const msg = err instanceof Error ? err.message : String(err);
       manual(`created ${c.id} could not be removed (${msg})`);
     }
+  }
+
+  // Journaled descendants of created nodes (e.g. a clone's copied children
+  // the op changed): gone with a removed created ancestor is reverted; in a
+  // kept one they get the normal rule, never silence.
+  for (const n of entry.nodes) {
+    if (created.has(n.id) || !createdSubtree.has(n.id)) continue;
+    if (goneWithCreated.has(n.id)) continue;
+    await restoreExisting(n);
   }
 
   for (const r of entry.removed) {
@@ -369,6 +395,7 @@ registerOperation({
       note ? { ...totals, reverted, _note: note } : { ...totals, reverted };
 
     let entries: JournalEntry[];
+    let skippedNote = "";
     if (typeof ctx.params.entry === "string") {
       const id = ctx.params.entry;
       const entry = store.get(id);
@@ -379,18 +406,36 @@ registerOperation({
       entries = [entry];
     } else {
       const n = readLast(ctx.params.last);
-      entries = store
-        .list(ctx.session.id)
-        .filter((e) => !e.reverted)
-        .slice(0, n);
+      // Truncated entries can never be reverted (nor marked reverted): skip
+      // them, or the default `last: 1` would stick on one forever.
+      entries = [];
+      const truncated: JournalEntry[] = [];
+      for (const e of store.list(ctx.session.id)) {
+        if (entries.length >= n) break;
+        if (e.reverted) continue;
+        if (e.truncated) truncated.push(e);
+        else entries.push(e);
+      }
+      if (truncated.length > 0) {
+        skippedNote = truncated
+          .map(
+            (e) =>
+              `Skipped entry ${e.id} (too large to journal values; ` +
+              (e.checkpoint
+                ? `restore checkpoint ${e.checkpoint} instead).`
+                : "no checkpoint was taken).")
+          )
+          .join(" ");
+      }
       if (entries.length === 0) {
-        return out([], "This session has no unreverted journal entries; nothing changed.");
+        const none = "This session has no revertable journal entries; nothing changed.";
+        return out([], skippedNote ? `${skippedNote} ${none}` : none);
       }
     }
 
     const loader = new NodeLoader(figma);
     const reverted: string[] = [];
-    const notes: string[] = [];
+    const notes: string[] = skippedNote ? [skippedNote] : [];
     for (const entry of entries) {
       let done: boolean;
       try {

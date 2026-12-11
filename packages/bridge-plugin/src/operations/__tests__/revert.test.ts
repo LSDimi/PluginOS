@@ -397,7 +397,7 @@ describe("revert never deletes human work inside a created node (Ruling 24)", ()
     adopt(frame, human);
     const out = await run("revert", {});
     expect(out.removed_created).toBe(0);
-    expect(out.skipped).toEqual([{ id: frame.id, reason: "changed by someone since" }]);
+    expect(out.skipped).toEqual([{ id: frame.id, reason: "holds nodes it did not create" }]);
     expect(frame.removed).toBe(false);
     expect(human.removed).toBe(false);
   });
@@ -455,7 +455,7 @@ describe("revert never deletes human work inside a created node (Ruling 24)", ()
     );
     const out = await run("revert", { entry: "s1/1" });
     expect(out.removed_created).toBe(0);
-    expect(out.skipped).toEqual([{ id: frame.id, reason: "changed by someone since" }]);
+    expect(out.skipped).toEqual([{ id: frame.id, reason: "holds nodes it did not create" }]);
     expect(frame.removed).toBe(false);
     expect(human.removed).toBe(false);
   });
@@ -543,3 +543,125 @@ function baseEntry(id: string, extra: Partial<JournalEntry> = {}): JournalEntry 
     ...extra,
   };
 }
+
+describe("revert: final fix wave", () => {
+  it("a created node kept for holding foreign nodes says so; a value change keeps the old reason", async () => {
+    const a = m.addNode("FRAME", { name: "A" });
+    const b = m.addNode("FRAME", { name: "B" });
+    adopt(a, m.addNode("TEXT", { name: "human" }));
+    createJournalStore(m.figma).save(
+      baseEntry("s1/1", {
+        created: [a.id, b.id],
+        createdSubtree: [],
+        nodes: [
+          { id: a.id, before: {}, after: { name: "A" } },
+          { id: b.id, before: {}, after: { name: "B" } },
+        ],
+      })
+    );
+    b.name = "B (edited)";
+    const out = await run("revert", { entry: "s1/1" });
+    expect(out.skipped).toEqual(
+      expect.arrayContaining([
+        { id: a.id, reason: "holds nodes it did not create" },
+        { id: b.id, reason: "changed by someone since" },
+      ])
+    );
+    expect(out.skipped).toHaveLength(2);
+  });
+
+  it("a copied child whose clone was kept gets the normal restore rule, not silence", async () => {
+    // clone_node-like entry: clone C created with copied child K (createdSubtree);
+    // the op then renamed K. Someone renamed C, so C is kept: K must be restored.
+    const c = m.addNode("FRAME", { name: "C" });
+    const k = m.addNode("RECTANGLE", { name: "K2" });
+    adopt(c, k);
+    createJournalStore(m.figma).save(
+      baseEntry("s1/1", {
+        created: [c.id],
+        createdSubtree: [k.id],
+        nodes: [
+          { id: c.id, before: {}, after: { name: "C" } },
+          { id: k.id, before: { name: "K" }, after: { name: "K2" } },
+        ],
+      })
+    );
+    c.name = "C (edited)";
+    const out = await run("revert", { entry: "s1/1" });
+    expect(c.removed).toBe(false);
+    expect(k.name).toBe("K");
+    expect(out.restored).toBe(1);
+    expect(out.skipped).toEqual([{ id: c.id, reason: "changed by someone since" }]);
+  });
+
+  it("a copied child changed since, inside a kept clone, is reported as skipped", async () => {
+    const c = m.addNode("FRAME", { name: "C" });
+    const k = m.addNode("RECTANGLE", { name: "K2" });
+    adopt(c, k);
+    createJournalStore(m.figma).save(
+      baseEntry("s1/1", {
+        created: [c.id],
+        createdSubtree: [k.id],
+        nodes: [
+          { id: c.id, before: {}, after: { name: "C" } },
+          { id: k.id, before: { name: "K" }, after: { name: "K2" } },
+        ],
+      })
+    );
+    c.name = "C (edited)";
+    k.name = "K (human)";
+    const out = await run("revert", { entry: "s1/1" });
+    expect(k.name).toBe("K (human)");
+    expect(out.skipped).toEqual(
+      expect.arrayContaining([
+        { id: c.id, reason: "changed by someone since" },
+        { id: k.id, reason: "changed by someone since" },
+      ])
+    );
+  });
+
+  it("a copied child removed with its reverted clone is not reported", async () => {
+    const c = m.addNode("FRAME", { name: "C" });
+    const k = m.addNode("RECTANGLE", { name: "K2" });
+    adopt(c, k);
+    createJournalStore(m.figma).save(
+      baseEntry("s1/1", {
+        created: [c.id],
+        createdSubtree: [k.id],
+        nodes: [
+          { id: c.id, before: {}, after: { name: "C" } },
+          { id: k.id, before: { name: "K" }, after: { name: "K2" } },
+        ],
+      })
+    );
+    const out = await run("revert", { entry: "s1/1" });
+    expect(c.removed).toBe(true);
+    expect(out.removed_created).toBe(1);
+    expect(out.skipped).toEqual([]);
+    expect(out.restored).toBe(0);
+  });
+
+  it("last: N skips truncated entries and says so, so the default revert cannot stick", async () => {
+    const [node] = rects(1);
+    await run("set_fills", { node_ids: [node.id], color: "#FF0000" });
+    createJournalStore(m.figma).save(
+      baseEntry("s1/2", {
+        checkpoint: "PluginOS · Claude · rename_layers",
+        truncated: true,
+        nodes: [{ id: "1:99", before: {}, after: {} }],
+      })
+    );
+    const out = await run("revert", {});
+    expect(out.reverted).toEqual(["s1/1"]);
+    expect(node.fills).toEqual(WHITE);
+    expect(out._note).toContain("s1/2");
+    expect(out._note).toContain("PluginOS · Claude · rename_layers");
+  });
+
+  it("last: N with only truncated entries changes nothing and names them", async () => {
+    createJournalStore(m.figma).save(baseEntry("s1/1", { truncated: true }));
+    const out = await run("revert", {});
+    expect(out.reverted).toEqual([]);
+    expect(out._note).toContain("s1/1");
+  });
+});
