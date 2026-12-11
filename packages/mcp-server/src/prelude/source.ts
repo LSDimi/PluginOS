@@ -126,6 +126,24 @@ var PluginOS = (function(){
     if (typeof __pluginosProgress === 'function') __pluginosProgress(done, total, message);
   };
 
+  // Pages are lazy in Figma: load them with loadAsync (never loadAllPagesAsync).
+  P.allPages = async () => {
+    var pages = figma.root.children;
+    for (var i = 0; i < pages.length; i++) await pages[i].loadAsync();
+    return pages;
+  };
+  P.pageByName = async (name) => {
+    var want = String(name).toLowerCase();
+    var pages = figma.root.children;
+    for (var i = 0; i < pages.length; i++) {
+      if (String(pages[i].name).toLowerCase() === want) {
+        await pages[i].loadAsync();
+        return pages[i];
+      }
+    }
+    return null;
+  };
+
   globalThis.PluginOS = P;
   return P;
 })();

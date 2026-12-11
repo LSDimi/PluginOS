@@ -21,3 +21,4 @@ import "./reveal";
 import "./checkpoint";
 import "./journal-ops";
 import "./screenshot";
+import "./overview";

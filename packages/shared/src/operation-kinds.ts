@@ -26,6 +26,7 @@ export const READ_ONLY_OPS: ReadonlySet<string> = new Set([
   "reveal",
   "screenshot",
   "journal",
+  "overview",
 ]);
 
 /** Ops that change the file (some only when `dry_run` is false, see DRY_RUN_OPS). */

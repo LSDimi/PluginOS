@@ -60,7 +60,8 @@ export interface ServerOptions {
 export const PLAN_HINT = "Review, then run_operation({ plan_id }) to apply.";
 
 /** Errors that start with one of these codes reach the agent with the code first. */
-const LEADING_CODE = /^(PLAN_STALE|PLUGINOS_FOCUS_GUARD|PLUGINOS_READ_ONLY)\b/;
+const LEADING_CODE =
+  /^(PLAN_STALE|PLUGINOS_FOCUS_GUARD|PLUGINOS_READ_ONLY|PLUGINOS_PAGE_NOT_LOADED)\b/;
 
 /** How to get a bridge plugin that advertises SAFE_WRITES_FEATURE (Ruling 31). */
 export const UPDATE_PLUGIN_TEXT =

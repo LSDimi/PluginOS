@@ -48,6 +48,17 @@ export function handleCancelMessage(msg: any): boolean {
   return true;
 }
 
+const PAGE_NOT_LOADED_RE = /has not been explicitly loaded|loadAsync\(\)/;
+const PAGE_NOT_LOADED_TEXT =
+  "PLUGINOS_PAGE_NOT_LOADED: that page isn't loaded yet. Call 'await page.loadAsync()' first, or use 'await PluginOS.pageByName(name)' / 'await PluginOS.allPages()'.";
+
+/** Figma's raw "page not loaded" errors become one actionable code. */
+function rewritePageError(message: string): string {
+  return PAGE_NOT_LOADED_RE.test(message) && !message.startsWith("PLUGINOS_")
+    ? PAGE_NOT_LOADED_TEXT
+    : message;
+}
+
 /** The `execute` message: sandboxed, focus-guarded, journaled, checkpointed. */
 export async function handleExecuteMessage(
   msg: any,
@@ -96,7 +107,8 @@ export async function handleExecuteMessage(
     if (req.isCancelled()) meta.cancelled = true;
     return { id, success: true, result: out.value, meta };
   } catch (err) {
-    return { id, success: false, error: err instanceof Error ? err.message : String(err) };
+    const message = err instanceof Error ? err.message : String(err);
+    return { id, success: false, error: rewritePageError(message) };
   } finally {
     req.end();
   }
