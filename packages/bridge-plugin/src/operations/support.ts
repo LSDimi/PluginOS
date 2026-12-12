@@ -58,3 +58,48 @@ export function hasApi(obj: unknown, ...path: string[]): boolean {
   }
   return true;
 }
+
+/**
+ * A read-back `variableWidthStrokeProperties` value made writable. Figma reads
+ * a preset as `{widthProfile, variableWidthPoints}` but only accepts points with
+ * `widthProfile: "CUSTOM"` ("Unrecognized key" otherwise), and never `null`.
+ * Returns null when there is nothing writable (the caller then skips the write).
+ */
+export function writableVariableWidth(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  if (v.widthProfile === "CUSTOM" || !("variableWidthPoints" in v)) return v;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(v)) if (k !== "variableWidthPoints") out[k] = v[k];
+  return out;
+}
+
+export type Raced<T> = { ok: true; value: T } | { ok: false; timedOut: boolean; error?: unknown };
+
+/**
+ * Race a Figma call that can hang (some APIs never resolve in some accounts)
+ * against a timeout; never throws.
+ */
+export function raceWithTimeout<T>(call: () => Promise<T> | T, ms: number): Promise<Raced<T>> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, timedOut: true }), ms);
+    let p: Promise<T>;
+    try {
+      p = Promise.resolve(call());
+    } catch (error) {
+      clearTimeout(timer);
+      resolve({ ok: false, timedOut: false, error });
+      return;
+    }
+    p.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve({ ok: true, value });
+      },
+      (error) => {
+        clearTimeout(timer);
+        resolve({ ok: false, timedOut: false, error });
+      }
+    );
+  });
+}

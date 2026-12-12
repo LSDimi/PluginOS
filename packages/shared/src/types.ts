@@ -42,6 +42,7 @@ export const JOURNALED_PROPS = [
   "effects",
   "characters",
   "layoutMode",
+  "layoutWrap",
   "primaryAxisSizingMode",
   "counterAxisSizingMode",
   "itemSpacing",

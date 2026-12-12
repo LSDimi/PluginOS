@@ -194,7 +194,7 @@ var PluginOS = (function(){
         repeatType: radial ? 'RADIAL' : 'LINEAR',
         count: opts.count == null ? 3 : opts.count,
         unitType: 'PIXELS',
-        offset: opts.spacing == null ? 24 : opts.spacing,
+        offset: opts.spacing == null ? (radial ? 100 : 16) : opts.spacing,
       };
       if (!radial) mod.axis = 'HORIZONTAL';
       var first = nodes[0];

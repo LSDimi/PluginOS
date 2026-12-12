@@ -110,6 +110,8 @@ describe("PluginOS.draw", () => {
       repeatType: "LINEAR",
       axis: "HORIZONTAL",
       count: 3,
+      // Same default as the create_repeat op (M5).
+      offset: 16,
     });
   });
 

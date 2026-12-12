@@ -9,7 +9,7 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 - **Saved recipes.** `save_recipe`, `list_recipes` and `delete_recipe` keep reusable code in the daemon's state directory; run one with `run_operation({ name, params })` (category `custom`). Built-in names, path characters and lint errors are rejected; params reach the code as JSON data.
 - **Exported files.** An op result can carry `_file`; the daemon writes it under its exports directory and returns `file: { path, bytes, mimeType }` (used by `export_motion`).
 - **Typings.** `@figma/plugin-typings` 1.143.0.
-- **Journal fixes.** Mixed corner radius and stroke weights revert correctly, writes the journal cannot capture are reported as `notJournaled`, and grid and effect-style writes restore in a safe order (grid counts are not restored on a frame that was not a grid).
+- **Journal fixes.** Mixed corner radius and stroke weights revert correctly, writes the journal cannot capture are reported as `notJournaled`, and grid and effect-style writes restore in a safe order (grid counts are not restored on a frame that was not a grid). `layoutWrap` is now journaled, so reverting a write that dropped an auto-layout's WRAP (in an op or `execute_figma`) restores it.
 - **`revert` never undoes by surprise.** When one of the last N journal entries is too large to revert, `revert` (default `last: 1`) now changes nothing and returns `entry_not_revertable`, naming the checkpoint to restore. Previously it skipped that entry and undid an older one. Pass `entry: <id>` to undo an older write on purpose.
 
 ## 1.0.0-beta.4 — 2026-12-11

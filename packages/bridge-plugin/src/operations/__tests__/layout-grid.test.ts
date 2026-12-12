@@ -405,6 +405,88 @@ describe("convert_to_grid hardening", () => {
   });
 });
 
+describe("convert_to_grid live wrap and rollback", () => {
+  /**
+   * A HORIZONTAL + WRAP frame modelled on live Figma: leaving HORIZONTAL drops
+   * WRAP to NO_WRAP, and WRAP can only be set on a HORIZONTAL frame.
+   */
+  function wrapFrame(): MockNode {
+    const f = m.addNode("FRAME", { itemSpacing: 16, counterAxisSpacing: 24 });
+    modelRealGrid(f);
+    const mode = Object.getOwnPropertyDescriptor(f, "layoutMode")!;
+    let wrap = "NO_WRAP";
+    Object.defineProperty(f, "layoutMode", {
+      configurable: true,
+      enumerable: true,
+      get: () => mode.get!(),
+      set: (v: string) => {
+        if (v !== "HORIZONTAL") wrap = "NO_WRAP";
+        mode.set!(v);
+      },
+    });
+    Object.defineProperty(f, "layoutWrap", {
+      configurable: true,
+      enumerable: true,
+      get: () => wrap,
+      set: (v: string) => {
+        if (v === "WRAP" && mode.get!() !== "HORIZONTAL") {
+          throw new Error("layoutWrap WRAP needs a HORIZONTAL frame");
+        }
+        wrap = v;
+      },
+    });
+    f.layoutMode = "HORIZONTAL";
+    f.layoutWrap = "WRAP";
+    place(f, [
+      [0, 0],
+      [96, 0],
+      [192, 0],
+      [288, 0],
+      [384, 0],
+    ]);
+    return f;
+  }
+
+  it("uses counterAxisSpacing for the row gap and revert restores WRAP", async () => {
+    const f = wrapFrame();
+    const out = await run("convert_to_grid", { node_id: f.id, columns: 2 });
+    expect(out).toMatchObject({ rows: 3, columns: 2 });
+    expect([f.gridRowGap, f.gridColumnGap]).toEqual([24, 16]);
+    expect(f.layoutWrap).toBe("NO_WRAP");
+    const rev = await run("revert", {});
+    expect(rev.manual ?? []).toEqual([]);
+    expect([f.layoutMode, f.layoutWrap]).toEqual(["HORIZONTAL", "WRAP"]);
+  });
+
+  it("a frame that does not wrap keeps itemSpacing as the row gap (counterAxisSpacing reads 0)", async () => {
+    const f = wrapFrame();
+    f.layoutWrap = "NO_WRAP";
+    (f as any).counterAxisSpacing = 0;
+    await run("convert_to_grid", { node_id: f.id, columns: 2 });
+    expect([f.gridRowGap, f.gridColumnGap]).toEqual([16, 16]);
+  });
+
+  it("rollback restores layoutMode and gaps and never writes counts to a non-GRID frame", async () => {
+    const f = twoByTwo();
+    (f as any).gridRowGap = 4;
+    let colGap = 6;
+    Object.defineProperty(f, "gridColumnGap", {
+      configurable: true,
+      enumerable: true,
+      get: () => colGap,
+      set: (v: number) => {
+        if (v !== 6) throw new Error("boom");
+        colGap = v;
+      },
+    });
+    const out = await run("convert_to_grid", { node_id: f.id });
+    expect(out.error).toBe("unsupported");
+    expect(typeof out._hint).toBe("string");
+    expect(f.layoutMode).toBe("NONE");
+    expect([f.gridRowGap, f.gridColumnGap]).toEqual([4, 6]);
+  });
+});
+
 describe("audit totals", () => {
   it("reports numeric totals", async () => {
     twoByTwo();

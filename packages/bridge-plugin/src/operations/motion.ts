@@ -217,11 +217,8 @@ function readMotion(node: any): MotionInfo {
       note(kf.easing);
     }
   }
-  const timelines: any[] = Array.isArray(node.timelines) ? node.timelines : [];
-  for (const t of timelines) {
-    const end = (t.duration || 0) * 1000;
-    if (end > durationMs) durationMs = end;
-  }
+  // Not node.timelines: Figma reports a default 2 s timeline on every node,
+  // animated or not, so it says nothing about this node's animation.
   return {
     styles: styles.length,
     tracks: tracks.length,
@@ -374,7 +371,7 @@ function applyFailure(err: unknown, updated: number) {
     error: "apply_failed" as const,
     reason: errorMessage(err),
     updated,
-    _hint: `Figma rejected the style after ${updated} layer(s) were changed. Restore the checkpoint to undo them, and avoid top-level frames.`,
+    _hint: `Figma rejected the style after ${updated} layer(s) were changed. Restore the checkpoint to undo them.`,
   };
 }
 
@@ -497,7 +494,7 @@ registerOperation({
       },
       duration_ms: { type: "number", required: false, description: "Duration per layer in ms." },
     },
-    returns: "{ updated, step_ms } | { error, _hint }",
+    returns: "{ updated, step_ms, styleId } | { error, _hint }",
   },
   async plan(ctx: OperationContext) {
     if (motionMissing(ctx.figma, true)) {
@@ -551,7 +548,7 @@ registerOperation({
           return applyFailure(err, 0);
         }
         figma.commitUndo();
-        return { updated: 1, step_ms: step };
+        return { updated: 1, step_ms: step, styleId: textStyle.styleId };
       }
     }
     const style = findStyle(styles, key);
@@ -570,7 +567,7 @@ registerOperation({
       return applyFailure(err, done);
     }
     figma.commitUndo();
-    return { updated: nodes.length, step_ms: step };
+    return { updated: nodes.length, step_ms: step, styleId: style.styleId };
   },
 });
 
@@ -671,7 +668,7 @@ registerOperation({
         error: "keyframes_rejected",
         reason: errorMessage(err),
         _hint:
-          "Figma rejected the track: check the field fits this layer and is not on a top-level frame.",
+          "Figma rejected the track: check the field fits this layer and the values are in range (PATH_TRIM values are at most 1).",
       };
     }
     figma.commitUndo();
@@ -694,12 +691,6 @@ function safeFileName(name: string): string {
     out += c < 32 || '\\/:*?"<>|'.indexOf(name.charAt(i)) !== -1 ? "_" : name.charAt(i);
   }
   return out;
-}
-
-function hasTimeline(node: any): boolean {
-  const ts: any[] = Array.isArray(node.timelines) ? node.timelines : [];
-  for (const t of ts) if (t && t.duration > 0) return true;
-  return false;
 }
 
 /** Animation usually sits on children: true when any descendant has styles or tracks. */
@@ -735,7 +726,12 @@ registerOperation({
     params: {
       node_id: { type: "string", required: true, description: "Top-level animated frame." },
       format: { type: "string", required: false, description: "'mp4' (default), 'gif' or 'webm'." },
-      fps: { type: "number", required: false, description: "12, 24 (default), 30 or 60." },
+      fps: {
+        type: "number",
+        required: false,
+        description:
+          "mp4/webm: 12, 24 (default), 30 or 60. gif: 8, 12, 15, 24 or 30 (60 becomes 30).",
+      },
       quality: {
         type: "string",
         required: false,
@@ -761,8 +757,15 @@ registerOperation({
     const format = FORMATS[formatKey];
     if (!format) return invalid("format", `unknown format: ${formatKey}`, "Use mp4, gif or webm.");
     const fps = p.fps === undefined || p.fps === null ? 24 : p.fps;
-    if (fps !== 12 && fps !== 24 && fps !== 30 && fps !== 60) {
-      return invalid("fps", `unsupported fps: ${String(fps)}`, "Use 12, 24, 30 or 60.");
+    const isGif = format.figma === "GIF";
+    // GIF takes 8, 12, 15, 24 or 30 (60 is mapped to 30); MP4/WebM take 12, 24, 30 or 60.
+    const allowed = isGif ? [8, 12, 15, 24, 30, 60] : [12, 24, 30, 60];
+    if (typeof fps !== "number" || allowed.indexOf(fps) === -1) {
+      return invalid(
+        "fps",
+        `unsupported fps: ${String(fps)}`,
+        isGif ? "For gif use 8, 12, 15, 24 or 30." : "Use 12, 24, 30 or 60."
+      );
     }
     const quality = p.quality === undefined || p.quality === null ? "MEDIUM" : p.quality;
     if (quality !== "LOW" && quality !== "MEDIUM" && quality !== "HIGH") {
@@ -811,7 +814,7 @@ registerOperation({
       if (isNotSupportedError(err)) return unsupported(NOT_ENABLED);
       throw err;
     }
-    if (!isAnimated(info) && !hasTimeline(node) && !hasAnimatedDescendant(node)) {
+    if (!isAnimated(info) && !hasAnimatedDescendant(node)) {
       return {
         error: "not_animated",
         _hint: "The frame has no animation. Add one with apply_animation_style or set_keyframes.",
@@ -826,13 +829,20 @@ registerOperation({
         ? { type: "WIDTH" as const, value: side }
         : { type: "HEIGHT" as const, value: side };
     const settings: any = { format: format.figma, constraint };
-    settings.fps = format.figma === "GIF" && fps === 60 ? 30 : fps;
-    if (format.figma !== "GIF") settings.quality = quality;
+    settings.fps = isGif && fps === 60 ? 30 : fps;
+    if (!isGif) settings.quality = quality;
     let bytes: Uint8Array;
     try {
       bytes = await node.exportAsync(settings);
     } catch (err) {
       if (isNotSupportedError(err)) return unsupported(NOT_ENABLED);
+      if (/cannot export node as video/i.test(errorMessage(err))) {
+        return {
+          error: "not_animated",
+          _hint:
+            "Figma found no animation to export. Add one with apply_animation_style or set_keyframes.",
+        };
+      }
       return {
         error: "export_failed",
         reason: errorMessage(err),

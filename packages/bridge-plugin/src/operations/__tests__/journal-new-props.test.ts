@@ -24,8 +24,9 @@ const CHANGES: Array<{ prop: JournaledProp; before: unknown; after: unknown }> =
   },
   {
     prop: "variableWidthStrokeProperties",
-    before: { variableWidthPoints: [{ position: 0, width: 1 }] },
-    after: { variableWidthPoints: [{ position: 0, width: 3 }] },
+    // Live shape: only a CUSTOM profile carries writable points.
+    before: { widthProfile: "CUSTOM", variableWidthPoints: [{ position: 0, width: 1 }] },
+    after: { widthProfile: "CUSTOM", variableWidthPoints: [{ position: 0, width: 3 }] },
   },
   { prop: "gridRowCount", before: 2, after: 5 },
   { prop: "gridColumnCount", before: 3, after: 6 },

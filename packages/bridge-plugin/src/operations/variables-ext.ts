@@ -3,9 +3,11 @@ import { withHint } from "@pluginos/shared";
 import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
 import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
-import { hasApi } from "./support";
+import { hasApi, raceWithTimeout } from "./support";
 
 const MAX_OVERRIDES = 50;
+/** The team library call can hang forever in some accounts; give up after this. */
+const TEAM_LIBRARY_TIMEOUT_MS = 8000;
 
 const SCAN_PARAMS = {
   scope: {
@@ -176,7 +178,7 @@ registerOperation({
     defaultScope: "selection",
     params: { ...SCAN_PARAMS },
     returns:
-      "{ bound_library, bound_local, unbound, by_library: Array<{library, uses}>, summary, partial?, scanned?, total?, next_offset? }",
+      "{ bound_library, bound_local, unbound, by_library: Array<{library, uses}>, summary, partial?, scanned?, total?, next_offset?, _hint? }",
   },
   async execute(ctx: OperationContext) {
     const figma = ctx.figma as any;
@@ -213,14 +215,24 @@ registerOperation({
       scanOptions(ctx)
     );
 
-    // Name libraries: collection key -> libraryName when the team library is readable.
+    // Name libraries: collection key -> libraryName when the team library is
+    // readable. The call can hang forever in some accounts, so it is raced;
+    // on timeout or error the collection keys stand in for the names.
     const libNames = new Map<string, string>();
-    if (hasApi(figma, "teamLibrary", "getAvailableLibraryVariableCollectionsAsync")) {
-      try {
-        const libs: any[] = await figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync();
-        for (const l of libs) libNames.set(l.key, l.libraryName ?? l.name);
-      } catch {
-        // Not readable: fall back to collection keys.
+    let namesHint: string | undefined;
+    if (
+      libraryUses.size > 0 &&
+      hasApi(figma, "teamLibrary", "getAvailableLibraryVariableCollectionsAsync")
+    ) {
+      const res = await raceWithTimeout<any[]>(
+        () => figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync(),
+        TEAM_LIBRARY_TIMEOUT_MS
+      );
+      if (res.ok && Array.isArray(res.value)) {
+        for (const l of res.value) libNames.set(l.key, l.libraryName ?? l.name);
+      } else if (!res.ok && res.timedOut) {
+        namesHint =
+          "Figma did not return the team library in time, so library names are shown as collection keys.";
       }
     }
     const byLibrary = new Map<string, number>();
@@ -247,6 +259,6 @@ registerOperation({
       summary: `Scanned ${scan.scanned} of ${ctx.nodes.length} nodes: ${boundLibrary} library bindings, ${boundLocal} local bindings, ${unbound} raw values (fills, strokes, spacing, radius).`,
       ...partialFields(scan),
     };
-    return withHint(result, undefined, ["find_non_style_colors", "audit_theme_overrides"]);
+    return withHint(result, namesHint, ["find_non_style_colors", "audit_theme_overrides"]);
   },
 });

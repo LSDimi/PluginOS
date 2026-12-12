@@ -28,7 +28,8 @@ function animated(props: Record<string, unknown> = {}): MockNode {
     name: "Hero",
     animationStyles: [],
     manualKeyframeTracks: {},
-    timelines: [],
+    // Live Figma: every node, animated or not, reports a default 2 s timeline.
+    timelines: [{ id: "tl", duration: 2 }],
     applyAnimationStyle: vi.fn(() => "applied"),
     applyManualKeyframeTrack: vi.fn(),
     ...props,
@@ -167,6 +168,22 @@ describe("audit_motion / lint_motion", () => {
     expect(r.counts.unbound_easing).toBe(0);
   });
 
+  it("a 0.5 s style reads 500 ms despite the default 2 s timeline", async () => {
+    const n = animated({
+      animationStyles: [{ type: "FIGMA", id: "a", name: "x", duration: 0.5, timelineOffset: 0 }],
+    });
+    const r = await run("audit_motion", { node_ids: [n.id] });
+    expect(r.animated_nodes[0].duration_ms).toBe(500);
+    const lint = await run("lint_motion", { node_ids: [n.id] });
+    expect(lint.issues.map((i: any) => i.rule)).not.toContain("duration_over_max");
+  });
+
+  it("a node with only the default timeline is not animated", async () => {
+    const plain = animated({ name: "Plain" });
+    const r = await run("audit_motion", { node_ids: [plain.id] });
+    expect(r.animated_nodes).toHaveLength(0);
+  });
+
   it("lint_motion flags a 1500 ms animation as duration_over_max", async () => {
     const n = animated({
       animationStyles: [{ type: "FIGMA", id: "a", name: "x", duration: 1.5, timelineOffset: 0 }],
@@ -247,6 +264,8 @@ describe("apply_animation_style", () => {
     expect((out as any).result.updated).toBe(1);
     expect((out as any).result.journal_entry).toBeUndefined();
     expect(m.checkpoints).toHaveLength(1);
+    // M1: with no journal entry, the result names the checkpoint to restore from.
+    expect((out as any).result.checkpoint).toBe(m.checkpoints[0].title);
   });
 });
 
@@ -260,7 +279,7 @@ describe("create_stagger", () => {
       style: "opacity",
       step_ms: 100,
     });
-    expect(r).toEqual({ updated: 3, step_ms: 100 });
+    expect(r).toEqual({ updated: 3, step_ms: 100, styleId: "S:opacity" });
     const offsets = nodes.map(
       (x) => (x.applyAnimationStyle as any).mock.calls[0][1].timelineOffset
     );
@@ -279,6 +298,8 @@ describe("create_stagger", () => {
     const r = await run("create_stagger", { node_ids: [t.id], style: "opacity" });
     expect((t.applyAnimationStyle as any).mock.calls[0][0]).toBe("S:text");
     expect(r.updated).toBe(1);
+    // M6: say which style was applied instead of the requested one.
+    expect(r.styleId).toBe("S:text");
   });
 
   it("26 node_ids return a plan", async () => {
@@ -377,6 +398,20 @@ describe("export_motion", () => {
     expect(w._file).toMatchObject({ mimeType: "video/webm", name: "Hero.webm" });
   });
 
+  it("gif accepts 8 and 15 fps (live GIF rates); mp4 rejects them", async () => {
+    const n = topFrame();
+    for (const fps of [8, 12, 15, 24, 30]) {
+      const g = await run("export_motion", { node_id: n.id, format: "gif", fps });
+      expect(g.error, String(fps)).toBeUndefined();
+    }
+    const calls = (n.exportAsync as any).mock.calls.map((c: any[]) => c[0].fps);
+    expect(calls).toEqual([8, 12, 15, 24, 30]);
+    const bad = await run("export_motion", { node_id: n.id, format: "mp4", fps: 15 });
+    expect(bad.error).toBe("invalid_param");
+    const badGif = await run("export_motion", { node_id: n.id, format: "gif", fps: 10 });
+    expect(badGif.error).toBe("invalid_param");
+  });
+
   it("keeps the file name free of path characters", async () => {
     const n = topFrame();
     n.name = "a/b\\c";
@@ -418,6 +453,14 @@ describe("export_motion", () => {
     expect(r._file).toBeUndefined();
   });
 
+  it("Figma's 'Cannot export node as video' maps to not_animated", async () => {
+    const n = topFrame();
+    (n.exportAsync as any).mockRejectedValue(new Error("Cannot export node as video"));
+    const r = await run("export_motion", { node_id: n.id });
+    expect(r.error).toBe("not_animated");
+    expect(typeof r._hint).toBe("string");
+  });
+
   it("a rejected export is a coded export_failed", async () => {
     const n = topFrame();
     (n.exportAsync as any).mockRejectedValue(new Error("boom"));
@@ -438,10 +481,12 @@ describe("review fixes", () => {
     });
   }
 
-  it("export_motion: empty frame with timeline duration exports", async () => {
+  it("export_motion: a static frame with only the default 2 s timeline is not_animated", async () => {
     const n = topFrame({ timelines: [{ id: "t", duration: 2 }] });
     const r = await run("export_motion", { node_id: n.id });
-    expect(r._file.mimeType).toBe("video/mp4");
+    expect(r.error).toBe("not_animated");
+    expect(typeof r._hint).toBe("string");
+    expect(n.exportAsync).not.toHaveBeenCalled();
   });
 
   it("export_motion: animated child makes the frame exportable", async () => {
@@ -455,7 +500,9 @@ describe("review fixes", () => {
   });
 
   it("export_motion: reports progress and honours cancel", async () => {
-    const n = topFrame({ timelines: [{ id: "t", duration: 2 }] });
+    const n = topFrame({
+      animationStyles: [{ type: "FIGMA", id: "a", name: "x", duration: 0.5, timelineOffset: 0 }],
+    });
     const progress = vi.fn();
     await run("export_motion", { node_id: n.id }, { progress });
     expect(progress.mock.calls[0]).toEqual([0, 2, "Rendering animation"]);

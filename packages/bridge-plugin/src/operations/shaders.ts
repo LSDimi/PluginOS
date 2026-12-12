@@ -4,38 +4,16 @@ import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
 import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
 import { nodesFromIds, planOver } from "./plan-util";
-import { hasApi, parseJsonParam, unsupported } from "./support";
+import { hasApi, parseJsonParam, raceWithTimeout, unsupported, type Raced } from "./support";
 
 /** How long to wait for Figma's shader API, which can hang in some accounts. */
 const SHADER_API_TIMEOUT_MS = 8000;
 const TIMEOUT_REASON = "Figma did not return the shader list in time";
 const MAX_NODES_PER_SHADER = 20;
 
-type Raced<T> = { ok: true; value: T } | { ok: false; timedOut: boolean; error?: unknown };
-
 /** Race a Figma shader call against the timeout; never throws. */
 function raceShaderCall<T>(call: () => Promise<T>): Promise<Raced<T>> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve({ ok: false, timedOut: true }), SHADER_API_TIMEOUT_MS);
-    let p: Promise<T>;
-    try {
-      p = Promise.resolve(call());
-    } catch (error) {
-      clearTimeout(timer);
-      resolve({ ok: false, timedOut: false, error });
-      return;
-    }
-    p.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve({ ok: true, value });
-      },
-      (error) => {
-        clearTimeout(timer);
-        resolve({ ok: false, timedOut: false, error });
-      }
-    );
-  });
+  return raceWithTimeout(call, SHADER_API_TIMEOUT_MS);
 }
 
 function errorMessage(error: unknown): string {
@@ -317,10 +295,12 @@ registerOperation({
       start: START_PARAM,
     },
     returns:
-      "{ shaders: Array<{id, name?, uses, nodes: string[] (max 20)}>, total_uses, summary, partial?, scanned?, total?, next_offset? }",
+      "{ shaders: Array<{id, uses, nodes: string[] (max 20)}>, total_uses, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
-    const tally = new Map<string, { id: string; name?: string; uses: number; nodes: string[] }>();
+    // Shader effects/paints carry only id and properties (no name): match ids to
+    // list_shaders for names.
+    const tally = new Map<string, { id: string; uses: number; nodes: string[] }>();
     let totalUses = 0;
 
     const scan = await budgetedScan(
@@ -335,7 +315,6 @@ registerOperation({
             let entry = tally.get(id);
             if (!entry) {
               entry = { id, uses: 0, nodes: [] };
-              if (typeof item.name === "string") entry.name = item.name;
               tally.set(id, entry);
             }
             entry.uses++;

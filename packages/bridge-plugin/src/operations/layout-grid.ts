@@ -148,6 +148,7 @@ registerOperation({
 // --- convert_to_grid ---
 const CONVERT_TOUCHES = [
   "layoutMode",
+  "layoutWrap",
   "gridRowCount",
   "gridColumnCount",
   "gridRowGap",
@@ -208,7 +209,17 @@ registerOperation({
     } else if (rows < 1) {
       rows = Math.ceil(children.length / columns);
     }
-    let rowGap = derived ? derived.rowGap : Number(node.itemSpacing) || 0;
+    // A wrapping frame keeps its row gap in counterAxisSpacing. Any other frame
+    // reads 0 there (live Figma), so only a WRAP frame uses it.
+    const counterGap =
+      node.layoutWrap === "WRAP" && typeof node.counterAxisSpacing === "number"
+        ? node.counterAxisSpacing
+        : undefined;
+    let rowGap = derived
+      ? derived.rowGap
+      : counterGap !== undefined
+        ? counterGap
+        : Number(node.itemSpacing) || 0;
     let columnGap = derived ? derived.columnGap : Number(node.itemSpacing) || 0;
     if (typeof params.gap === "number") {
       rowGap = params.gap;
@@ -217,9 +228,14 @@ registerOperation({
     const journal = ctx.journal;
     const props = ["gridRowCount", "gridColumnCount", "gridRowGap", "gridColumnGap"];
     const prior: Record<string, unknown> = { layoutMode: node.layoutMode };
+    // Leaving HORIZONTAL drops WRAP and the GRID round trip does not bring it
+    // back. Only WRAP is recorded: NO_WRAP is what any other frame reads anyway.
+    const hasWrap = "layoutWrap" in node && node.layoutWrap === "WRAP";
+    if (hasWrap) prior.layoutWrap = node.layoutWrap;
     // Journal every prop before layoutMode flips: the flip can reset the grid props.
     if (journal) {
       journal.before(node, "layoutMode");
+      if (hasWrap) journal.before(node, "layoutWrap");
       for (const p of props) journal.before(node, p as any);
     }
     for (const p of props) prior[p] = node[p];
@@ -230,12 +246,19 @@ registerOperation({
       node.gridRowGap = rowGap;
       node.gridColumnGap = columnGap;
     } catch (err) {
-      try {
-        node.layoutMode = prior.layoutMode;
-        for (const p of props) node[p] = prior[p];
-      } catch {
-        // best effort: the frame keeps whatever the failed write left
-      }
+      // Best effort, one prop at a time. layoutMode first; counts exist only on
+      // a GRID frame (writing them elsewhere throws), and the frame was not GRID.
+      const restore = (p: string) => {
+        try {
+          node[p] = prior[p];
+        } catch {
+          // the frame keeps whatever the failed write left
+        }
+      };
+      restore("layoutMode");
+      if (hasWrap) restore("layoutWrap");
+      restore("gridRowGap");
+      restore("gridColumnGap");
       return unsupported(
         "this frame cannot become a grid (" +
           (err instanceof Error ? err.message : String(err)) +

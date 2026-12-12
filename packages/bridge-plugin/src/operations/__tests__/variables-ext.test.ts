@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { installMockFigma, type MockFigma } from "../../__tests__/helpers/mock-figma";
 import { dispatchRunOperation } from "../../dispatch";
 import "../index"; // self-register all ops
@@ -127,6 +127,36 @@ describe("library_variable_coverage", () => {
     const out = await run("library_variable_coverage", { node_ids: [a.id] });
     expect(out.bound_library).toBe(1);
     expect(out.by_library).toEqual([{ library: "k-lib", uses: 1 }]);
+  });
+
+  describe("when the team library never answers (live)", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("returns within 8000 ms with collection keys and a _hint", async () => {
+      installVariables(
+        [{ id: "cr", name: "Colors", key: "k-lib", remote: true }],
+        [{ id: "v-remote", name: "blue", remote: true, variableCollectionId: "cr" }]
+      );
+      m.figma.teamLibrary = {
+        getAvailableLibraryVariableCollectionsAsync: () => new Promise(() => {}),
+      };
+      const a = m.addNode("FRAME", {
+        fills: [],
+        boundVariables: { itemSpacing: { type: "VARIABLE_ALIAS", id: "v-remote" } },
+      });
+      let settled = false;
+      const pending = run("library_variable_coverage", { node_ids: [a.id] }).then((r) => {
+        settled = true;
+        return r;
+      });
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(settled).toBe(true);
+      const out = await pending;
+      expect(out.bound_library).toBe(1);
+      expect(out.by_library).toEqual([{ library: "k-lib", uses: 1 }]);
+      expect(out._hint).toMatch(/library names/i);
+    });
   });
 
   it("counts raw strokes, spacing and radius", async () => {

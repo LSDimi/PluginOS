@@ -14,7 +14,7 @@
 // loadAsync(); never figma.loadAllPagesAsync.
 import { COMPANION_PROPS, JOURNALED_PROPS, type JournaledProp } from "@pluginos/shared";
 import { registerOperation } from "./registry";
-import { ALL_EDITORS } from "./support";
+import { ALL_EDITORS, writableVariableWidth } from "./support";
 import type { OperationContext } from "./context";
 import {
   cloneValue,
@@ -129,6 +129,8 @@ function unchangedSince(node: any, after: Values, before: Values, mixed: unknown
 // effects it would otherwise overwrite.
 const RESTORE_ORDER = [
   "layoutMode",
+  // WRAP is only valid once layoutMode is HORIZONTAL again.
+  "layoutWrap",
   "gridRowCount",
   "gridColumnCount",
   "size",
@@ -197,6 +199,12 @@ async function restoreProp(figma: any, node: any, prop: string, before: Values):
   if (prop === "effectStyleId") {
     // Style ids cannot be assigned under dynamic-page access.
     await node.setEffectStyleIdAsync(value ?? "");
+    return;
+  }
+  if (prop === "variableWidthStrokeProperties") {
+    // The captured read carries preset points Figma will not take back.
+    const writable = writableVariableWidth(value);
+    if (writable) node[prop] = writable;
     return;
   }
   node[prop] = value;

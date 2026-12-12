@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { ALL_EDITORS, hasApi, parseJsonParam, unsupported } from "../support";
+import {
+  ALL_EDITORS,
+  hasApi,
+  parseJsonParam,
+  unsupported,
+  writableVariableWidth,
+} from "../support";
 
 describe("unsupported", () => {
   it("returns a coded error naming the reason in the hint", () => {
@@ -58,5 +64,20 @@ describe("hasApi", () => {
 describe("ALL_EDITORS", () => {
   it("lists the four editors PluginOS 1.0 supports", () => {
     expect(ALL_EDITORS).toEqual(["figma", "figjam", "slides", "buzz"]);
+  });
+});
+
+describe("writableVariableWidth", () => {
+  it("strips points from a preset, keeps them for CUSTOM, and never yields null as a value", () => {
+    const pts = [{ position: 0, width: 1 }];
+    expect(writableVariableWidth({ widthProfile: "TAPER", variableWidthPoints: pts })).toEqual({
+      widthProfile: "TAPER",
+    });
+    expect(writableVariableWidth({ widthProfile: "CUSTOM", variableWidthPoints: pts })).toEqual({
+      widthProfile: "CUSTOM",
+      variableWidthPoints: pts,
+    });
+    expect(writableVariableWidth(null)).toBeNull();
+    expect(writableVariableWidth(undefined)).toBeNull();
   });
 });

@@ -39,14 +39,58 @@ function dispatch(operation: string, params: Record<string, unknown>) {
   );
 }
 
+const PRESET_POINTS: Record<string, Array<{ position: number; width: number }>> = {
+  UNIFORM: [],
+  TAPER: [
+    { position: 0, width: 1 },
+    { position: 1, width: 0 },
+  ],
+  MIRRORED_TAPER: [
+    { position: 0, width: 0 },
+    { position: 0.5, width: 1 },
+    { position: 1, width: 0 },
+  ],
+};
+
+/**
+ * Live Figma `variableWidthStrokeProperties`: reads back with the profile's
+ * points filled in; writing null throws; writing points with any profile but
+ * CUSTOM throws "Unrecognized key".
+ */
+function liveVariableWidth(n: MockNode, initial: any): void {
+  let value: any = { widthProfile: "UNIFORM", variableWidthPoints: [] };
+  const write = (v: any) => {
+    if (v === null || v === undefined || typeof v !== "object") {
+      throw new Error(`Expected object, received ${v === null ? "null" : typeof v}`);
+    }
+    if ("variableWidthPoints" in v && v.widthProfile !== "CUSTOM") {
+      throw new Error("Unrecognized key: variableWidthPoints");
+    }
+    value = {
+      widthProfile: v.widthProfile,
+      variableWidthPoints:
+        v.widthProfile === "CUSTOM"
+          ? JSON.parse(JSON.stringify(v.variableWidthPoints ?? []))
+          : (PRESET_POINTS[v.widthProfile] ?? []).slice(),
+    };
+  };
+  if (initial) write({ widthProfile: initial.widthProfile ?? "UNIFORM" });
+  Object.defineProperty(n, "variableWidthStrokeProperties", {
+    configurable: true,
+    enumerable: true,
+    get: () => JSON.parse(JSON.stringify(value)),
+    set: write,
+  });
+}
+
 function shape(props: Record<string, unknown> = {}): MockNode {
   const n = m.addNode("RECTANGLE", {
     strokes: [{ type: "SOLID", color: { r: 0, g: 0, b: 0 } }],
     strokeWeight: 2,
     complexStrokeProperties: { type: "BASIC" },
-    variableWidthStrokeProperties: null,
     ...props,
   });
+  liveVariableWidth(n, props.variableWidthStrokeProperties);
   n.setEffectStyleIdAsync = async (id: string) => {
     n.effectStyleId = id;
   };
@@ -164,7 +208,7 @@ describe("apply_stroke_style", () => {
     const journal = makeJournal();
     const out = await run("apply_stroke_style", { node_ids: [n.id], preset: "taper" }, journal);
     expect(out).toMatchObject({ updated: 1, preset: "taper" });
-    expect(n.variableWidthStrokeProperties).toEqual({ widthProfile: "TAPER" });
+    expect(n.variableWidthStrokeProperties.widthProfile).toBe("TAPER");
     expect(journal.before).toHaveBeenCalledWith(n, "variableWidthStrokeProperties");
   });
 
@@ -224,7 +268,63 @@ describe("apply_stroke_style", () => {
       wiggle: 0,
       smoothen: 0,
     });
-    expect(good.variableWidthStrokeProperties).toEqual({ widthProfile: "TAPER" });
+    expect(good.variableWidthStrokeProperties.widthProfile).toBe("TAPER");
+  });
+
+  it("basic and both brush presets update every node (null is never written)", async () => {
+    m.figma.loadBrushesAsync = async () => {};
+    for (const preset of ["basic", "brush_stretch", "brush_scatter"]) {
+      const a = shape({ variableWidthStrokeProperties: { widthProfile: "TAPER" } });
+      const b = shape();
+      const out = await run("apply_stroke_style", { node_ids: [a.id, b.id], preset });
+      expect(out, preset).toMatchObject({ updated: 2, skipped: [] });
+      expect(a.variableWidthStrokeProperties.widthProfile, preset).toBe("UNIFORM");
+    }
+  });
+
+  it("rollback restores a prior preset profile (points stripped on write)", async () => {
+    m.figma.loadBrushesAsync = async () => {};
+    const n = shape({ variableWidthStrokeProperties: { widthProfile: "MIRRORED_TAPER" } });
+    let complex: any = { type: "BASIC" };
+    Object.defineProperty(n, "complexStrokeProperties", {
+      configurable: true,
+      get: () => complex,
+      set: (v: any) => {
+        if (v.type === "BRUSH") throw new Error("branching network");
+        complex = v;
+      },
+    });
+    const out = await run("apply_stroke_style", { node_ids: [n.id], preset: "brush_stretch" });
+    expect(out.skipped).toEqual([{ node_id: n.id, reason: "branching network" }]);
+    expect(n.variableWidthStrokeProperties.widthProfile).toBe("MIRRORED_TAPER");
+    expect(n.complexStrokeProperties).toEqual({ type: "BASIC" });
+  });
+
+  it("apply taper then revert restores the prior profile", async () => {
+    const n = shape({ variableWidthStrokeProperties: { widthProfile: "MIRRORED_TAPER" } });
+    const write = await dispatch("apply_stroke_style", { node_ids: [n.id], preset: "taper" });
+    expect(write.success).toBe(true);
+    expect(n.variableWidthStrokeProperties.widthProfile).toBe("TAPER");
+    const out = await dispatch("revert", {});
+    expect(out.success).toBe(true);
+    expect((out as any).result.manual).toEqual([]);
+    expect(n.variableWidthStrokeProperties.widthProfile).toBe("MIRRORED_TAPER");
+  });
+
+  it("revert restores a CUSTOM profile with its points", async () => {
+    const n = shape();
+    const custom = {
+      widthProfile: "CUSTOM",
+      variableWidthPoints: [
+        { position: 0, width: 0.2 },
+        { position: 1, width: 0.8 },
+      ],
+    };
+    n.variableWidthStrokeProperties = custom;
+    await dispatch("apply_stroke_style", { node_ids: [n.id], preset: "taper" });
+    const out = await dispatch("revert", {});
+    expect((out as any).result.manual).toEqual([]);
+    expect(n.variableWidthStrokeProperties).toEqual(custom);
   });
 
   it("rejects an unknown preset", async () => {
@@ -242,7 +342,9 @@ describe("apply_stroke_style", () => {
     expect(out.success).toBe(true);
     expect((out as any).result._plan).toBeDefined();
     expect((out as any).result._plan.nodeIds).toHaveLength(26);
-    expect(nodes.every((n) => n.variableWidthStrokeProperties === null)).toBe(true);
+    expect(nodes.every((n) => n.variableWidthStrokeProperties.widthProfile === "UNIFORM")).toBe(
+      true
+    );
   });
 });
 
@@ -526,6 +628,76 @@ describe("create_text_path", () => {
     expect(tp.fontSize).toBe(20);
     expect(out).toEqual({ nodeId: "9:1" });
     expect(journal.created).toHaveBeenCalledWith("9:1", tp);
+  });
+
+  /** Live Figma: the vector is removed and the new TEXT_PATH lands on the page. */
+  function liveCreateTextPath() {
+    return vi.fn((vec: MockNode) => {
+      vec.remove();
+      const tp = m.addNode("TEXT_PATH", { x: vec.x, y: vec.y, characters: "" });
+      let size = 12;
+      Object.defineProperty(tp, "fontSize", {
+        configurable: true,
+        get: () => size,
+        set: (v: any) => {
+          if (typeof v !== "number") throw new Error(`Expected number, received ${v}`);
+          size = v;
+        },
+      });
+      return tp;
+    });
+  }
+
+  it("puts the text path back in the vector's parent at the same index", async () => {
+    const frame = m.addNode("FRAME");
+    const before = m.addNode("RECTANGLE");
+    const vec = m.addNode("VECTOR", { x: 10, y: 20 });
+    const after = m.addNode("RECTANGLE");
+    for (const c of [before, vec, after]) frame.appendChild(c);
+    m.figma.createTextPath = liveCreateTextPath();
+    m.figma.loadFontAsync = async () => {};
+    const out = await run("create_text_path", { node_id: vec.id, text: "Hi" }, makeJournal());
+    const tp = m.nodes.get(out.nodeId) as MockNode;
+    expect(tp.parent).toBe(frame);
+    expect(frame.children!.map((c) => c.id)).toEqual([before.id, tp.id, after.id]);
+    expect([tp.x, tp.y]).toEqual([10, 20]);
+  });
+
+  it("notes the removed source vector as untracked so revert names the checkpoint", async () => {
+    const vec = m.addNode("VECTOR");
+    m.figma.createTextPath = liveCreateTextPath();
+    m.figma.loadFontAsync = async () => {};
+    const journal = makeJournal();
+    const out = await run("create_text_path", { node_id: vec.id, text: "Hi" }, journal);
+    expect(journal.created).toHaveBeenCalledWith(out.nodeId, expect.anything());
+    expect(journal.untracked).toHaveBeenCalledWith(
+      expect.anything(),
+      "removed the source vector " + vec.id
+    );
+  });
+
+  it("a vector on the page stays on the page", async () => {
+    const vec = m.addNode("VECTOR");
+    m.figma.createTextPath = liveCreateTextPath();
+    m.figma.loadFontAsync = async () => {};
+    const out = await run("create_text_path", { node_id: vec.id, text: "Hi" });
+    const tp = m.nodes.get(out.nodeId) as MockNode;
+    expect(tp.parent).toBe(m.figma.currentPage);
+  });
+
+  it("font_size null uses the default; a non-number is invalid_param and changes nothing", async () => {
+    const vec = m.addNode("VECTOR");
+    const create = liveCreateTextPath();
+    m.figma.createTextPath = create;
+    m.figma.loadFontAsync = async () => {};
+    const out = await run("create_text_path", { node_id: vec.id, text: "Hi", font_size: null });
+    expect(out.error).toBeUndefined();
+    expect((m.nodes.get(out.nodeId) as MockNode).fontSize).toBe(16);
+    const vec2 = m.addNode("VECTOR");
+    const bad = await run("create_text_path", { node_id: vec2.id, text: "Hi", font_size: "big" });
+    expect(bad).toMatchObject({ error: "invalid_param", param: "font_size" });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(vec2.removed).toBe(false);
   });
 
   it("handles an in-place conversion (same id) with an untracked note, not created", async () => {

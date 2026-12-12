@@ -192,6 +192,9 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   let out: object = { ...(safeSerialize(result) as object), _duration_ms: duration };
   if (ctx.missing.length > 0) out = { ...out, missing_node_ids: ctx.missing };
   if (run.entry) out = { ...out, journal_entry: run.entry.id };
+  // A checkpoint-only write has no journal entry for revert: name the
+  // checkpoint so the agent can point the user at it.
+  if (checkpointed && !journaled && checkpoint) out = { ...out, checkpoint };
   if (run.journalError) out = { ...out, journal_error: run.journalError };
   if (env.isHidden() && scope === "selection" && !opParams.node_ids) {
     out = { ...out, _note: BACKGROUND_SELECTION_NOTE };

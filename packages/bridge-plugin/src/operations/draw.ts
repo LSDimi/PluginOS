@@ -4,7 +4,7 @@ import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
 import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
 import { loadPagesOf, nodesFromIds, planOver } from "./plan-util";
-import { hasApi, unsupported } from "./support";
+import { hasApi, unsupported, writableVariableWidth } from "./support";
 
 const SCAN_PARAMS = {
   scope: {
@@ -271,16 +271,17 @@ registerOperation({
       try {
         journal?.before(node, "complexStrokeProperties");
         journal?.before(node, "variableWidthStrokeProperties");
+        // Figma rejects null here; UNIFORM is the reset.
         if (preset === "basic") {
           node.complexStrokeProperties = { type: "BASIC" };
-          node.variableWidthStrokeProperties = null;
+          node.variableWidthStrokeProperties = { widthProfile: "UNIFORM" };
         } else if (preset === "taper" || preset === "taper_both") {
           node.complexStrokeProperties = { type: "BASIC" };
           node.variableWidthStrokeProperties = {
             widthProfile: preset === "taper" ? "TAPER" : "MIRRORED_TAPER",
           };
         } else if (preset === "brush_stretch") {
-          node.variableWidthStrokeProperties = null;
+          node.variableWidthStrokeProperties = { widthProfile: "UNIFORM" };
           node.complexStrokeProperties = {
             type: "BRUSH",
             brushType: "STRETCH",
@@ -288,7 +289,7 @@ registerOperation({
             direction: "FORWARD",
           };
         } else {
-          node.variableWidthStrokeProperties = null;
+          node.variableWidthStrokeProperties = { widthProfile: "UNIFORM" };
           node.complexStrokeProperties = {
             type: "BRUSH",
             brushType: "SCATTER",
@@ -305,9 +306,17 @@ registerOperation({
         // e.g. variable width on a branching vector network: put the node back.
         try {
           node.complexStrokeProperties = origComplex;
-          node.variableWidthStrokeProperties = origVariable;
         } catch {
           // best effort; the entry below still names the node
+        }
+        // A read-back preset carries points Figma will not take back.
+        const restoreVariable = writableVariableWidth(origVariable);
+        if (restoreVariable) {
+          try {
+            node.variableWidthStrokeProperties = restoreVariable;
+          } catch {
+            // best effort; the entry below still names the node
+          }
         }
         skipped.push({
           node_id: node.id,
@@ -678,7 +687,20 @@ registerOperation({
       return invalidParam("node_id", "expected the id of a VECTOR node");
     }
     if (typeof params.text !== "string") return invalidParam("text", "expected a string");
+    const rawSize = params.font_size;
+    let fontSize = 16;
+    if (rawSize !== undefined && rawSize !== null) {
+      if (typeof rawSize !== "number" || !isFinite(rawSize) || rawSize <= 0) {
+        return invalidParam("font_size", "expected a positive number");
+      }
+      fontSize = rawSize;
+    }
     await figma.loadFontAsync({ family: "Inter", style: "Regular" });
+    // createTextPath removes the vector and puts the new node on the page:
+    // remember where the vector sat so the text path can go back there.
+    const parent: any = vector.parent;
+    const index: number =
+      parent && Array.isArray(parent.children) ? parent.children.indexOf(vector) : -1;
     let tp: any;
     try {
       tp = figma.createTextPath(vector, 0, 0);
@@ -688,10 +710,22 @@ registerOperation({
         err instanceof Error ? err.message : "cannot create a text path"
       );
     }
+    if (
+      parent &&
+      parent.type !== "PAGE" &&
+      index !== -1 &&
+      tp.parent !== parent &&
+      typeof parent.insertChild === "function"
+    ) {
+      parent.insertChild(index, tp);
+    }
     tp.characters = params.text;
-    tp.fontSize = params.font_size === undefined ? 16 : (params.font_size as number);
-    if (tp.id !== vector.id) journal?.created(tp.id, tp);
-    else journal?.untracked?.(tp, "converted the vector into a text path");
+    tp.fontSize = fontSize;
+    if (tp.id !== vector.id) {
+      journal?.created(tp.id, tp);
+      // Figma removed the source vector; revert cannot bring it back.
+      journal?.untracked?.(tp, "removed the source vector " + String(id));
+    } else journal?.untracked?.(tp, "converted the vector into a text path");
     figma.commitUndo();
     return { nodeId: tp.id as string };
   },

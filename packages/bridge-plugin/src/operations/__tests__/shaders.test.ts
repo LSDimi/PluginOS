@@ -303,6 +303,16 @@ describe("audit_shader_usage", () => {
     expect(typeof out.summary).toBe("string");
   });
 
+  it("live shape: shader items carry only id and properties; the result keys by id", async () => {
+    const a = m.addNode("FRAME", {
+      effects: [{ type: "SHADER", id: "shader-glow", visible: true, properties: { "def-1": 1 } }],
+    });
+    const out = await run("audit_shader_usage", { node_ids: [a.id] });
+    expect(Object.keys(out.shaders[0]).sort()).toEqual(["id", "nodes", "uses"]);
+    const { getOperation } = await import("../registry");
+    expect(getOperation("audit_shader_usage")!.manifest.returns).not.toMatch(/name\?/);
+  });
+
   it("tolerates figma.mixed fills and unknown paint types", async () => {
     const a = m.addNode("TEXT", { fills: m.figma.mixed, strokes: [{ type: "SOLID" }] });
     const out = await run("audit_shader_usage", { node_ids: [a.id] });
