@@ -6,7 +6,8 @@ export type TargetResult =
   | { needsChoice: FileInfo[] }
   | { error: string };
 
-export const NO_PLUGIN_TEXT = "No plugin connected. Open PluginOS Bridge in Figma.";
+export const NO_PLUGIN_TEXT =
+  "No plugin connected. Open PluginOS Bridge in Figma (Plugins > PluginOS Bridge > Run). Not installed? Install it from Figma Community or run npx pluginos install.";
 
 /** A known file that is not connected: most likely its plugin is reconnecting. */
 export function notConnectedText(what: string): string {

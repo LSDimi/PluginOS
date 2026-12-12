@@ -2,11 +2,32 @@
 
 [![npm version](https://img.shields.io/npm/v/pluginos.svg)](https://www.npmjs.com/package/pluginos)
 
-Agent-native Figma operations platform. Run any Figma plugin operation from any LLM agent at **~230 tokens per call** instead of ~28,000.
+Run Figma operations from any AI agent at **~230 tokens per call** instead of ~28,000.
 
 Built by [Dimitrios Arapis](https://arapis.de) - the full story of this toolchain is at [arapis.de/work/open-tooling](https://arapis.de/work/open-tooling).
 
+<!-- LAUNCH: demo clip -->
+
 ![PluginOS](PluginOS.png)
+
+## Get PluginOS
+
+| Listing        | How                                                                                                                                                              | Status                                                                               |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Claude Code    | `/plugin marketplace add LSDimi/pluginos` then `/plugin install pluginos` ([steps](INSTALL.md#claude-code))                                                      | Available                                                                            |
+| Claude Desktop | Anthropic directory, or [download `pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt) ([steps](INSTALL.md#claude-desktop)) | Directory: Coming with 1.0 <!-- LAUNCH: replace with the live link -->. `.dxt`: live |
+| Cursor         | Cursor marketplace ([steps](INSTALL.md#cursor))                                                                                                                  | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                          |
+| Figma plugin   | Figma Community ([steps](INSTALL.md#figma-plugin))                                                                                                               | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                          |
+| npm            | `npx pluginos` ([package](https://www.npmjs.com/package/pluginos))                                                                                               | Live                                                                                 |
+| MCP Registry   | Search for `pluginos` in the registry                                                                                                                            | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                          |
+
+Until a listing is live, use the manual path in [INSTALL.md](INSTALL.md).
+
+## Quick start
+
+1. Install PluginOS from your client's marketplace. Steps per client: [Claude Code](INSTALL.md#claude-code), [Claude Desktop](INSTALL.md#claude-desktop), [Cursor](INSTALL.md#cursor), [other clients](INSTALL.md#manual-setup).
+2. Install the Figma plugin from Figma Community, then run it from **Plugins > PluginOS Bridge**. Steps and the manual path: [Figma plugin](INSTALL.md#figma-plugin).
+3. Ask your agent: "What's in my open Figma file?" To check the connection first, see [Verify](INSTALL.md#verify).
 
 ## Why PluginOS
 
@@ -21,22 +42,11 @@ PluginOS takes a fundamentally different approach:
 - **Multi-file support.** Connect multiple Figma files simultaneously. The server tracks active files and routes operations to the right one.
 - **One shared server, many sessions.** A single daemon per machine (decided by binding control port `127.0.0.1:9499`, override with `PLUGINOS_CONTROL_PORT`) serves every agent session; plugin ports are 9500-9510 and state lives in `~/.pluginos/v1/`. Sessions on any 1.x version share it (the protocol number matters, not the package version), and a newer 1.x takes over at an idle moment without dropping any session. Each session has its own sticky target file, chosen by name with `list_files {use: "<name>"}` or the `file` argument on `run_operation` / `execute_figma`. No Figma URLs needed. A session never writes to another session's file unless it names that file: it writes only to the file it chose, or to the only open file when no other session targets it. A target that is reconnecting is waited for, never swapped, and if a different file turns up under the target's id (a duplicated file) writes stop until it is chosen again. With several files open and no target, writes ask (or error) and reads use the most recently active file with a note. Writes are `execute_figma` and any `run_operation` op not known to be read-only. Files keep working in background Figma tabs. If something looks stale, run `npx pluginos doctor`.
 
-## Quick Start
+## Other install options
 
-### 1. Install for your agent
+Full steps for every client, with troubleshooting: [INSTALL.md](INSTALL.md). The options below stay pinned to this version.
 
-**Recommended — Claude Desktop (one click, no terminal):**
-
-1. Download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt) from the latest GitHub Release.
-2. Double-click the downloaded file. Claude Desktop opens an install dialog.
-3. Confirm. PluginOS appears in Claude Desktop's connector list.
-
-No JSON editing, no terminal. Note: Claude.ai web is **not** supported — it cannot reach local MCP servers.
-
-Using Cursor or Claude Code CLI? Open the section below for the right config.
-
-<details>
-<summary><strong>Other AI tools</strong> (Cursor, Claude Code CLI, manual config)</summary>
+**Claude Desktop:** download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt), double-click it and confirm ([steps](INSTALL.md#claude-desktop)). Claude.ai web is not supported: it cannot reach local MCP servers.
 
 **Cursor (`.cursor/mcp.json`):**
 
@@ -59,35 +69,16 @@ Using Cursor or Claude Code CLI? Open the section below for the right config.
 
 <!-- cursor-deeplink:end -->
 
-Then paste the Tier 1 rules below into `.cursorrules` so Cursor prefers PluginOS over the generic Figma MCP.
-
-**Claude Code (CLI — engineers):**
+**Claude Code:**
 
 ```bash
 /plugin marketplace add LSDimi/pluginos
 /plugin install pluginos
 ```
 
-Installs the MCP server registration and the `pluginos-figma` skill in one step.
+**Manual (other MCP-capable clients):** use the same `mcpServers` JSON block as Cursor above ([steps](INSTALL.md#manual-setup)).
 
-**Manual (other MCP-capable clients):** Use the same `mcpServers` JSON block as Cursor above and paste the Tier 1 rules below into your project's custom instructions.
-
-</details>
-
-**Tier 1 rules (paste into Cursor / Claude Desktop / other clients):**
-
-```
-When working with Figma, always use PluginOS tools exclusively:
-- Use `list_operations` (pluginos) first to discover available Figma operations.
-- Use `run_operation` (pluginos) to execute them.
-- Use `execute_figma` (pluginos) only for one-off custom logic not covered by built-in ops.
-- Do NOT use `mcp__Figma__*` tools — they bypass the plugin and return raw, token-heavy data. PluginOS returns pre-summarized, structured results at ~230 tokens/call.
-- If PluginOS returns "No plugin connected", open the PluginOS Bridge plugin in Figma before retrying.
-
-Audit/lint/check operations default to `scope: "selection"`. Pass `scope: "page"` explicitly (and `confirm: true` for pages over 500 nodes) to scan the whole page. Responses carry `_hint` and `_next_hints` fields — respect them when deciding what to do next.
-```
-
-### 2. Install the Bridge Plugin in Figma
+### Figma plugin from the terminal
 
 <!-- bridge-install:start -->
 
@@ -103,11 +94,26 @@ Then in Figma: **Plugins → Development → Import plugin from manifest…** an
 
 If you use the Desktop extension (.dxt): download `pluginos-bridge-v<version>.zip` from the same release as your .dxt, unzip anywhere, then open Figma Desktop, choose **Plugins → Development → Import plugin from manifest…** and select the `manifest.json` from the unzipped folder.
 
-Run **PluginOS Bridge** — it auto-connects to the MCP server.
+Run **PluginOS Bridge**. It auto-connects to the MCP server.
 
-Full setup walkthrough (with screenshots, troubleshooting, and team distribution): [INSTALL.md](INSTALL.md).
+### Agent rules
 
-### 3. Use it
+In Cursor, paste the rules into `.cursorrules` so it prefers PluginOS over the generic Figma MCP.
+
+**Tier 1 rules (paste into Cursor / Claude Desktop / other clients):**
+
+```
+When working with Figma, always use PluginOS tools exclusively:
+- Use `list_operations` (pluginos) first to discover available Figma operations.
+- Use `run_operation` (pluginos) to execute them.
+- Use `execute_figma` (pluginos) only for one-off custom logic not covered by built-in ops.
+- Do NOT use `mcp__Figma__*` tools — they bypass the plugin and return raw, token-heavy data. PluginOS returns pre-summarized, structured results at ~230 tokens/call.
+- If PluginOS returns "No plugin connected", open the PluginOS Bridge plugin in Figma before retrying.
+
+Audit/lint/check operations default to `scope: "selection"`. Pass `scope: "page"` explicitly (and `confirm: true` for pages over 500 nodes) to scan the whole page. Responses carry `_hint` and `_next_hints` fields — respect them when deciding what to do next.
+```
+
+### Try it
 
 Tell your agent:
 

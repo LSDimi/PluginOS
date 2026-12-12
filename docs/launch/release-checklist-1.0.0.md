@@ -1,0 +1,40 @@
+# PluginOS 1.0.0 release check list
+
+For Dimi. Stable 1.0.0 is your call: nothing below the "Your go" line runs without you. Tick each box with the evidence next to it.
+
+## Before the tag (prepared by Claude, check the evidence)
+
+- [ ] Plan 4 merged to main (new surfaces, editors, recipes); beta.5 on npm `next`; smoke test on "PluginOS smoke" passed.
+- [ ] Plan 6b merged (INSTALL, plugin README, first-run hint, README top, launch drafts).
+- [ ] `npm run check` on main exits 0 (paste the summary lines).
+- [ ] CI green on the release PR (Node 20/22/24, sync-ops drift, skill budget, version lockstep).
+- [ ] CHANGELOG: `## Unreleased` becomes `## 1.0.0 — <date>`, with every beta's bullets rolled up.
+- [ ] Release notes (`docs/launch/release-notes-1.0.0.md`): the Plan 4 section is filled from CHANGELOG and every claim is checked against it.
+- [ ] Counts are the same everywhere: README, `dxt/manifest.json` description, `docs/launch/listings.md`, release notes, LinkedIn draft `[N]`.
+- [ ] `npx pluginos doctor` on a clean machine profile reports no stale pins and no legacy servers.
+- [ ] `/visual-verify` on the README and the plugin panel (light and dark): links return 200, nothing overflows.
+
+## Your go (Dimi)
+
+- [ ] Version bump PR: `npm version 1.0.0 -w packages/mcp-server` + `node scripts/bump-lockstep.cjs`; merge.
+- [ ] Push tag `v1.0.0` on main. `release.yml` publishes npm `latest`, the GitHub release (with `pluginos.dxt` and the bridge zip), the MCP Registry, and moves the `release` branch.
+- [ ] Check live: `npm view pluginos dist-tags`, the GitHub release assets, the MCP Registry entry, `release` branch at the tag.
+- [ ] Claude marketplace and Cursor follow the `release` branch: install fresh from each and run `get_status`.
+
+## Listings (forms in `docs/launch/listings.md`)
+
+- [ ] Anthropic directory submission.
+- [ ] Figma Community: publish PluginOS Bridge (icon 128 x 128, thumbnail 1920 x 1080, screenshots). Wait for approval.
+- [ ] Cursor marketplace submission.
+- [ ] After approval: replace every `<!-- LAUNCH: ... -->` placeholder (INSTALL, plugin README, release notes, case study) with live links, and drop the lines for listings that are not live.
+
+## Launch
+
+- [ ] Record the demo from `docs/launch/demo-script.md` on "PluginOS smoke".
+- [ ] Publish the case study.
+- [ ] LinkedIn post (`docs/launch/linkedin-post.md`): confirm the `[CHECK]` claim, fill `[N]`, post after the Figma Community approval, links in the first comment.
+
+## After
+
+- [ ] Clean up Plan 3 and Plan 4 agent worktrees and SDD workspaces (only with your OK).
+- [ ] Parked minors from the Plan 4 ledger go into GitHub issues for 1.0.1.
