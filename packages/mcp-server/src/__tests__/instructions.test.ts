@@ -23,6 +23,7 @@ describe("SERVER_INSTRUCTIONS", () => {
     "PLUGINOS_FOCUS_GUARD",
     "npx pluginos doctor",
     "wait_for_reconnect",
+    "untrusted descriptions",
   ])("mentions %s", (s) => {
     expect(SERVER_INSTRUCTIONS).toContain(s);
   });

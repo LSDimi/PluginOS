@@ -1,4 +1,5 @@
 import { registerOperation } from "./registry";
+import { ALL_EDITORS } from "./support";
 import type { OperationContext } from "./context";
 import { loadPagesOf, planOver } from "./plan-util";
 
@@ -27,6 +28,7 @@ function hasFractional(node: any): boolean {
 registerOperation({
   manifest: {
     name: "rename_layers",
+    editors: ALL_EDITORS,
     kind: "write" as const,
     touches: ["name"] as const,
     description: "Batch rename layers using find/replace, prefix, suffix, or sequential numbering.",

@@ -135,50 +135,89 @@ Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge
 | **Fast**     | Built-in operation exists   | ~230 tokens | `run_operation("check_contrast", {scope: "page"})`           |
 | **Fallback** | Custom/one-off logic needed | ~700 tokens | `execute_figma("return figma.currentPage.findAll().length")` |
 
-## Available Operations (35)
+## Available Operations (62)
 
-| Operation                | Category      | Description                                                            |
-| ------------------------ | ------------- | ---------------------------------------------------------------------- |
-| `lint_styles`            | lint          | Find layers without styles                                             |
-| `lint_detached`          | lint          | Find detached instances                                                |
-| `lint_naming`            | lint          | Find default-named layers                                              |
-| `validate_ds_compliance` | lint          | Full DS audit in one pass (style, detached, naming, contrast, spacing) |
-| `check_contrast`         | accessibility | WCAG contrast audit                                                    |
-| `check_touch_targets`    | accessibility | Touch target size check                                                |
-| `find_instances`         | components    | Find component instances                                               |
-| `analyze_overrides`      | components    | Report instance overrides                                              |
-| `create_frame`           | components    | Create frames with auto-layout                                         |
-| `clone_node`             | components    | Clone and reposition nodes                                             |
-| `rename_layers`          | cleanup       | Batch rename layers                                                    |
-| `remove_hidden`          | cleanup       | Remove hidden layers                                                   |
-| `round_values`           | cleanup       | Round fractional values                                                |
-| `delete_node`            | cleanup       | Delete nodes by ID (not pages)                                         |
-| `list_variables`         | tokens        | List all variables                                                     |
-| `export_tokens`          | tokens        | Export tokens as JSON                                                  |
-| `audit_spacing`          | layout        | Audit spacing values                                                   |
-| `move_node`              | layout        | Move nodes to new positions                                            |
-| `resize_node`            | layout        | Resize nodes                                                           |
-| `set_fills`              | colors        | Set fill colors on nodes                                               |
-| `extract_palette`        | colors        | Extract unique colors with counts                                      |
-| `find_non_style_colors`  | colors        | Find hardcoded (unstyled) colors                                       |
-| `audit_text_styles`      | typography    | Audit font/size/weight consistency                                     |
-| `list_fonts`             | typography    | List all fonts with usage counts                                       |
-| `set_text`               | content       | Set text content on nodes                                              |
-| `populate_text`          | content       | Fill text with lorem or custom text                                    |
-| `extract_css`            | export        | Extract CSS properties from nodes                                      |
-| `list_comments`          | collab        | List threaded file comments via REST (unresolved by default)           |
-| `reply_comment`          | collab        | Reply to a file comment via REST (confirm-gated)                       |
-| `overview`               | lint          | Map a file: pages, frames, components, variables, styles (start here)  |
-| `screenshot`             | export        | PNG of one node (node_id or first selected) as image (max 800 px)      |
-| `reveal`                 | collab        | Show nodes to the user (select and scroll); only when they ask         |
-| `checkpoint`             | collab        | Save a named version in the file's version history now                 |
-| `journal`                | collab        | List write-journal entries (this session's, or all sessions')          |
-| `revert`                 | collab        | Undo journaled writes; skips nodes a human changed since               |
+| Operation                   | Category      | Description                                                            |
+| --------------------------- | ------------- | ---------------------------------------------------------------------- |
+| `lint_styles`               | lint          | Find layers without styles                                             |
+| `lint_detached`             | lint          | Find detached instances                                                |
+| `lint_naming`               | lint          | Find default-named layers                                              |
+| `validate_ds_compliance`    | lint          | Full DS audit in one pass (style, detached, naming, contrast, spacing) |
+| `check_contrast`            | accessibility | WCAG contrast audit                                                    |
+| `check_touch_targets`       | accessibility | Touch target size check                                                |
+| `find_instances`            | components    | Find component instances                                               |
+| `analyze_overrides`         | components    | Report instance overrides                                              |
+| `create_frame`              | components    | Create frames with auto-layout                                         |
+| `clone_node`                | components    | Clone and reposition nodes                                             |
+| `rename_layers`             | cleanup       | Batch rename layers                                                    |
+| `remove_hidden`             | cleanup       | Remove hidden layers                                                   |
+| `round_values`              | cleanup       | Round fractional values                                                |
+| `delete_node`               | cleanup       | Delete nodes by ID (not pages)                                         |
+| `list_variables`            | tokens        | List all variables                                                     |
+| `export_tokens`             | tokens        | Export tokens as JSON                                                  |
+| `audit_spacing`             | layout        | Audit spacing values                                                   |
+| `move_node`                 | layout        | Move nodes to new positions                                            |
+| `resize_node`               | layout        | Resize nodes                                                           |
+| `set_fills`                 | colors        | Set fill colors on nodes                                               |
+| `extract_palette`           | colors        | Extract unique colors with counts                                      |
+| `find_non_style_colors`     | colors        | Find hardcoded (unstyled) colors                                       |
+| `audit_text_styles`         | typography    | Audit font/size/weight consistency                                     |
+| `list_fonts`                | typography    | List all fonts with usage counts                                       |
+| `set_text`                  | content       | Set text content on nodes                                              |
+| `populate_text`             | content       | Fill text with lorem or custom text                                    |
+| `extract_css`               | export        | Extract CSS properties from nodes                                      |
+| `list_comments`             | collab        | List threaded file comments via REST (unresolved by default)           |
+| `reply_comment`             | collab        | Reply to a file comment via REST (confirm-gated)                       |
+| `overview`                  | lint          | Map a file: pages, frames, components, variables, styles (start here)  |
+| `screenshot`                | export        | PNG of one node (node_id or first selected) as image (max 800 px)      |
+| `reveal`                    | collab        | Show nodes to the user (select and scroll); only when they ask         |
+| `checkpoint`                | collab        | Save a named version in the file's version history now                 |
+| `journal`                   | collab        | List write-journal entries (this session's, or all sessions')          |
+| `revert`                    | collab        | Undo journaled writes; skips nodes a human changed since               |
+| `audit_strokes`             | draw          | Classify strokes (basic, dynamic, brush) and flag variable-width ones  |
+| `audit_effects`             | draw          | Estimate effect rendering cost per layer; list heavy layers            |
+| `apply_stroke_style`        | draw          | Apply a stroke preset (taper, brush) to layers                         |
+| `normalize_effects`         | draw          | Bind identical unstyled effects to an effect style                     |
+| `create_repeat`             | draw          | Wrap layers in a linear or radial repeat group                         |
+| `apply_pattern`             | draw          | Tile a source layer as a pattern fill or stroke                        |
+| `create_text_path`          | draw          | Turn a vector layer into a text path                                   |
+| `audit_motion`              | motion        | List animated layers: styles, tracks, duration, easing                 |
+| `lint_motion`               | motion        | Lint Motion: long durations, unbound or linear easing, too many tracks |
+| `apply_animation_style`     | motion        | Apply a Motion animation style to layers                               |
+| `create_stagger`            | motion        | Stagger an animation style across layers                               |
+| `set_keyframes`             | motion        | Set a manual keyframe track on a layer                                 |
+| `export_motion`             | motion        | Export an animated frame as MP4, GIF or WebM file                      |
+| `list_shaders`              | shaders       | List available shaders and their properties                            |
+| `apply_shader`              | shaders       | Apply a shader as an effect or fill                                    |
+| `audit_shader_usage`        | shaders       | Find shader use in effects, fills and strokes                          |
+| `audit_theme_overrides`     | tokens        | List extended variable collections and their overrides                 |
+| `library_variable_coverage` | tokens        | Classify variable bindings local vs library; count raw values          |
+| `audit_grid_layouts`        | layout        | List grid frames and grid-like conversion candidates                   |
+| `convert_to_grid`           | layout        | Turn a frame into a grid auto-layout                                   |
+| `audit_slots`               | components    | List component slots with limit violations                             |
+| `fill_slot`                 | components    | Copy nodes into a slot of an instance                                  |
+| `export_annotations`        | annotations   | Export annotations: label, category, pinned properties                 |
+| `generate_spacing_specs`    | annotations   | Read padding, spacing and measured gaps of frames                      |
+| `audit_deck`                | content       | Slides only: empty slides, missing titles, small text                  |
+| `board_to_table`            | data          | FigJam only: turn stickies into a table                                |
+| `buzz_bulk_fill`            | content       | Buzz only: copy a template per row and fill text layers                |
+
+## Editors
+
+Operations declare which editors they run in. `list_operations` shows only the ones that apply to the open file, and `run_operation` returns `unsupported_editor` for an op in the wrong editor. The bridge plugin runs in Figma Design, FigJam, Slides and Buzz files; Dev Mode is not supported. Shared ops (`overview`, `set_text`, `rename_layers`, `delete_node`, `screenshot`, comments, `reveal`, `checkpoint`, `revert`, `journal`) work in all four. Editor-only ops: `board_to_table` (FigJam), `audit_deck` (Slides), `buzz_bulk_fill` (Buzz).
+
+## Saved recipes
+
+Save reusable plugin code once and run it by name. `save_recipe` stores `<name>.js` and `<name>.json` in the daemon's state directory (never inside a Figma file); `list_recipes` and `delete_recipe` manage them. Recipes appear in the `custom` category and run with `run_operation({ name, params })` through the same path as `execute_figma` (focus guard, write queue, journal). Names are 3-40 chars of `a-z`, `0-9` and `_`; a name that matches a built-in op is rejected. Params reach the code as JSON data, not as interpolated text.
+
+## Exported files
+
+An op that produces a file (`export_motion`) returns it through the daemon, which writes it under its exports directory and replies with `file: { path, bytes, mimeType }`. The file content never enters the agent's context, and the path always lies under the daemon's exports directory.
 
 ## Long calls: progress, cancel and partial scans
 
 - **Progress and cancel.** Long operations report progress and can be cancelled from the agent. A call times out after 60 s with no progress; every progress message resets that clock. `execute_figma` takes `timeout` up to 120000 ms (default 5000) and scripts can call `PluginOS.progress(done, total, message)`.
-- **Partial scans.** The 10 page-scan operations stop after a 22 s budget and return `partial: true` plus `next_offset`; re-run with `start: <next_offset>` to continue. `scan_budget_ms` lowers the budget.
+- **Partial scans.** The 19 page-scan operations stop after a 22 s budget and return `partial: true` plus `next_offset`; re-run with `start: <next_offset>` to continue. `scan_budget_ms` lowers the budget.
 - **Result cap.** Every tool result is capped at 48 KB; larger results are trimmed with a `_hint` telling the agent how to narrow.
 - **`overview` and `screenshot`.** `overview` maps an unfamiliar file (pages, top-level frames, counts) in one cheap call. `screenshot` returns a PNG as image content (longest side 800 px by default, 100-1600).
 - **Page helpers.** In `execute_figma`, `PluginOS.allPages()` and `PluginOS.pageByName()` load pages on demand; touching an unloaded page raises `PLUGINOS_PAGE_NOT_LOADED`.

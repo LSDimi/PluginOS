@@ -4,6 +4,12 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
+- **New surfaces (27 ops, 35 → 62).** Draw: `audit_strokes`, `audit_effects`, `apply_stroke_style`, `normalize_effects`, `create_repeat`, `apply_pattern`, `create_text_path`. Motion: `audit_motion`, `lint_motion`, `apply_animation_style`, `create_stagger`, `set_keyframes`, `export_motion`. Shaders: `list_shaders`, `apply_shader`, `audit_shader_usage`. Variables: `audit_theme_overrides`, `library_variable_coverage`. Grid and slots: `audit_grid_layouts`, `convert_to_grid`, `audit_slots`, `fill_slot`. Docs: `export_annotations`, `generate_spacing_specs`. An op whose API is missing or gated (Motion, shaders, Enterprise collections) returns `unsupported` with a `_hint` instead of throwing. Page-scan ops with a budget: 10 → 19.
+- **FigJam, Slides and Buzz.** The bridge plugin manifest now lists `editorType` `figma`, `figjam`, `slides`, `buzz`. Ops declare their editors; `list_operations` hides the rest and `run_operation` returns `unsupported_editor`. New: `board_to_table` (FigJam), `audit_deck` (Slides), `buzz_bulk_fill` (Buzz); `overview`, `set_text`, `rename_layers`, `delete_node`, `screenshot`, comments, `reveal`, `checkpoint`, `revert` and `journal` work in all four.
+- **Saved recipes.** `save_recipe`, `list_recipes` and `delete_recipe` keep reusable code in the daemon's state directory; run one with `run_operation({ name, params })` (category `custom`). Built-in names, path characters and lint errors are rejected; params reach the code as JSON data.
+- **Exported files.** An op result can carry `_file`; the daemon writes it under its exports directory and returns `file: { path, bytes, mimeType }` (used by `export_motion`).
+- **Typings.** `@figma/plugin-typings` 1.143.0.
+- **Journal fixes.** Mixed corner radius and stroke weights revert correctly, writes the journal cannot capture are reported as `notJournaled`, and grid and effect-style writes restore in a safe order (grid counts are not restored on a frame that was not a grid). `layoutWrap` is now journaled, so reverting a write that dropped an auto-layout's WRAP (in an op or `execute_figma`) restores it.
 - **`revert` never undoes by surprise.** When one of the last N journal entries is too large to revert, `revert` (default `last: 1`) now changes nothing and returns `entry_not_revertable`, naming the checkpoint to restore. Previously it skipped that entry and undid an older one. Pass `entry: <id>` to undo an older write on purpose.
 
 ## 1.0.0-beta.4 — 2026-12-11

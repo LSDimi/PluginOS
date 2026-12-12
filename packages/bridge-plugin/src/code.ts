@@ -1,4 +1,6 @@
 import { listOperations } from "./operations/index";
+import { currentEditor } from "./operations/registry";
+import { hasApi } from "./operations/support";
 import {
   handleCancelMessage,
   handleExecuteMessage,
@@ -12,6 +14,8 @@ import { createStatusReporter } from "./status";
 figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
 
 function sendTheme(): void {
+  // Not every editor (FigJam, Slides, Buzz) exposes editor preferences.
+  if (!hasApi(figma, "editorPreferences")) return;
   // @ts-expect-error figma.editorPreferences is not in older @figma/plugin-typings
   const theme = (figma.editorPreferences as { theme?: string } | undefined)?.theme;
   // Only forward an explicit choice. With undefined or "system" the UI keeps
@@ -45,7 +49,11 @@ figma.ui.onmessage = async (msg: any) => {
   if (msg.type === "ws-message" && handleCancelMessage(msg.payload)) return;
 
   if (msg.type === "__ui_list_operations") {
-    figma.ui.postMessage({ type: "__ui_list_operations_result", operations: listOperations() });
+    figma.ui.postMessage({
+      type: "__ui_list_operations_result",
+      // The panel lists only the ops that run in this editor.
+      operations: listOperations(undefined, currentEditor()),
+    });
     return;
   }
 
@@ -133,11 +141,20 @@ if (typeof self !== "undefined" && "addEventListener" in self) {
   });
 }
 
-// Update status when page changes (also user activity).
-figma.on("currentpagechange", () => void status.onPageChange());
+// Update status when page changes (also user activity). Guarded: an editor
+// without one of these events must still open the plugin.
+try {
+  figma.on("currentpagechange", () => void status.onPageChange());
+} catch {
+  // ignored: no page-change event in this editor
+}
 
 // Selection changes are user activity (status re-send is throttled).
-figma.on("selectionchange", () => void status.onSelectionChange());
+try {
+  figma.on("selectionchange", () => void status.onSelectionChange());
+} catch {
+  // ignored: no selection-change event in this editor
+}
 
 // NOTE: figma.on("documentchange", ...) requires figma.loadAllPagesAsync() first
 // when the manifest uses documentAccess: "dynamic-page" (which we do). The filename

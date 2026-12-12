@@ -1,4 +1,5 @@
 import { registerOperation } from "./registry";
+import { ALL_EDITORS } from "./support";
 import type { OperationContext } from "./context";
 import { nodesFromIds, planOver } from "./plan-util";
 
@@ -191,9 +192,41 @@ registerOperation({
 });
 
 // --- set_text ---
+// STICKY and SHAPE_WITH_TEXT (FigJam) hold their text in a `.text` sublayer.
+function hasTextSublayer(node: any): boolean {
+  return !!node && (node.type === "STICKY" || node.type === "SHAPE_WITH_TEXT") && !!node.text;
+}
+
+/** Load a text sublayer's fonts; false when mixed fonts cannot be read. */
+async function loadSublayerFonts(figma: any, sub: any): Promise<boolean> {
+  if (sub.fontName !== figma.mixed) {
+    await figma.loadFontAsync(sub.fontName);
+    return true;
+  }
+  if (typeof sub.getStyledTextSegments !== "function") return false;
+  var segs = sub.getStyledTextSegments(["fontName"]);
+  for (var i = 0; i < segs.length; i++) await figma.loadFontAsync(segs[i].fontName);
+  return true;
+}
+
+/**
+ * A change the journal cannot record: `untracked` where the recorder has it,
+ * else the run_operation journal writer's `notJournaled` (same entry field).
+ */
+function noteUntracked(journal: any, node: any, what: string): void {
+  if (!journal) return;
+  if (typeof journal.untracked === "function") journal.untracked(node, what);
+  else if (typeof journal.notJournaled === "function") journal.notJournaled(what);
+}
+
+function isTextTarget(node: any): boolean {
+  return node.type === "TEXT" || hasTextSublayer(node);
+}
+
 registerOperation({
   manifest: {
     name: "set_text",
+    editors: ALL_EDITORS,
     kind: "write" as const,
     touches: ["characters"] as const,
     description: "Set the text content of one or more text nodes by ID.",
@@ -202,7 +235,7 @@ registerOperation({
       node_ids: {
         type: "string[]",
         required: true,
-        description: "Array of text node IDs",
+        description: "Array of text node IDs (FigJam stickies and shapes with text too)",
       },
       text: {
         type: "string",
@@ -213,9 +246,7 @@ registerOperation({
     returns: "{ updated, failed, summary }",
   },
   async plan(ctx: OperationContext) {
-    var targets = nodesFromIds(ctx).filter(function (n) {
-      return n.type === "TEXT";
-    });
+    var targets = nodesFromIds(ctx).filter(isTextTarget);
     return planOver(ctx, targets, "Set text on", "text nodes");
   },
   async execute(ctx: OperationContext) {
@@ -225,7 +256,19 @@ registerOperation({
     for (var i = 0; i < (params.node_ids as string[]).length; i++) {
       var id = (params.node_ids as string[])[i];
       var node = await figma.getNodeByIdAsync(id);
-      if (node && node.type === "TEXT") {
+      if (node && node.type !== "TEXT" && hasTextSublayer(node)) {
+        // FigJam sticky / shape with text: the text lives in a sublayer.
+        var sub = (node as any).text;
+        if (!(await loadSublayerFonts(figma, sub))) {
+          failed++;
+          continue;
+        }
+        // The journal reads node.characters, which a sublayer node lacks: note
+        // it as not journaled so revert names the checkpoint instead.
+        noteUntracked(ctx.journal, node, "text of " + node.type + " " + node.id);
+        sub.characters = params.text as string;
+        updated++;
+      } else if (node && node.type === "TEXT") {
         var textNode = node as TextNode;
         var fontName = textNode.fontName;
         if (fontName === figma.mixed) {
@@ -348,12 +391,20 @@ registerOperation({
 });
 
 // --- delete_node ---
+// Pages, the document and the Slides/Buzz canvas grid and its rows are never deleted.
+const UNDELETABLE = ["PAGE", "DOCUMENT", "SLIDE_GRID", "SLIDE_ROW"];
+function isUndeletable(node: any): boolean {
+  return UNDELETABLE.indexOf(node.type as string) !== -1;
+}
+
 registerOperation({
   manifest: {
     name: "delete_node",
+    editors: ALL_EDITORS,
     kind: "write" as const,
     touches: ["remove"] as const,
-    description: "Delete one or more nodes by ID (never pages or the document).",
+    description:
+      "Delete one or more nodes by ID (never pages, the document or a Slides/Buzz grid or row).",
     category: "cleanup" as const,
     params: {
       node_ids: { type: "string[]", required: true, description: "Array of node IDs to delete" },
@@ -362,7 +413,7 @@ registerOperation({
   },
   async plan(ctx: OperationContext) {
     var targets = nodesFromIds(ctx).filter(function (n) {
-      return (n.type as string) !== "PAGE" && (n.type as string) !== "DOCUMENT";
+      return !isUndeletable(n);
     });
     return planOver(ctx, targets, "Delete", "nodes");
   },
@@ -375,7 +426,7 @@ registerOperation({
     for (var i = 0; i < (params.node_ids as string[]).length; i++) {
       var id = (params.node_ids as string[])[i];
       var node = await figma.getNodeByIdAsync(id);
-      if (node && (node.type === "PAGE" || node.type === "DOCUMENT")) {
+      if (node && isUndeletable(node)) {
         refused.push(id);
       } else if (node) {
         if (ctx.journal) ctx.journal.removed(node);
@@ -394,11 +445,14 @@ registerOperation({
         deleted +
         " nodes." +
         (not_found ? " " + not_found + " not found." : "") +
-        (refused.length ? " " + refused.length + " refused (page or document)." : ""),
+        (refused.length
+          ? " " + refused.length + " refused (page, document or slide grid/row)."
+          : ""),
     };
     if (refused.length) {
       out.refused = refused;
-      out._hint = "delete_node does not delete pages or the document; nothing was done to them.";
+      out._hint =
+        "delete_node does not delete pages, the document or a Slides/Buzz grid or row; nothing was done to them.";
     }
     return out;
   },

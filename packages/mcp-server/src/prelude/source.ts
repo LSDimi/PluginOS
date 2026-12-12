@@ -144,6 +144,102 @@ var PluginOS = (function(){
     return null;
   };
 
+  // --- New-surface helpers (Motion, Draw, shaders). Each throws
+  // PLUGINOS_UNSUPPORTED when the API is missing or runtime-gated. ---
+  function unsupported(what) {
+    throw new Error('PLUGINOS_UNSUPPORTED: ' + what);
+  }
+
+  P.motion = {
+    styles: async function() {
+      if (!figma.motion || typeof figma.motion.figmaAnimationStyles !== 'function') {
+        unsupported('figma.motion is not available (Motion is off or not in this editor)');
+      }
+      var v = figma.motion.figmaAnimationStyles();
+      var list = v && typeof v.then === 'function' ? await v : v;
+      var out = [];
+      for (var i = 0; i < list.length; i++) {
+        var nm = String(list[i].name);
+        var at = nm.indexOf('motion.preset_name.');
+        out.push({ styleId: list[i].styleId, name: list[i].name, short: at === 0 ? nm.slice(19) : nm });
+      }
+      return out;
+    },
+    // Offsets are in seconds: step 80 ms gives 0, 0.08, 0.16, ...
+    stagger: function(nodes, styleId, stepMs) {
+      if (!figma.motion) unsupported('figma.motion is not available (Motion is off or not in this editor)');
+      for (var v = 0; v < nodes.length; v++) {
+        if (typeof nodes[v].applyAnimationStyle !== 'function') {
+          unsupported('applyAnimationStyle is not available on ' + nodes[v].type);
+        }
+      }
+      for (var i = 0; i < nodes.length; i++) {
+        nodes[i].applyAnimationStyle(styleId, { timelineOffset: (i * stepMs) / 1000 });
+      }
+      return nodes.length;
+    },
+  };
+
+  P.draw = {
+    repeat: function(nodes, opts) {
+      if (typeof figma.transformGroup !== 'function') unsupported('figma.transformGroup is not available');
+      if (!nodes || !nodes.length) throw new Error('PLUGINOS_INVALID: repeat needs at least one node');
+      for (var n = 0; n < nodes.length; n++) {
+        if (!nodes[n] || !nodes[n].parent) throw new Error('PLUGINOS_INVALID: repeat node ' + n + ' has no parent');
+      }
+      opts = opts || {};
+      var radial = opts.type === 'radial';
+      var mod = {
+        type: 'REPEAT',
+        repeatType: radial ? 'RADIAL' : 'LINEAR',
+        count: opts.count == null ? 3 : opts.count,
+        unitType: 'PIXELS',
+        offset: opts.spacing == null ? (radial ? 100 : 16) : opts.spacing,
+      };
+      if (!radial) mod.axis = 'HORIZONTAL';
+      var first = nodes[0];
+      var parent = first.parent;
+      var index = parent && parent.children ? parent.children.indexOf(first) : 0;
+      return figma.transformGroup(nodes, parent, index < 0 ? 0 : index, [mod]);
+    },
+    taper: function(node, both) {
+      if (!node || !('variableWidthStrokeProperties' in node)) {
+        unsupported('variable-width strokes are not available on ' + (node && node.type));
+      }
+      node.variableWidthStrokeProperties = { widthProfile: both ? 'MIRRORED_TAPER' : 'TAPER' };
+    },
+  };
+
+  P.shader = {
+    // Imports first (required), then assigns by the shader's type.
+    apply: async function(node, shaderId, props) {
+      if (typeof figma.importShaderById !== 'function') unsupported('shaders are not available');
+      var shader = await figma.importShaderById(shaderId);
+      var properties = {};
+      var defs = (shader && shader.propertyDefinitions) || {};
+      var byName = {};
+      var names = [];
+      for (var did in defs) {
+        byName[defs[did].name] = did;
+        names.push(defs[did].name);
+      }
+      var src = props || {};
+      for (var k in src) {
+        var key;
+        if (Object.prototype.hasOwnProperty.call(defs, k)) key = k;
+        else if (Object.prototype.hasOwnProperty.call(byName, k)) key = byName[k];
+        else unsupported("unknown shader property '" + k + "'; known: " + names.join(', '));
+        properties[key] = src[k];
+      }
+      var entry = { type: 'SHADER', id: shaderId, visible: true, properties: properties };
+      if (shader && shader.type === 'fill') {
+        await node.setFillsAsync(node.fills === figma.mixed ? [entry] : (node.fills || []).concat([entry]));
+      } else {
+        node.effects = (node.effects || []).concat([{ type: 'SHADER', id: shaderId, visible: true, properties: properties }]);
+      }
+    },
+  };
+
   globalThis.PluginOS = P;
   return P;
 })();

@@ -32,7 +32,7 @@ Agent B ──[MCP stdio]──→ pluginos (shim) ──[WS /agent, control por
 
 **Operation Registry** (`bridge-plugin/src/operations/registry.ts`): Operations self-register via `registerOperation()` and are imported in `operations/index.ts`. Each operation has a manifest (name, category, params, returns) and an async `execute` function with full `figma.*` access.
 
-**Two Execution Paths**: `run_operation` dispatches to pre-built operations (35 registered; write ops are journaled and gated by plans above 25 nodes or 1 page). `execute_figma` runs arbitrary JS in the plugin sandbox behind a focus guard, with `readOnly` and a best-effort journal (fallback for custom logic, 5s default / 120s max timeout; long scripts report `PluginOS.progress(done, total)`).
+**Two Execution Paths**: `run_operation` dispatches to pre-built operations (62 registered; write ops are journaled and gated by plans above 25 nodes or 1 page). `execute_figma` runs arbitrary JS in the plugin sandbox behind a focus guard, with `readOnly` and a best-effort journal (fallback for custom logic, 5s default / 120s max timeout; long scripts report `PluginOS.progress(done, total)`).
 
 **Request Correlation**: Each WebSocket message gets a unique ID (`req_${++counter}_${Date.now()}`). Responses are matched back via a `Map<id, resolve/reject>` with timeout handling.
 
@@ -52,4 +52,10 @@ Agent B ──[MCP stdio]──→ pluginos (shim) ──[WS /agent, control por
 
 **Progress and Cancel** (`shared/src/protocol.ts`): the daemon always asks the plugin for `PROGRESS`; it forwards MCP progress notifications only when the client sent a `progressToken`. The call has a 60 s idle timeout (`IDLE_TIMEOUT_MS`) that every `PROGRESS` resets (a write also waits up to the checkpoint window). Cancelling in the agent travels shim -> daemon -> plugin as `CANCEL`, which sets `ctx.isCancelled()`. `execute_figma` scripts call `PluginOS.progress(done, total, message)` (bound per script).
 
-**Budgeted Scans** (`bridge-plugin/src/operations/budget.ts`): the 10 guarded page-scan ops run through `budgetedScan`: a 22 s budget (`SCAN_BUDGET_MS`), checked every 2000 nodes (`SCAN_CHECK_INTERVAL`). Over budget they return `partial: true` and `next_offset`; the caller re-runs with `start`. `overview` maps a file cheaply; `screenshot` returns a PNG (default 800 px, 100-1600) which the server turns into MCP image content. `PluginOS.allPages()` / `pageByName()` load pages on demand; a page that is not loaded raises `PLUGINOS_PAGE_NOT_LOADED` with the original Figma text kept.
+**Editors**: the bridge manifest `editorType` is `["figma", "figjam", "slides", "buzz"]` (no Dev Mode). An op manifest may set `editors`; `list_operations` filters by the file's editor and `run_operation` returns `unsupported_editor` before touching any API.
+
+**Saved recipes** (`mcp-server/src/recipes/`): `save_recipe` / `list_recipes` / `delete_recipe` are daemon-side ops; recipes live in `stateDirV1()/recipes/<name>.js` + `.json`, show in the `custom` category and run through the `execute_figma` path (same guards, queue, journal). Names that match built-ins are rejected; params are passed as JSON data.
+
+**Exported files** (`mcp-server/src/exports.ts`): an op result `_file: { data (base64), mimeType, name }` is written under `stateDirV1()/exports` and replaced by `file: { path, bytes, mimeType }` before the 48 KB cap (`withFile` in `server.ts`).
+
+**Budgeted Scans** (`bridge-plugin/src/operations/budget.ts`): the 19 guarded page-scan ops run through `budgetedScan`: a 22 s budget (`SCAN_BUDGET_MS`), checked every 2000 nodes (`SCAN_CHECK_INTERVAL`). Over budget they return `partial: true` and `next_offset`; the caller re-runs with `start`. `overview` maps a file cheaply; `screenshot` returns a PNG (default 800 px, 100-1600) which the server turns into MCP image content. `PluginOS.allPages()` / `pageByName()` load pages on demand; a page that is not loaded raises `PLUGINOS_PAGE_NOT_LOADED` with the original Figma text kept.

@@ -1,6 +1,7 @@
 // Server-message handling split out of code.ts (which calls showUI and cannot
 // be imported by tests). code.ts only sends the returned envelope.
 import { listOperations, listCategories } from "./operations/index";
+import { currentEditor } from "./operations/registry";
 import { NO_SESSION, createProgressSender } from "./operations/context";
 import { CANCELLED_BEFORE_START, dispatchRunOperation, type DispatchEnv } from "./dispatch";
 import { runExecute } from "./sandbox/execute";
@@ -124,33 +125,38 @@ export async function handleRunOperationMessage(
   try {
     if (operation === "__list_operations") {
       const category: string | undefined = params?.category || undefined;
+      // Only the ops that run in this file's editor (Task 6).
+      const editor = currentEditor();
+      const named = editor ? { editor } : {};
       if (!category) {
         return {
           id,
           success: true,
           result: {
-            categories: listCategories(),
-            total: listOperations().length,
+            categories: listCategories(editor),
+            total: listOperations(undefined, editor).length,
             _hint: "Call list_operations({category}) for the operations in one category.",
+            ...named,
           },
         };
       }
       if (category === "all") {
-        const operations = listOperations();
-        return { id, success: true, result: { operations, total: operations.length } };
+        const operations = listOperations(undefined, editor);
+        return { id, success: true, result: { operations, total: operations.length, ...named } };
       }
-      const operations = listOperations(category);
+      const operations = listOperations(category, editor);
       if (operations.length === 0) {
         return {
           id,
           success: true,
           result: {
             error: "unknown_category",
-            available: [...listCategories().map((c) => c.name), "all"],
+            available: [...listCategories(editor).map((c) => c.name), "all"],
+            ...named,
           },
         };
       }
-      return { id, success: true, result: { operations, total: operations.length } };
+      return { id, success: true, result: { operations, total: operations.length, ...named } };
     }
     const out = await dispatchRunOperation(msg, {
       isHidden: () => env.isHidden(),

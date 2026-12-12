@@ -1,3 +1,5 @@
+import { hasApi } from "../operations/support";
+
 export const VERIFIED_KEY_PLUGINDATA = "pluginos_verified_file_key";
 export const SYNTHETIC_ID_PLUGINDATA = "pluginos_synthetic_id";
 export const STAMPED_AT_PLUGINDATA = "pluginos_stamped_at";
@@ -48,6 +50,12 @@ export function resolveFileId(figmaApi: PluginAPI): string {
   if (figmaApi.fileKey) return figmaApi.fileKey;
   const pinned = unpersisted.get(figmaApi.root);
   if (pinned) return pinned;
+  // An editor without root plugin data: one in-memory id for this run.
+  if (!hasApi(figmaApi, "root", "getPluginData")) {
+    const id = newSyntheticId();
+    unpersisted.set(figmaApi.root, id);
+    return id;
+  }
   const verified = figmaApi.root.getPluginData(VERIFIED_KEY_PLUGINDATA);
   if (verified) return verified;
   let synthetic = figmaApi.root.getPluginData(SYNTHETIC_ID_PLUGINDATA);

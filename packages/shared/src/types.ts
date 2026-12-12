@@ -1,3 +1,5 @@
+import type { EditorType } from "./protocol.js";
+
 export type OperationCategory =
   | "lint"
   | "accessibility"
@@ -13,7 +15,10 @@ export type OperationCategory =
   | "cleanup"
   | "data"
   | "custom"
-  | "collab";
+  | "collab"
+  | "draw"
+  | "motion"
+  | "shaders";
 
 export interface ParamDef {
   type: "string" | "number" | "boolean" | "string[]";
@@ -37,6 +42,7 @@ export const JOURNALED_PROPS = [
   "effects",
   "characters",
   "layoutMode",
+  "layoutWrap",
   "primaryAxisSizingMode",
   "counterAxisSizingMode",
   "itemSpacing",
@@ -48,7 +54,37 @@ export const JOURNALED_PROPS = [
   "layoutGrow",
   "boundVariables",
   "componentProperties",
+  "strokeWeight",
+  "cornerRadius",
+  "complexStrokeProperties",
+  "variableWidthStrokeProperties",
+  "effectStyleId",
+  "gridRowCount",
+  "gridColumnCount",
+  "gridRowGap",
+  "gridColumnGap",
+  "topLeftRadius",
+  "topRightRadius",
+  "bottomLeftRadius",
+  "bottomRightRadius",
+  "strokeTopWeight",
+  "strokeRightWeight",
+  "strokeBottomWeight",
+  "strokeLeftWeight",
 ] as const;
+
+/**
+ * Props that hold one value for the whole node but can be mixed (per corner,
+ * per side). The journal and plan fingerprints read the per-corner/per-side
+ * props alongside them, so a mixed value can be restored and a human edit to
+ * one corner makes a plan stale.
+ */
+export const COMPANION_PROPS: Readonly<
+  Record<string, readonly (typeof JOURNALED_PROPS)[number][]>
+> = {
+  cornerRadius: ["topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius"],
+  strokeWeight: ["strokeTopWeight", "strokeRightWeight", "strokeBottomWeight", "strokeLeftWeight"],
+};
 
 /**
  * How long a write waits for its version-history checkpoint before going ahead
@@ -65,6 +101,9 @@ export const SAFE_WRITES_FEATURE = "safe-writes";
 
 /** Plugin status feature: this build sends PROGRESS (when asked) and honours CANCEL. */
 export const PROGRESS_FEATURE = "progress";
+
+/** Plugin status feature: this build gates operations by editor type (`OperationManifest.editors`). */
+export const EDITORS_FEATURE = "editors";
 
 /** Node plugin data key stamped by every journaled write: JSON `{"label": string, "at": ISO-8601}`. */
 export const LAST_EDITED_BY_KEY = "pluginos/lastEditedBy";
@@ -87,6 +126,14 @@ export interface OperationManifest {
   touches?: readonly JournaledProp[];
   /** Set to false for ops that must not be journaled themselves (revert, checkpoint). */
   journaled?: false;
+  /**
+   * For a write with `journaled: false`: still plan-gate it and take the
+   * session checkpoint before it runs, exactly like a journaled write. Only
+   * the journal entry is skipped (`ctx.journal` stays undefined).
+   */
+  checkpoint?: true;
+  /** Editors the op runs in. Undefined means `["figma"]`. */
+  editors?: EditorType[];
   /**
    * Default scope when the caller omits the `scope` param.
    * Defaults to "page" if not specified.

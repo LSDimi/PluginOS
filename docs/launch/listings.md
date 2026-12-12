@@ -21,7 +21,7 @@ One-line description (all platforms, 96 characters):
 
 Long description (reuse; every claim is in the README):
 
-> PluginOS connects an AI agent to your Figma files through a local MCP server and a companion Figma plugin. The agent uses 5 tools and discovers Figma operations on demand, so a call costs about 230 tokens instead of about 28,000. It can run audits such as contrast checks, edit frames, text and fills, and work across several open Figma files in one session. Everything runs on your computer. There is no account and no telemetry. Requires the PluginOS Bridge plugin to be open in Figma.
+> PluginOS connects an AI agent to your Figma files through a local MCP server and a companion Figma plugin. The agent uses 6 tools and discovers Figma operations on demand, so a call costs about 230 tokens instead of about 28,000. It can run audits such as contrast checks, edit frames, text and fills, and work across several open Figma files in one session. Everything runs on your computer. There is no account and no telemetry. Requires the PluginOS Bridge plugin to be open in Figma.
 
 Screenshots to capture (reuse across listings; 1920 x 1080 unless a platform says otherwise):
 
@@ -140,7 +140,7 @@ Source: `docs/superpowers/research/2026-12-09-openai-plugin-eligibility.md` (rea
 
 - **Not a directory listing.** Anthropic's directory no longer accepts desktop extensions (`.mcpb`), per https://claude.com/docs/directory/publish.md (2026-12-09). The file is a manual download from GitHub Releases for Claude Desktop.
 - **Files:** `pluginos.mcpb` and `pluginos.dxt`, built by `npm run build:dxt -w packages/mcp-server` and attached by the release workflow.
-- **Manifest:** `packages/mcp-server/dxt/manifest.json`. Short description in it: "Agent-native Figma operations. Run 29 Figma operations from Claude Desktop at ~230 tokens per call." The "29" is not stated in the README, so check it against the real operation count before 1.0.0.
+- **Manifest:** `packages/mcp-server/dxt/manifest.json`. Short description in it: "Agent-native Figma operations. Run 62 Figma operations from Claude Desktop at ~230 tokens per call." The 62 matches the real operation count (checked 2026-12-12, Plan 4 integration); recheck if operations are added before 1.0.0.
 - **Support:** https://github.com/LSDimi/pluginos/issues (the manifest uses the lowercase repo name; GitHub redirects it).
 - **Icon:** `packages/mcp-server/dxt/icon.png` (176 x 176). No platform requirement to check.
 - **Source:** GitHub Release assets of the `v1.0.0` tag.
@@ -159,4 +159,4 @@ Source: `docs/superpowers/research/2026-12-09-openai-plugin-eligibility.md` (rea
 3. Claude plugin icon (`ICON_MISSING` warning): optional, no documented size.
 4. Figma assets: 128 x 128 icon, 1920 x 1080 thumbnail, screenshots.
 5. Cursor: category list in the publish form, if any.
-6. Check the "29 operations" claim in `packages/mcp-server/dxt/manifest.json`.
+6. ~~Check the "29 operations" claim in `packages/mcp-server/dxt/manifest.json`.~~ Done 2026-12-12: now 62, the real count.

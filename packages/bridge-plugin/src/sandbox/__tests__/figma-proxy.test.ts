@@ -236,7 +236,7 @@ describe("recorder", () => {
     const { real } = makeFigma();
     const recorder = mockRecorder();
     const { figma } = createSandbox(real, { readOnly: false, allowFocus: false, recorder }) as any;
-    figma.currentPage.children[0].cornerRadius = 4;
+    figma.currentPage.children[0].clipsContent = true;
     expect(recorder.before).not.toHaveBeenCalled();
   });
 

@@ -14,6 +14,10 @@ export const CATEGORY_DESCRIPTIONS: Record<OperationCategory, string> = {
   typography: "Typography — text style audit, missing fonts, type scale generation",
   cleanup: "Cleanup & organization — remove hidden, rename, round values, dedup",
   data: "Data visualization — charts, tables, JSON population",
-  custom: "Custom operations — user-defined via execute_figma fallback",
+  custom:
+    "Custom operations — saved recipes (save_recipe) and user-defined via execute_figma fallback",
   collab: "Collaboration — file comments via Figma REST API (requires PAT in plugin Setup)",
+  draw: "Strokes, brushes, effects, repeats, patterns and text on a path",
+  motion: "Animation styles, keyframes, staggers and motion export (Figma Motion)",
+  shaders: "Shader fills and effects",
 };

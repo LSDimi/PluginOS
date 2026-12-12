@@ -82,7 +82,7 @@ const METHOD_TOUCHES: Record<string, JournaledProp[]> = {
   setProperties: ["componentProperties"],
   setFillStyleIdAsync: ["fills"],
   setStrokeStyleIdAsync: ["strokes"],
-  setEffectStyleIdAsync: ["effects"],
+  setEffectStyleIdAsync: ["effects", "effectStyleId"],
   insertCharacters: ["characters"],
   deleteCharacters: ["characters"],
 };

@@ -46,4 +46,13 @@ describe("operation kind coverage", () => {
       for (const t of m.touches!) expect(allowed.has(t), `${m.name}:${t}`).toBe(true);
     }
   });
+
+  it("checkpoint: true is only set on writes with journaled: false and no touches", () => {
+    for (const m of listOperations().filter((x) => x.checkpoint !== undefined)) {
+      expect(m.checkpoint, m.name).toBe(true);
+      expect(m.kind, m.name).toBe("write");
+      expect(m.journaled, m.name).toBe(false);
+      expect(m.touches, m.name).toEqual([]);
+    }
+  });
 });

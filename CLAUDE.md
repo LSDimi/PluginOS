@@ -56,8 +56,8 @@ npm run release:prerelease
 
 ## Monorepo Packages
 
-- **mcp-server** — Node.js MCP server (`npx pluginos`). 6 tools: `list_operations`, `run_operation`, `execute_figma`, `get_status`, `list_files`, `wait_for_reconnect`.
-- **bridge-plugin** — Figma plugin. `code.ts` = figma.* API, `ui-entry.ts` = WebSocket <-> postMessage bridge.
+- **mcp-server** — Node.js MCP server (`npx pluginos`). 6 tools: `list_operations`, `run_operation`, `execute_figma`, `get_status`, `list_files`, `wait_for_reconnect`. Also daemon-side: saved recipes (`save_recipe`, `list_recipes`, `delete_recipe`; stored in `stateDirV1()/recipes/`, category `custom`) and exported files (`_file` results land under the exports dir).
+- **bridge-plugin** — Figma plugin (62 operations; runs in Figma Design, FigJam, Slides and Buzz via manifest `editorType`; ops declare `editors`). `code.ts` = figma.* API, `ui-entry.ts` = WebSocket <-> postMessage bridge.
 - **shared** — TypeScript types and protocol definitions. Pure types, no runtime deps.
 - **claude-plugin** — Claude Code plugin with `/pluginos-figma` skill. Skill budget: 1150 tokens (CI-enforced).
 

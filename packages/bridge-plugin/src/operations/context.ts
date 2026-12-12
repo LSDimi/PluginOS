@@ -23,6 +23,15 @@ export const GUARDED_OPS = new Set<string>([
   "find_non_style_colors",
   "analyze_overrides",
   "validate_ds_compliance",
+  "audit_strokes",
+  "audit_effects",
+  "audit_motion",
+  "lint_motion",
+  "audit_shader_usage",
+  "library_variable_coverage",
+  "audit_grid_layouts",
+  "audit_slots",
+  "export_annotations",
 ]);
 
 export interface OperationContext {
