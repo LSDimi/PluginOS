@@ -381,11 +381,12 @@ registerOperation({
       last: {
         type: "number",
         required: false,
-        description: "Revert this session's last N unreverted entries, newest first (default: 1)",
+        description:
+          "Revert this session's last N unreverted entries, newest first (default: 1). Reverts nothing (entry_not_revertable) if one of them is too large to revert",
       },
     },
     returns:
-      "{ restored, skipped: [{ id, reason }], removed_created, manual: [{ what, checkpoint }], reverted: string[], _note? }",
+      '{ restored, skipped: [{ id, reason }], removed_created, manual: [{ what, checkpoint }], reverted: string[], _note?, error?: "entry_not_revertable", _hint? }',
   },
   async execute(ctx: OperationContext) {
     const figma: any = ctx.figma;
@@ -395,7 +396,6 @@ registerOperation({
       note ? { ...totals, reverted, _note: note } : { ...totals, reverted };
 
     let entries: JournalEntry[];
-    let skippedNote = "";
     if (typeof ctx.params.entry === "string") {
       const id = ctx.params.entry;
       const entry = store.get(id);
@@ -406,36 +406,42 @@ registerOperation({
       entries = [entry];
     } else {
       const n = readLast(ctx.params.last);
-      // Truncated entries can never be reverted (nor marked reverted): skip
-      // them, or the default `last: 1` would stick on one forever.
+      // The window is this session's newest N unreverted entries. If any of
+      // them is truncated, revert nothing: skipping it would undo an older
+      // write the user did not ask about (spec 6.5: nothing undone by surprise).
       entries = [];
-      const truncated: JournalEntry[] = [];
       for (const e of store.list(ctx.session.id)) {
         if (entries.length >= n) break;
-        if (e.reverted) continue;
-        if (e.truncated) truncated.push(e);
-        else entries.push(e);
+        if (!e.reverted) entries.push(e);
       }
-      if (truncated.length > 0) {
-        skippedNote = truncated
+      const blocked = entries.filter((e) => e.truncated);
+      if (blocked.length > 0) {
+        const how = blocked
           .map(
             (e) =>
-              `Skipped entry ${e.id} (too large to journal values; ` +
+              `Entry ${e.id} (${e.op}) was too large to journal values; ` +
               (e.checkpoint
-                ? `restore checkpoint ${e.checkpoint} instead).`
-                : "no checkpoint was taken).")
+                ? `restore checkpoint ${e.checkpoint} to undo it.`
+                : "no checkpoint was taken.")
           )
           .join(" ");
+        return {
+          error: "entry_not_revertable",
+          ...totals,
+          reverted: [],
+          _hint:
+            `${how} Nothing was reverted. To undo an older write anyway, ` +
+            "pass entry: <id> (see the journal op).",
+        };
       }
       if (entries.length === 0) {
-        const none = "This session has no revertable journal entries; nothing changed.";
-        return out([], skippedNote ? `${skippedNote} ${none}` : none);
+        return out([], "This session has no revertable journal entries; nothing changed.");
       }
     }
 
     const loader = new NodeLoader(figma);
     const reverted: string[] = [];
-    const notes: string[] = skippedNote ? [skippedNote] : [];
+    const notes: string[] = [];
     for (const entry of entries) {
       let done: boolean;
       try {
