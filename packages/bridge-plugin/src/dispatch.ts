@@ -7,7 +7,7 @@
 // `{ _plan }` and changes nothing. With `params._apply = { fingerprint }` the
 // op is re-planned and its fingerprint recomputed: a mismatch fails with
 // PLAN_STALE and nothing is written; a match applies with a forced checkpoint.
-import { CHECKPOINT_WAIT_MS, isBulkPlan } from "@pluginos/shared";
+import { CHECKPOINT_WAIT_MS, isBulkPlan, isReadOnlyOperation } from "@pluginos/shared";
 import { getOperation } from "./operations/index";
 import {
   createOperationContext,
@@ -78,9 +78,17 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   // Journaled write ops record before/after values through ctx.journal
   // (Ruling 2: ops with `journaled: false` and dry runs are not wrapped).
   const journaled = shouldJournal(manifest, opParams);
+  // A `journaled: false` write with `checkpoint: true` is gated and
+  // checkpointed like a journaled one; it only skips the journal entry.
+  const checkpointed =
+    journaled ||
+    (manifest.kind === "write" &&
+      manifest.journaled === false &&
+      manifest.checkpoint === true &&
+      !isReadOnlyOperation(manifest.name, opParams));
   // Only a daemon that sends `session` understands `_plan` (Ruling 31): an
   // older daemon's call writes as before.
-  const gated = journaled && typeof handler.plan === "function" && msg.session !== undefined;
+  const gated = checkpointed && typeof handler.plan === "function" && msg.session !== undefined;
   const startTime = Date.now();
 
   let planned: OperationContext | undefined;
@@ -110,7 +118,7 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   // session per file; every bulk apply forces a new one). A failed or
   // disabled checkpoint never blocks it, and a slow one is waited for at most
   // CHECKPOINT_WAIT_MS (Ruling 30).
-  const checkpoint = journaled
+  const checkpoint = checkpointed
     ? await ensureCheckpoint(session, manifest.name, {
         enabled: checkpointsOn,
         force: gated && apply !== null,
@@ -173,7 +181,7 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   if (env.isHidden() && scope === "selection" && !opParams.node_ids) {
     out = { ...out, _note: BACKGROUND_SELECTION_NOTE };
   }
-  if (journaled && checkpointsOn && !checkpoint) {
+  if (checkpointed && checkpointsOn && !checkpoint) {
     out = { ...out, _note: addNoCheckpointNote((out as any)._note) };
   }
   // The op finished after a CANCEL: say so (it may have stopped early).

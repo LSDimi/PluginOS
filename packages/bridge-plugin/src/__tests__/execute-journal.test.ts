@@ -52,14 +52,14 @@ describe("execute_figma journal", () => {
     const n = m.addNode("RECTANGLE");
     const out = await exec(async (figma) => {
       const node: any = await figma.getNodeByIdAsync(n.id);
-      node.cornerRadius = 8;
+      node.clipsContent = true;
       return null;
     });
     expect(out.value).toBeNull();
     const entry = store.get(out.meta.journal_entry as string)!;
-    expect(entry.notJournaled).toEqual([`cornerRadius on ${n.id}`]);
+    expect(entry.notJournaled).toEqual([`clipsContent on ${n.id}`]);
     expect(out.meta._hint).toMatch(/^Some changes are not journaled/);
-    expect(n.cornerRadius).toBe(8);
+    expect(n.clipsContent).toBe(true);
   });
 
   it("does not note appendChild/insertChild when parent and child were both created in the entry", async () => {
@@ -94,7 +94,7 @@ describe("execute_figma journal", () => {
       m.figma,
       {
         run: async (figma) => {
-          ((await figma.getNodeByIdAsync(n.id)) as any).cornerRadius = 4;
+          ((await figma.getNodeByIdAsync(n.id)) as any).clipsContent = true;
           return {};
         },
         timeout: 1000,
@@ -156,7 +156,7 @@ describe("execute_figma journal", () => {
     await expect(
       exec(async (figma) => {
         const node: any = await figma.getNodeByIdAsync(n.id);
-        node.cornerRadius = 3;
+        node.clipsContent = true;
         throw new Error("boom");
       })
     ).rejects.toThrow(

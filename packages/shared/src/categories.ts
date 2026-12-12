@@ -16,4 +16,7 @@ export const CATEGORY_DESCRIPTIONS: Record<OperationCategory, string> = {
   data: "Data visualization — charts, tables, JSON population",
   custom: "Custom operations — user-defined via execute_figma fallback",
   collab: "Collaboration — file comments via Figma REST API (requires PAT in plugin Setup)",
+  draw: "Strokes, brushes, effects, repeats, patterns and text on a path",
+  motion: "Animation styles, keyframes, staggers and motion export (Figma Motion)",
+  shaders: "Shader fills and effects",
 };

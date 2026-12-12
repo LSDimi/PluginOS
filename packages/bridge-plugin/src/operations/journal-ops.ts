@@ -181,6 +181,11 @@ async function restoreProp(figma: any, node: any, prop: string, before: Values):
     node.setProperties(props);
     return;
   }
+  if (prop === "effectStyleId") {
+    // Style ids cannot be assigned under dynamic-page access.
+    await node.setEffectStyleIdAsync(value ?? "");
+    return;
+  }
   node[prop] = value;
 }
 
