@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
   isReadOnlyOperation,
+  isServerOp,
   createRunOperationMessage,
   createExecuteMessage,
   CATEGORY_DESCRIPTIONS,
@@ -26,6 +27,9 @@ import {
   namesOwnTarget,
   resolveTarget,
 } from "./targeting.js";
+import { writeExport } from "./exports.js";
+import { getRecipe, isBuiltinOp, listRecipes, type Recipe } from "./recipes/store.js";
+import { recipeEntry, recipeScript, recipeTimeout, runServerOp } from "./recipes/ops.js";
 
 /** Daemon hop of a file-choice elicitation. Longer than the shim hop
  *  (ELICIT_SHIM_TIMEOUT_MS) so the shim's answer always arrives first. */
@@ -116,6 +120,42 @@ export function withImage(raw: Record<string, unknown>): ToolResult {
     res.content.unshift({ type: "image", data: img.data, mimeType: img.mimeType });
   }
   return res;
+}
+
+/**
+ * A result `_file` (base64) is written under the daemon's exports dir and
+ * replaced by `file: { path, bytes, mimeType }`, before the 48 KB cap: the
+ * base64 never reaches the agent, also when the write fails.
+ */
+export function withFile(raw: Record<string, unknown>): Record<string, unknown> {
+  if (!("_file" in raw)) return raw;
+  const { _file, ...rest } = raw;
+  const f = _file as { data?: unknown; mimeType?: unknown; name?: unknown } | null | undefined;
+  if (
+    !f ||
+    typeof f !== "object" ||
+    typeof f.data !== "string" ||
+    typeof f.mimeType !== "string" ||
+    typeof f.name !== "string"
+  ) {
+    return {
+      ...rest,
+      error: "export_failed",
+      reason: "The plugin returned a malformed file.",
+      _hint: "Update the PluginOS bridge plugin and server to matching versions, then retry.",
+    };
+  }
+  try {
+    const file = writeExport({ data: f.data, mimeType: f.mimeType, name: f.name });
+    return { ...rest, file };
+  } catch (err) {
+    return {
+      ...rest,
+      error: "export_failed",
+      reason: (err as Error).message,
+      _hint: "Check free disk space and permissions of the PluginOS state dir, then retry.",
+    };
+  }
 }
 
 export function errorResult(text: string): ToolResult {
@@ -250,6 +290,43 @@ function progressForwarder(extra: ProgressExtra): (p: BridgeProgress) => void {
       // best-effort: a lost progress never fails the call
     });
   };
+}
+
+/**
+ * Merge saved recipes into the plugin's `__list_operations` reply: appended
+ * for "custom" and "all"; the category list gains `custom` when any exist.
+ */
+function withRecipes(
+  out: Record<string, unknown>,
+  category: string | undefined,
+  recipes: Record<string, unknown>[]
+): Record<string, unknown> {
+  if (recipes.length === 0) return out;
+  if (!category) {
+    if (!Array.isArray(out.categories)) return out;
+    const cats = out.categories as Array<Record<string, unknown>>;
+    const i = cats.findIndex((c) => c && c.name === "custom");
+    const next =
+      i >= 0
+        ? cats.map((c, j) => (j === i ? { ...c, count: Number(c.count ?? 0) + recipes.length } : c))
+        : [
+            ...cats,
+            { name: "custom", description: CATEGORY_DESCRIPTIONS.custom, count: recipes.length },
+          ];
+    const total = typeof out.total === "number" ? out.total + recipes.length : out.total;
+    return { ...out, categories: next, total };
+  }
+  if (category === "custom" || category === "all") {
+    // "custom" with no plugin ops comes back as unknown_category.
+    const ops = Array.isArray(out.operations) ? (out.operations as unknown[]) : [];
+    const operations = [...ops, ...recipes];
+    return { operations, total: operations.length };
+  }
+  if (out.error === "unknown_category" && Array.isArray(out.available)) {
+    const available = out.available as unknown[];
+    if (!available.includes("custom")) return { ...out, available: [...available, "custom"] };
+  }
+  return out;
 }
 
 /** Add the same-file queue note to an object result's `_note`. */
@@ -508,18 +585,25 @@ export function createPluginOSServer(
         files.find((f) => f.fileId === session.targetFileId) ??
         [...files].sort((a, b) => b.lastUserActivityAt - a.lastUserActivityAt)[0];
 
+      // Saved recipes live in the daemon: merged into the plugin's catalogue.
+      const recipes = listRecipes().map(recipeEntry);
+      const onlyRecipes = (): ToolResult =>
+        okResult({ operations: recipes, total: recipes.length });
       try {
         const result = await bridge.sendAndWait(msg, 5000, via?.fileId);
         if (result.success) {
           const out = result.result;
           if (out && typeof out === "object" && !Array.isArray(out)) {
-            return okResult(out as Record<string, unknown>);
+            return okResult(withRecipes(out as Record<string, unknown>, category, recipes));
           }
           const ops = Array.isArray(out) ? out : [];
-          return okResult({ operations: ops, total: ops.length });
+          return okResult(withRecipes({ operations: ops, total: ops.length }, category, recipes));
         }
+        if (category === "custom" && recipes.length > 0) return onlyRecipes();
         return errorResult(`Error: ${result.error}`);
       } catch (err) {
+        // Recipes need no plugin to be listed.
+        if (category === "custom" && recipes.length > 0) return onlyRecipes();
         return errorResult(`Error: ${(err as Error).message}`);
       }
     }
@@ -567,6 +651,11 @@ export function createPluginOSServer(
       const onProgress = progressForwarder(extra);
       if (plan_id !== undefined) return applyPlan(plan_id, extra.signal, onProgress);
       if (!name) return errorResult("Pass `name` (an operation) or `plan_id` (a plan to apply).");
+      // Daemon-side ops (saved recipes): no file, never sent to the plugin.
+      if (isServerOp(name)) return okResult(runServerOp(name, params, session.label));
+      // A saved recipe runs on the execute path; a built-in name always wins.
+      const recipe = isBuiltinOp(name) ? null : getRecipe(name);
+      if (recipe) return runRecipe(recipe, params, file ?? file_key, extra);
       // Fail closed: only ops known to be read-only get the read rules.
       const kind = isReadOnlyOperation(name, params) ? "read" : "write";
       const t = await target(file ?? file_key, kind, extra.signal);
@@ -645,7 +734,7 @@ export function createPluginOSServer(
               _hint: PLAN_HINT,
             }
           : withQueueNote(result.result, result.queueNote);
-        return withImage(asObject(withNote(out, note)));
+        return withImage(withFile(asObject(withNote(out, note))));
       }
       // A plugin older than this server (no "progress" feature) lacks the newer ops.
       const f = bridge.listFiles().find((x) => x.fileId === fileId);
@@ -778,70 +867,99 @@ export function createPluginOSServer(
         openWorldHint: false,
       },
     },
-    async ({ code, timeout, readOnly, file, file_key }, extra): Promise<ToolResult> => {
-      const t = await target(file ?? file_key, readOnly ? "read" : "write", extra.signal);
-      if ("error" in t) return t.error;
-      if (readOnly) {
-        // An old plugin ignores readOnly and would run the code with writes on.
-        const f = bridge.listFiles().find((x) => x.fileId === t.fileId);
-        if (lacksSafeWrites(f)) {
-          return errorResult(
-            `PLUGINOS_READ_ONLY unavailable: ${UPDATE_PLUGIN_TEXT} in "${f?.fileName ?? t.fileId}", ` +
-              "then reopen it. Nothing was run."
-          );
-        }
-      }
-      if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
-      const safeTimeout = Math.min(timeout, EXECUTE_MAX_TIMEOUT_MS);
-      const lint = runLint(code);
-      const { wrapped } = wrapScript(code);
-      const msg = createExecuteMessage(
-        wrapped,
-        safeTimeout,
-        sessionCtx(),
-        checkpointsOn(),
-        readOnly
-      );
-      const startedAt = Date.now();
+    async ({ code, timeout, readOnly, file, file_key }, extra): Promise<ToolResult> =>
+      runScript(code, Math.min(timeout, EXECUTE_MAX_TIMEOUT_MS), readOnly, file ?? file_key, extra)
+  );
 
-      try {
-        const result = await bridge.sendAndWait(
-          msg,
-          // Idle window: never shorter than the script's own timeout (enforced
-          // in the plugin) plus slack; a write may first wait up to
-          // CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
-          Math.max(IDLE_TIMEOUT_MS, safeTimeout + 2000 + (readOnly ? 0 : CHECKPOINT_WAIT_MS)),
-          t.fileId,
-          readOnly ? "read" : "write",
-          extra.signal,
-          progressForwarder(extra)
-        );
-        const durationMs = Date.now() - startedAt;
-        if (result.success) {
-          return okResult({
-            result: result.result,
-            ...journalMeta(result.meta, result.queueNote),
-            // The script cannot be stopped: it finished after a cancel.
-            ...(isCancelledMeta(result.meta) ? { cancelled: true } : {}),
-            lint,
-            preludeVersion: PRELUDE_VERSION,
-            durationMs,
-            requestedTimeout: safeTimeout,
-          });
-        }
+  /**
+   * The execute path (execute_figma and saved recipes): target by read/write,
+   * readOnly needs a safe-writes plugin, lint, prelude, then the write queue
+   * for writes. `extraFields` are added to a successful result.
+   */
+  async function runScript(
+    code: string,
+    safeTimeout: number,
+    readOnly: boolean,
+    file: string | undefined,
+    extra: ProgressExtra & { signal: AbortSignal },
+    extraFields: Record<string, unknown> = {}
+  ): Promise<ToolResult> {
+    const t = await target(file, readOnly ? "read" : "write", extra.signal);
+    if ("error" in t) return t.error;
+    if (readOnly) {
+      // An old plugin ignores readOnly and would run the code with writes on.
+      const f = bridge.listFiles().find((x) => x.fileId === t.fileId);
+      if (lacksSafeWrites(f)) {
         return errorResult(
-          LEADING_CODE.test(result.error ?? "")
-            ? `${result.error} (requestedTimeout: ${safeTimeout}ms)`
-            : `Execution failed: ${result.error || "Unknown error"} (requestedTimeout: ${safeTimeout}ms)`
+          `PLUGINOS_READ_ONLY unavailable: ${UPDATE_PLUGIN_TEXT} in "${f?.fileName ?? t.fileId}", ` +
+            "then reopen it. Nothing was run."
         );
-      } catch (err) {
-        if (err instanceof WriteNotStartedError) {
-          return errorResult(err.reason === "aborted" ? CANCELLED_TEXT : err.message);
-        }
-        return errorResult(`Error: ${(err as Error).message}`);
       }
     }
-  );
+    if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
+    const lint = runLint(code);
+    const { wrapped } = wrapScript(code);
+    const msg = createExecuteMessage(wrapped, safeTimeout, sessionCtx(), checkpointsOn(), readOnly);
+    const startedAt = Date.now();
+
+    try {
+      const result = await bridge.sendAndWait(
+        msg,
+        // Idle window: never shorter than the script's own timeout (enforced
+        // in the plugin) plus slack; a write may first wait up to
+        // CHECKPOINT_WAIT_MS for its checkpoint (Ruling 30).
+        Math.max(IDLE_TIMEOUT_MS, safeTimeout + 2000 + (readOnly ? 0 : CHECKPOINT_WAIT_MS)),
+        t.fileId,
+        readOnly ? "read" : "write",
+        extra.signal,
+        progressForwarder(extra)
+      );
+      const durationMs = Date.now() - startedAt;
+      if (result.success) {
+        return okResult({
+          result: result.result,
+          ...journalMeta(result.meta, result.queueNote),
+          // The script cannot be stopped: it finished after a cancel.
+          ...(isCancelledMeta(result.meta) ? { cancelled: true } : {}),
+          lint,
+          preludeVersion: PRELUDE_VERSION,
+          durationMs,
+          requestedTimeout: safeTimeout,
+          ...extraFields,
+        });
+      }
+      return errorResult(
+        LEADING_CODE.test(result.error ?? "")
+          ? `${result.error} (requestedTimeout: ${safeTimeout}ms)`
+          : `Execution failed: ${result.error || "Unknown error"} (requestedTimeout: ${safeTimeout}ms)`
+      );
+    } catch (err) {
+      if (err instanceof WriteNotStartedError) {
+        return errorResult(err.reason === "aborted" ? CANCELLED_TEXT : err.message);
+      }
+      return errorResult(`Error: ${(err as Error).message}`);
+    }
+  }
+
+  /** run_operation of a saved recipe: the execute path, read or write by the recipe's kind. */
+  function runRecipe(
+    recipe: Recipe,
+    params: Record<string, unknown>,
+    file: string | undefined,
+    extra: ProgressExtra & { signal: AbortSignal }
+  ): Promise<ToolResult> {
+    // `_apply` is the server's (plan_id applies only): never from the agent.
+    const { _apply: _ignored, ...data } = params;
+    void _ignored;
+    return runScript(
+      recipeScript(recipe, data),
+      recipeTimeout(recipe),
+      recipe.kind === "read",
+      file,
+      extra,
+      { recipe: recipe.name }
+    );
+  }
 
   server.registerTool(
     "get_status",
