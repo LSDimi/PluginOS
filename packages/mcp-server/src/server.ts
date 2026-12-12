@@ -614,8 +614,9 @@ export function createPluginOSServer(
         checkpointsOn()
       );
 
-      // The operation catalogue is the same in every file: prefer this
-      // session's target, else whichever file the user touched last.
+      // The operation catalogue is filtered per editor (FigJam, Slides, Buzz
+      // list their own ops): ask this session's target file, else whichever
+      // file the user touched last.
       const files = bridge.listFiles();
       const via =
         files.find((f) => f.fileId === session.targetFileId) ??

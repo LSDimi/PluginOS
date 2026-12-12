@@ -158,7 +158,7 @@ registerOperation({
       format: FORMAT_PARAM,
     },
     returns:
-      "{ specs: Array<{nodeId, nodeName, padding?, item_spacing?, gaps: Array<{between, axis, px}>, measurements}>, total, markdown?, summary }",
+      "{ specs: Array<{nodeId, nodeName, padding?, item_spacing?, gaps: Array<{between, axis, px}>, measurements}>, total, markdown?, summary, _hint? (when truncated) }",
   },
   async execute(ctx: OperationContext) {
     const specs: Array<Record<string, unknown>> = [];

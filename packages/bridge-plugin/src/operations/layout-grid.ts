@@ -102,7 +102,7 @@ registerOperation({
     defaultScope: "selection",
     params: SCAN_PARAMS,
     returns:
-      "{ grids: Array<{nodeId, nodeName, rows, columns, row_gap, column_gap}>, candidates: Array<{nodeId, nodeName, rows, columns}>, summary, partial?, scanned?, total?, next_offset? }",
+      "{ grids: Array<{nodeId, nodeName, rows, columns, row_gap, column_gap}>, candidates: Array<{nodeId, nodeName, rows, columns}>, total_grids, total_candidates, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     const grids: Array<Record<string, unknown>> = [];
@@ -272,7 +272,7 @@ registerOperation({
     defaultScope: "selection",
     params: SCAN_PARAMS,
     returns:
-      "{ slots: Array<{nodeId, nodeName, component?, children, violations}>, with_violations, summary, partial?, scanned?, total?, next_offset? }",
+      "{ slots: Array<{nodeId, nodeName, component?, children, violations}>, with_violations, total_slots, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     const slots: Array<Record<string, unknown>> = [];

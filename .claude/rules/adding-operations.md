@@ -20,3 +20,8 @@ paths:
 9. Never call `figma.setCurrentPageAsync`, assign `figma.currentPage`, set `figma.viewport`, or assign `selection` in an op (only `reveal` may), and never call `figma.loadAllPagesAsync`.
 10. A page-wide read that can be slow wraps its node loop in `budgetedScan` (`operations/budget.ts`): it honours `start` and `scan_budget_ms` (clamped to `SCAN_BUDGET_MS`, 22 s), checks every `SCAN_CHECK_INTERVAL` (2000) nodes, and returns `partial` and `next_offset`. Report progress with `ctx.progress(done, total, message)` and stop early when `ctx.isCancelled()`.
 11. An op that returns an image returns `_image: { data, mimeType }` (base64; see `screenshot.ts`, default longest side 800 px, 100-1600); the server turns it into MCP image content.
+12. Op kinds live in per-group files under `packages/shared/src/kinds/` (e.g. `editors.ts`); list the op in the right group file, not only in `operation-kinds.ts`.
+13. A manifest may declare `editors` (a subset of `figma`, `figjam`, `slides`, `buzz`); an op without it runs in Figma Design only. The dispatcher returns `unsupported_editor` for the wrong editor.
+14. An op that depends on a newer or gated API (Motion, shaders, Enterprise features) feature-detects at runtime and returns `unsupported("reason")` (from `operations/support.ts`) instead of throwing.
+15. An op that produces a file returns `_file: { data (base64), mimeType, name }`; the daemon writes it under its exports dir and returns `file: { path, bytes, mimeType }` (`export_motion`).
+16. A write with `journaled: false` that must still be plan-gated and get the session checkpoint before it runs sets `checkpoint: true` in the manifest (only the journal entry is skipped).

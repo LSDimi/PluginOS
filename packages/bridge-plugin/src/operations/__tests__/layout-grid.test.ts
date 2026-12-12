@@ -35,6 +35,56 @@ function place(parent: MockNode, points: Array<[number, number]>): MockNode[] {
   });
 }
 
+/**
+ * Model real Figma grid props (plan-4-live-facts): on a non-GRID frame the
+ * row/column counts READ 0 and WRITING them throws; gaps are writable in any
+ * mode; flipping NONE -> GRID gives a 2x2 grid.
+ */
+function modelRealGrid(f: MockNode, gaps: { row: number; column: number } = { row: 0, column: 0 }) {
+  let mode = "NONE";
+  let rows = 2;
+  let cols = 2;
+  Object.defineProperty(f, "layoutMode", {
+    configurable: true,
+    enumerable: true,
+    get: () => mode,
+    set: (v: string) => {
+      if (v === "GRID" && mode !== "GRID") {
+        rows = 2;
+        cols = 2;
+      }
+      mode = v;
+    },
+  });
+  const count = (get: () => number, set: (n: number) => void) => ({
+    configurable: true,
+    enumerable: true,
+    get: () => (mode === "GRID" ? get() : 0),
+    set: (v: number) => {
+      if (mode !== "GRID") throw new Error("grid counts need layoutMode GRID");
+      set(v);
+    },
+  });
+  Object.defineProperty(
+    f,
+    "gridRowCount",
+    count(
+      () => rows,
+      (n) => (rows = n)
+    )
+  );
+  Object.defineProperty(
+    f,
+    "gridColumnCount",
+    count(
+      () => cols,
+      (n) => (cols = n)
+    )
+  );
+  (f as any).gridRowGap = gaps.row;
+  (f as any).gridColumnGap = gaps.column;
+}
+
 function twoByTwo(extra: Record<string, unknown> = {}): MockNode {
   const f = m.addNode("FRAME", {
     name: "Cards",
@@ -45,6 +95,7 @@ function twoByTwo(extra: Record<string, unknown> = {}): MockNode {
     gridColumnGap: 0,
     ...extra,
   });
+  modelRealGrid(f);
   place(f, [
     [0, 0],
     [96, 0],
@@ -115,7 +166,11 @@ describe("convert_to_grid", () => {
     const rev = await run("revert", {});
     expect(rev.restored).toBeGreaterThan(0);
     expect(f.layoutMode).toBe("NONE");
-    expect(f.gridRowCount).toBe(1);
+    expect(f.gridRowCount).toBe(0);
+    expect(f.gridColumnCount).toBe(0);
+    expect(f.gridRowGap).toBe(0);
+    expect(f.gridColumnGap).toBe(0);
+    expect(rev.manual ?? []).toEqual([]);
   });
 
   it("honours explicit columns and gap", async () => {
@@ -258,27 +313,15 @@ describe("fill_slot", () => {
 describe("convert_to_grid hardening", () => {
   it("journals every grid prop before layoutMode flips", async () => {
     const f = twoByTwo();
-    let mode = "NONE";
-    Object.defineProperty(f, "layoutMode", {
-      configurable: true,
-      enumerable: true,
-      get: () => mode,
-      set: (v: string) => {
-        mode = v;
-        if (v === "GRID") {
-          f.gridRowCount = 9;
-          f.gridColumnCount = 9;
-          f.gridRowGap = 9;
-          f.gridColumnGap = 9;
-        }
-      },
-    });
+    (f as any).gridRowGap = 4;
+    (f as any).gridColumnGap = 6;
     await run("convert_to_grid", { node_id: f.id });
-    await run("revert", {});
+    expect(f.layoutMode).toBe("GRID");
+    const rev = await run("revert", {});
     expect(f.layoutMode).toBe("NONE");
-    expect([f.gridRowCount, f.gridColumnCount, f.gridRowGap, f.gridColumnGap]).toEqual([
-      1, 1, 0, 0,
-    ]);
+    expect([f.gridRowGap, f.gridColumnGap]).toEqual([4, 6]);
+    expect([f.gridRowCount, f.gridColumnCount]).toEqual([0, 0]);
+    expect(rev.manual ?? []).toEqual([]);
   });
 
   it("returns unsupported and keeps child order when the write throws", async () => {
