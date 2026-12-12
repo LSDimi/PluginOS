@@ -179,6 +179,82 @@ describe("recipes through run_operation", () => {
   });
 });
 
+describe("recipe validation and run details", () => {
+  it("whitespace-only code is invalid_param naming code", async () => {
+    const { bridge } = mockBridge([]);
+    const client = await connect(bridge);
+    const res = await run(client, "save_recipe", { ...SAVE, code: "   \n\t " });
+    expect(res.structuredContent).toMatchObject({ error: "invalid_param", param: "code" });
+    expect(typeof res.structuredContent._hint).toBe("string");
+  });
+
+  it("rejects a description over 300 chars and a params_schema over 4096 chars", async () => {
+    const { bridge } = mockBridge([]);
+    const client = await connect(bridge);
+    const d = await run(client, "save_recipe", { ...SAVE, description: "d".repeat(301) });
+    expect(d.structuredContent).toMatchObject({ error: "invalid_param", param: "description" });
+    expect(typeof d.structuredContent._hint).toBe("string");
+    const p = await run(client, "save_recipe", { ...SAVE, params_schema: "p".repeat(4097) });
+    expect(p.structuredContent).toMatchObject({ error: "invalid_param", param: "params_schema" });
+    const ok = await run(client, "save_recipe", {
+      ...SAVE,
+      description: "d".repeat(300),
+      params_schema: "p".repeat(4096),
+    });
+    expect(ok.structuredContent).toMatchObject({ saved: "count_frames" });
+  });
+
+  it("a failed write is save_failed with a _hint", async () => {
+    mkdirSync(join(dir, "v1"), { recursive: true });
+    writeFileSync(join(dir, "v1", "recipes"), "not a dir");
+    const { bridge } = mockBridge([]);
+    const client = await connect(bridge);
+    const res = await run(client, "save_recipe", SAVE);
+    expect(res.structuredContent).toMatchObject({ error: "save_failed" });
+    expect(typeof res.structuredContent._hint).toBe("string");
+  });
+
+  it("lints only the recipe code, never the params line", async () => {
+    const { bridge } = mockBridge([FILE]);
+    const client = await connect(bridge);
+    await run(client, "save_recipe", SAVE);
+    const res = await run(client, "count_frames", { s: "figma.notify(" });
+    expect(res.structuredContent.lint).toEqual([]);
+  });
+
+  it("a param holding U+2028 survives into params", async () => {
+    const { bridge, sent } = mockBridge([FILE]);
+    const client = await connect(bridge);
+    await run(client, "save_recipe", SAVE);
+    const value = "a b c";
+    await run(client, "count_frames", { s: value });
+    const firstLine: string = sent[0].msg.code.slice(PRELUDE_LEN).split("\n")[0];
+    expect(firstLine).not.toContain(" ");
+    expect(firstLine).not.toContain(" ");
+    expect(firstLine).toContain("\\u2028");
+    const params = new Function(firstLine + " return params;")();
+    expect(params).toEqual({ s: value });
+  });
+
+  it("list_recipes caps at 200 entries and keeps the total", async () => {
+    const { bridge } = mockBridge([]);
+    const client = await connect(bridge);
+    for (let i = 0; i < 201; i++) {
+      await run(client, "save_recipe", { ...SAVE, name: `r_${String(i).padStart(3, "0")}` });
+    }
+    const res = await run(client, "list_recipes");
+    expect(res.structuredContent.recipes).toHaveLength(200);
+    expect(res.structuredContent.total).toBe(201);
+    const custom = (await client.callTool({
+      name: "list_operations",
+      arguments: { category: "custom" },
+    })) as any;
+    const recipes = custom.structuredContent.operations.filter((o: any) => o.recipe === true);
+    expect(recipes).toHaveLength(200);
+    expect(custom.structuredContent.total).toBe(204);
+  });
+});
+
 describe("recipes in list_operations", () => {
   async function list(client: Client, category?: string) {
     return (await client.callTool({
@@ -187,7 +263,9 @@ describe("recipes in list_operations", () => {
     })) as any;
   }
 
-  it("category custom lists the recipe with recipe: true", async () => {
+  const SERVER_NAMES = ["save_recipe", "list_recipes", "delete_recipe"];
+
+  it("category custom lists the recipe ops and the recipe with recipe: true", async () => {
     const { bridge } = mockBridge([FILE], {
       error: "unknown_category",
       available: ["lint", "all"],
@@ -196,8 +274,11 @@ describe("recipes in list_operations", () => {
     await run(client, "save_recipe", { ...SAVE, params_schema: '{"n":"number"}' });
     const res = await list(client, "custom");
     expect(res.isError).toBeFalsy();
-    expect(res.structuredContent.total).toBe(1);
-    expect(res.structuredContent.operations[0]).toEqual({
+    expect(res.structuredContent.total).toBe(4);
+    expect(res.structuredContent.error).toBeUndefined();
+    const ops = res.structuredContent.operations;
+    expect(ops.map((o: any) => o.name)).toEqual([...SERVER_NAMES, "count_frames"]);
+    expect(ops[3]).toEqual({
       name: "count_frames",
       description: "Count frames",
       category: "custom",
@@ -207,31 +288,57 @@ describe("recipes in list_operations", () => {
     });
   });
 
+  it("lists the recipe ops with their params and kind even with no recipes", async () => {
+    const { bridge } = mockBridge([FILE], {
+      error: "unknown_category",
+      available: ["lint", "all"],
+    });
+    const client = await connect(bridge);
+    const res = await list(client, "custom");
+    const ops = res.structuredContent.operations;
+    expect(ops.map((o: any) => o.name)).toEqual(SERVER_NAMES);
+    const save = ops[0];
+    expect(save).toMatchObject({ category: "custom", kind: "write" });
+    expect(Object.keys(save.params).sort()).toEqual(
+      ["code", "description", "kind", "name", "params_schema", "timeout_ms"].sort()
+    );
+    expect(save.params.name).toMatchObject({ type: "string", required: true });
+    expect(ops[1]).toMatchObject({ name: "list_recipes", kind: "read" });
+    expect(ops[2]).toMatchObject({ name: "delete_recipe", kind: "write" });
+    expect(ops[2].params.name).toMatchObject({ type: "string", required: true });
+  });
+
   it("category custom works with no plugin connected", async () => {
     const { bridge } = mockBridge([]);
     const client = await connect(bridge);
     await run(client, "save_recipe", SAVE);
     const res = await list(client, "custom");
     expect(res.isError).toBeFalsy();
-    expect(res.structuredContent.operations.map((o: any) => o.name)).toEqual(["count_frames"]);
+    expect(res.structuredContent.operations.map((o: any) => o.name)).toEqual([
+      ...SERVER_NAMES,
+      "count_frames",
+    ]);
   });
 
-  it("category all appends recipes to the plugin's operations", async () => {
+  it("category all appends recipe ops and recipes, keeping the plugin's other fields", async () => {
     const { bridge } = mockBridge([FILE], {
       operations: [{ name: "lint_styles", category: "lint" }],
       total: 1,
+      _hint: "keep me",
     });
     const client = await connect(bridge);
     await run(client, "save_recipe", SAVE);
     const res = await list(client, "all");
     expect(res.structuredContent.operations.map((o: any) => o.name)).toEqual([
       "lint_styles",
+      ...SERVER_NAMES,
       "count_frames",
     ]);
-    expect(res.structuredContent.total).toBe(2);
+    expect(res.structuredContent.total).toBe(5);
+    expect(res.structuredContent._hint).toBe("keep me");
   });
 
-  it("the category list gains custom only when recipes exist", async () => {
+  it("the category list always has custom, counting recipe ops and recipes", async () => {
     const reply = {
       categories: [{ name: "lint", description: "Lint", count: 3 }],
       total: 3,
@@ -240,11 +347,23 @@ describe("recipes in list_operations", () => {
     const { bridge } = mockBridge([FILE], reply);
     const client = await connect(bridge);
     const before = await list(client);
-    expect(before.structuredContent.categories.map((c: any) => c.name)).toEqual(["lint"]);
+    expect(before.structuredContent.categories.map((c: any) => c.name)).toEqual(["lint", "custom"]);
+    expect(before.structuredContent.categories[1].count).toBe(3);
+    expect(before.structuredContent.total).toBe(6);
+    expect(before.structuredContent._hint).toBe("h");
     await run(client, "save_recipe", SAVE);
     const after = await list(client);
-    expect(after.structuredContent.categories.map((c: any) => c.name)).toEqual(["lint", "custom"]);
-    expect(after.structuredContent.categories[1].count).toBe(1);
-    expect(after.structuredContent.total).toBe(4);
+    expect(after.structuredContent.categories[1].count).toBe(4);
+    expect(after.structuredContent.total).toBe(7);
+  });
+
+  it("an unknown category reply names custom as available", async () => {
+    const { bridge } = mockBridge([FILE], {
+      error: "unknown_category",
+      available: ["lint", "all"],
+    });
+    const client = await connect(bridge);
+    const res = await list(client, "nope");
+    expect(res.structuredContent.available).toContain("custom");
   });
 });

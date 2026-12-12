@@ -29,7 +29,14 @@ import {
 } from "./targeting.js";
 import { writeExport } from "./exports.js";
 import { getRecipe, isBuiltinOp, listRecipes, type Recipe } from "./recipes/store.js";
-import { recipeEntry, recipeScript, recipeTimeout, runServerOp } from "./recipes/ops.js";
+import {
+  RECIPE_LIST_MAX,
+  SERVER_OP_ENTRIES,
+  recipeEntry,
+  recipeScript,
+  recipeTimeout,
+  runServerOp,
+} from "./recipes/ops.js";
 
 /** Daemon hop of a file-choice elicitation. Longer than the shim hop
  *  (ELICIT_SHIM_TIMEOUT_MS) so the shim's answer always arrives first. */
@@ -292,35 +299,64 @@ function progressForwarder(extra: ProgressExtra): (p: BridgeProgress) => void {
   };
 }
 
+/** The custom category: recipe ops (always) then saved recipes (at most RECIPE_LIST_MAX). */
+interface CustomOps {
+  entries: Record<string, unknown>[];
+  /** Every custom op, recipes past the cap included. */
+  total: number;
+  /** Set when recipes were left out. */
+  hint?: string;
+}
+
+function customOps(): CustomOps {
+  const recipes = listRecipes();
+  const entries = [...SERVER_OP_ENTRIES, ...recipes.slice(0, RECIPE_LIST_MAX).map(recipeEntry)];
+  const total = SERVER_OP_ENTRIES.length + recipes.length;
+  return recipes.length > RECIPE_LIST_MAX
+    ? {
+        entries,
+        total,
+        hint: `Showing ${RECIPE_LIST_MAX} of ${recipes.length} recipes; list_recipes lists them by name.`,
+      }
+    : { entries, total };
+}
+
 /**
- * Merge saved recipes into the plugin's `__list_operations` reply: appended
- * for "custom" and "all"; the category list gains `custom` when any exist.
+ * Merge the custom ops (recipe ops + saved recipes, daemon-side) into the
+ * plugin's `__list_operations` reply, keeping its other fields: appended for
+ * "custom" and "all"; the category list always has `custom`.
  */
-function withRecipes(
+function withCustomOps(
   out: Record<string, unknown>,
   category: string | undefined,
-  recipes: Record<string, unknown>[]
+  custom: CustomOps
 ): Record<string, unknown> {
-  if (recipes.length === 0) return out;
+  const hint = custom.hint ? { _hint: custom.hint } : {};
   if (!category) {
     if (!Array.isArray(out.categories)) return out;
     const cats = out.categories as Array<Record<string, unknown>>;
     const i = cats.findIndex((c) => c && c.name === "custom");
     const next =
       i >= 0
-        ? cats.map((c, j) => (j === i ? { ...c, count: Number(c.count ?? 0) + recipes.length } : c))
+        ? cats.map((c, j) => (j === i ? { ...c, count: Number(c.count ?? 0) + custom.total } : c))
         : [
             ...cats,
-            { name: "custom", description: CATEGORY_DESCRIPTIONS.custom, count: recipes.length },
+            { name: "custom", description: CATEGORY_DESCRIPTIONS.custom, count: custom.total },
           ];
-    const total = typeof out.total === "number" ? out.total + recipes.length : out.total;
+    const total = typeof out.total === "number" ? out.total + custom.total : out.total;
     return { ...out, categories: next, total };
   }
   if (category === "custom" || category === "all") {
-    // "custom" with no plugin ops comes back as unknown_category.
-    const ops = Array.isArray(out.operations) ? (out.operations as unknown[]) : [];
-    const operations = [...ops, ...recipes];
-    return { operations, total: operations.length };
+    // "custom" with no plugin ops comes back as unknown_category: not an error here.
+    const hasOps = Array.isArray(out.operations);
+    const ops = hasOps ? (out.operations as unknown[]) : [];
+    const pluginTotal = typeof out.total === "number" ? out.total : ops.length;
+    return {
+      ...(hasOps ? out : {}),
+      operations: [...ops, ...custom.entries],
+      total: (hasOps ? pluginTotal : 0) + custom.total,
+      ...hint,
+    };
   }
   if (out.error === "unknown_category" && Array.isArray(out.available)) {
     const available = out.available as unknown[];
@@ -586,24 +622,23 @@ export function createPluginOSServer(
         [...files].sort((a, b) => b.lastUserActivityAt - a.lastUserActivityAt)[0];
 
       // Saved recipes live in the daemon: merged into the plugin's catalogue.
-      const recipes = listRecipes().map(recipeEntry);
-      const onlyRecipes = (): ToolResult =>
-        okResult({ operations: recipes, total: recipes.length });
+      const custom = customOps();
+      const onlyCustom = (): ToolResult => okResult(withCustomOps({}, "custom", custom));
       try {
         const result = await bridge.sendAndWait(msg, 5000, via?.fileId);
         if (result.success) {
           const out = result.result;
           if (out && typeof out === "object" && !Array.isArray(out)) {
-            return okResult(withRecipes(out as Record<string, unknown>, category, recipes));
+            return okResult(withCustomOps(out as Record<string, unknown>, category, custom));
           }
           const ops = Array.isArray(out) ? out : [];
-          return okResult(withRecipes({ operations: ops, total: ops.length }, category, recipes));
+          return okResult(withCustomOps({ operations: ops, total: ops.length }, category, custom));
         }
-        if (category === "custom" && recipes.length > 0) return onlyRecipes();
+        if (category === "custom") return onlyCustom();
         return errorResult(`Error: ${result.error}`);
       } catch (err) {
         // Recipes need no plugin to be listed.
-        if (category === "custom" && recipes.length > 0) return onlyRecipes();
+        if (category === "custom") return onlyCustom();
         return errorResult(`Error: ${(err as Error).message}`);
       }
     }
@@ -874,7 +909,8 @@ export function createPluginOSServer(
   /**
    * The execute path (execute_figma and saved recipes): target by read/write,
    * readOnly needs a safe-writes plugin, lint, prelude, then the write queue
-   * for writes. `extraFields` are added to a successful result.
+   * for writes. `opts.extraFields` are added to a successful result; lint runs
+   * on `opts.lintCode` when given (a recipe's own code, not its params line).
    */
   async function runScript(
     code: string,
@@ -882,7 +918,7 @@ export function createPluginOSServer(
     readOnly: boolean,
     file: string | undefined,
     extra: ProgressExtra & { signal: AbortSignal },
-    extraFields: Record<string, unknown> = {}
+    opts: { extraFields?: Record<string, unknown>; lintCode?: string } = {}
   ): Promise<ToolResult> {
     const t = await target(file, readOnly ? "read" : "write", extra.signal);
     if ("error" in t) return t.error;
@@ -897,7 +933,7 @@ export function createPluginOSServer(
       }
     }
     if (extra.signal.aborted) return errorResult(CANCELLED_TEXT);
-    const lint = runLint(code);
+    const lint = runLint(opts.lintCode ?? code);
     const { wrapped } = wrapScript(code);
     const msg = createExecuteMessage(wrapped, safeTimeout, sessionCtx(), checkpointsOn(), readOnly);
     const startedAt = Date.now();
@@ -925,7 +961,7 @@ export function createPluginOSServer(
           preludeVersion: PRELUDE_VERSION,
           durationMs,
           requestedTimeout: safeTimeout,
-          ...extraFields,
+          ...(opts.extraFields ?? {}),
         });
       }
       return errorResult(
@@ -957,7 +993,7 @@ export function createPluginOSServer(
       recipe.kind === "read",
       file,
       extra,
-      { recipe: recipe.name }
+      { extraFields: { recipe: recipe.name }, lintCode: recipe.code }
     );
   }
 

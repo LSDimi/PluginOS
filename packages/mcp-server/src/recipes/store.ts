@@ -17,6 +17,9 @@ import { runLint } from "../lint/index.js";
 export const RECIPE_NAME = /^[a-z][a-z0-9_]{2,39}$/;
 /** Largest recipe code (bytes, UTF-8). */
 export const RECIPE_MAX_CODE_BYTES = 65536;
+/** Longest description and params_schema (chars). */
+export const RECIPE_MAX_DESCRIPTION = 300;
+export const RECIPE_MAX_PARAMS_SCHEMA = 4096;
 
 export type RecipeKind = "read" | "write";
 
@@ -56,7 +59,9 @@ export class RecipeError extends Error {
   constructor(
     readonly code: RecipeErrorCode,
     message: string,
-    readonly messages?: string[]
+    readonly messages?: string[],
+    /** The offending param, for invalid_param. */
+    readonly param?: string
   ) {
     super(message);
     this.name = "RecipeError";
@@ -100,23 +105,31 @@ export function saveRecipe(r: SaveRecipeInput): void {
   if (isBuiltinOp(r.name)) {
     throw new RecipeError("name_taken", `"${r.name}" is a built-in operation.`);
   }
+  const invalid = (param: string, reason: string): RecipeError =>
+    new RecipeError("invalid_param", reason, undefined, param);
   if (r.kind !== "read" && r.kind !== "write") {
-    throw new RecipeError("invalid_param", 'kind must be "read" or "write".');
+    throw invalid("kind", 'kind must be "read" or "write".');
   }
   if (typeof r.description !== "string") {
-    throw new RecipeError("invalid_param", "description must be a string.");
+    throw invalid("description", "description must be a string.");
+  }
+  if (r.description.length > RECIPE_MAX_DESCRIPTION) {
+    throw invalid("description", `description is over ${RECIPE_MAX_DESCRIPTION} chars.`);
   }
   if (r.params_schema !== undefined && typeof r.params_schema !== "string") {
-    throw new RecipeError("invalid_param", "params_schema must be a string.");
+    throw invalid("params_schema", "params_schema must be a string.");
+  }
+  if (r.params_schema !== undefined && r.params_schema.length > RECIPE_MAX_PARAMS_SCHEMA) {
+    throw invalid("params_schema", `params_schema is over ${RECIPE_MAX_PARAMS_SCHEMA} chars.`);
   }
   if (
     r.timeout_ms !== undefined &&
     (typeof r.timeout_ms !== "number" || !Number.isFinite(r.timeout_ms))
   ) {
-    throw new RecipeError("invalid_param", "timeout_ms must be a number.");
+    throw invalid("timeout_ms", "timeout_ms must be a number.");
   }
   if (typeof r.code !== "string" || r.code.trim() === "") {
-    throw new RecipeError("invalid_param", "code must be a non-empty string.");
+    throw invalid("code", "code must be a non-empty string.");
   }
   const bytes = Buffer.byteLength(r.code, "utf8");
   if (bytes > RECIPE_MAX_CODE_BYTES) {

@@ -1,6 +1,8 @@
-import type { ServerOpName } from "@pluginos/shared";
+import { SERVER_OPS, type ParamDef, type ServerOpName } from "@pluginos/shared";
 import { runLint } from "../lint/index.js";
 import {
+  RECIPE_MAX_DESCRIPTION,
+  RECIPE_MAX_PARAMS_SCHEMA,
   RecipeError,
   deleteRecipe,
   listRecipes,
@@ -13,6 +15,8 @@ import {
 export const RECIPE_DEFAULT_TIMEOUT_MS = 30_000;
 export const RECIPE_MIN_TIMEOUT_MS = 1_000;
 export const RECIPE_MAX_TIMEOUT_MS = 120_000;
+/** Most recipes one list_recipes / list_operations reply carries (total counts all). */
+export const RECIPE_LIST_MAX = 200;
 
 const HINTS: Record<string, string> = {
   invalid_name: "Use 3-40 chars of a-z, 0-9 and _, starting with a letter.",
@@ -20,7 +24,9 @@ const HINTS: Record<string, string> = {
   too_large: "Shorten the code to at most 65536 bytes.",
   lint_failed: "Fix the lint errors listed in messages, then save again.",
   invalid_param:
-    "Check the params: name, description, kind, code (params_schema, timeout_ms optional).",
+    `Check the params: name, description (max ${RECIPE_MAX_DESCRIPTION} chars), kind, code ` +
+    `(params_schema max ${RECIPE_MAX_PARAMS_SCHEMA} chars, timeout_ms optional).`,
+  save_failed: "Check permissions and free space of the PluginOS state dir.",
 };
 
 function invalidParam(param: string, reason: string): Record<string, unknown> {
@@ -30,7 +36,9 @@ function invalidParam(param: string, reason: string): Record<string, unknown> {
 function save(params: Record<string, unknown>, savedBy: string): Record<string, unknown> {
   const { name, description, kind = "write", params_schema, timeout_ms, code } = params;
   if (typeof name !== "string") return invalidParam("name", "name is required (a string).");
-  if (typeof code !== "string") return invalidParam("code", "code is required (a string).");
+  if (typeof code !== "string" || code.trim() === "") {
+    return invalidParam("code", "code is required (a non-empty string).");
+  }
   if (typeof description !== "string") {
     return invalidParam("description", "description is required (a string).");
   }
@@ -47,6 +55,7 @@ function save(params: Record<string, unknown>, savedBy: string): Record<string, 
     saveRecipe({ name, description, kind, params_schema, timeout_ms, code, savedBy });
   } catch (err) {
     if (err instanceof RecipeError) {
+      if (err.code === "invalid_param") return invalidParam(err.param ?? "params", err.message);
       return {
         error: err.code,
         name,
@@ -55,7 +64,7 @@ function save(params: Record<string, unknown>, savedBy: string): Record<string, 
         _hint: HINTS[err.code],
       };
     }
-    return { error: "save_failed", name, reason: (err as Error).message };
+    return { error: "save_failed", name, reason: (err as Error).message, _hint: HINTS.save_failed };
   }
   const warnings = runLint(code).filter((l) => l.severity !== "error");
   return {
@@ -87,8 +96,78 @@ export function runServerOp(
     return { deleted: target };
   }
   const recipes = listRecipes();
-  return { recipes, total: recipes.length };
+  return {
+    recipes: recipes.slice(0, RECIPE_LIST_MAX),
+    total: recipes.length,
+    ...(recipes.length > RECIPE_LIST_MAX
+      ? { _hint: `Showing ${RECIPE_LIST_MAX} of ${recipes.length} recipes (by name).` }
+      : {}),
+  };
 }
+
+const NAME_PARAM: ParamDef = {
+  type: "string",
+  required: true,
+  description: "Recipe name: 3-40 chars of a-z, 0-9 and _, starting with a letter.",
+};
+
+/** list_operations entries of the daemon-side recipe ops (category custom, always listed). */
+export const SERVER_OP_ENTRIES: ReadonlyArray<Record<string, unknown>> = [
+  {
+    name: "save_recipe",
+    description:
+      "Save a reusable execute_figma script as a named operation (stored by PluginOS, never in the file).",
+    category: "custom",
+    kind: SERVER_OPS.save_recipe,
+    params: {
+      name: NAME_PARAM,
+      description: {
+        type: "string",
+        required: true,
+        description: `What the recipe does (max ${RECIPE_MAX_DESCRIPTION} chars).`,
+      },
+      kind: {
+        type: "string",
+        required: false,
+        default: "write",
+        description: '"read" (runs readOnly) or "write".',
+      },
+      code: {
+        type: "string",
+        required: true,
+        description: "Plugin API JavaScript; reads its run_operation params as `params`.",
+      },
+      params_schema: {
+        type: "string",
+        required: false,
+        description: `Describes the params, e.g. JSON (max ${RECIPE_MAX_PARAMS_SCHEMA} chars).`,
+      },
+      timeout_ms: {
+        type: "number",
+        required: false,
+        default: 30000,
+        description: "Script timeout, clamped to 1000-120000.",
+      },
+    },
+    returns: "{ saved, kind, bytes, lint? }",
+  },
+  {
+    name: "list_recipes",
+    description: "List saved recipes.",
+    category: "custom",
+    kind: SERVER_OPS.list_recipes,
+    params: {},
+    returns: "{ recipes: [{ name, description, kind, params_schema?, savedBy, savedAt }], total }",
+  },
+  {
+    name: "delete_recipe",
+    description: "Delete a saved recipe.",
+    category: "custom",
+    kind: SERVER_OPS.delete_recipe,
+    params: { name: NAME_PARAM },
+    returns: "{ deleted }",
+  },
+];
 
 /** list_operations entry of a saved recipe. */
 export function recipeEntry(m: RecipeMeta): Record<string, unknown> {
