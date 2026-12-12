@@ -3,6 +3,7 @@
 // loadAllPagesAsync) and scanned through budgetedScan with a check at every
 // page; the user's page, selection and viewport are never touched.
 import { registerOperation } from "./registry";
+import { ALL_EDITORS } from "./support";
 import type { OperationContext } from "./context";
 import { budgetedScan, partialFields, scanOptions, START_PARAM } from "./budget";
 
@@ -19,13 +20,20 @@ const hasBlur = (style: any): boolean =>
   Array.isArray(style?.effects) &&
   style.effects.some((e: any) => e?.type === "LAYER_BLUR" || e?.type === "BACKGROUND_BLUR");
 
+// FigJam, Slides and Buzz may lack (or refuse) style and variable APIs: zero, never a throw.
 async function count(f: (() => Promise<unknown[]>) | undefined): Promise<unknown[]> {
-  return f ? await f() : [];
+  if (!f) return [];
+  try {
+    return await f();
+  } catch {
+    return [];
+  }
 }
 
 registerOperation({
   manifest: {
     name: "overview",
+    editors: ALL_EDITORS,
     kind: "read" as const,
     nodeScope: false as const,
     description:
@@ -49,7 +57,10 @@ registerOperation({
       async (page: any) => {
         await page.loadAsync();
         const kids: any[] = Array.from(page.children ?? []);
-        const defs: any[] = page.findAllWithCriteria({ types: ["COMPONENT", "COMPONENT_SET"] });
+        const defs: any[] =
+          typeof page.findAllWithCriteria === "function"
+            ? page.findAllWithCriteria({ types: ["COMPONENT", "COMPONENT_SET"] })
+            : [];
         pages.push({
           id: page.id,
           name: page.name,
@@ -90,7 +101,10 @@ registerOperation({
         effect_blur: effect.filter(hasBlur).length,
       },
       ...partialFields(scan, "pages"),
-      _next_hints: ["validate_ds_compliance", "list_variables"],
+      // Both suggestions are Figma-design-only ops.
+      ...(figma.editorType === undefined || figma.editorType === "figma"
+        ? { _next_hints: ["validate_ds_compliance", "list_variables"] }
+        : {}),
     };
   },
 });

@@ -2,7 +2,7 @@
   "name": "PluginOS Bridge",
   "id": "1626608701431483287",
   "api": "1.0.0",
-  "editorType": ["figma"],
+  "editorType": ["figma", "figjam", "slides", "buzz"],
   "main": "dist/code.js",
   "ui": "dist/bootloader.html",
   "documentAccess": "dynamic-page",

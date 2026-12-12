@@ -1,4 +1,5 @@
 import { registerOperation } from "./registry";
+import { ALL_EDITORS } from "./support";
 import type { OperationContext } from "./context";
 
 const DEFAULT_MAX = 800;
@@ -20,6 +21,7 @@ function pageOf(n: BaseNode): PageNode | null {
 registerOperation({
   manifest: {
     name: "screenshot",
+    editors: ALL_EDITORS,
     kind: "read" as const,
     nodeScope: false as const,
     description: "Render a node (or the first selected node) as a PNG image the agent can look at.",

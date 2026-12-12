@@ -1,4 +1,5 @@
 import {
+  EDITORS_FEATURE,
   PROGRESS_FEATURE,
   SAFE_WRITES_FEATURE,
   type EditorType,
@@ -47,14 +48,16 @@ export function createStatusReporter(figmaApi: PluginAPI, deps: StatusDeps): Sta
       type: "status",
       fileId: resolveFileId(figmaApi),
       fileName: figmaApi.root.name,
-      currentPage: figmaApi.currentPage.name,
+      // Slides and Buzz have a current page too; never let status throw.
+      currentPage: figmaApi.currentPage ? figmaApi.currentPage.name : "",
       editorType: figmaApi.editorType as EditorType,
       visibility,
       lastUserActivityAt,
       rest_configured: restConfigured,
       // Ruling 31: lets the daemon tell this plugin from one that ignores readOnly.
       // "progress": this build sends PROGRESS when asked and honours CANCEL.
-      features: [SAFE_WRITES_FEATURE, PROGRESS_FEATURE],
+      // "editors": list_operations and run_operation follow the file's editor.
+      features: [SAFE_WRITES_FEATURE, PROGRESS_FEATURE, EDITORS_FEATURE],
     };
   }
 

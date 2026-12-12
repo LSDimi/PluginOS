@@ -14,6 +14,7 @@
 // loadAsync(); never figma.loadAllPagesAsync.
 import { COMPANION_PROPS, JOURNALED_PROPS, type JournaledProp } from "@pluginos/shared";
 import { registerOperation } from "./registry";
+import { ALL_EDITORS } from "./support";
 import type { OperationContext } from "./context";
 import {
   cloneValue,
@@ -407,6 +408,7 @@ function positiveInt(v: unknown, fallback: number): number {
 registerOperation({
   manifest: {
     name: "revert",
+    editors: ALL_EDITORS,
     kind: "write" as const,
     touches: REVERT_TOUCHES,
     journaled: false as const,
@@ -522,6 +524,7 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "journal",
+    editors: ALL_EDITORS,
     kind: "read" as const,
     nodeScope: false as const,
     description:

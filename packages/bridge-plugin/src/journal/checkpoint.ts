@@ -3,6 +3,7 @@
 // an agent's work. Recorded in root plugin data `pluginos/checkpointed/<sessionId>`
 // (the title). A null or failed checkpoint never blocks the write.
 import type { SessionContext } from "@pluginos/shared";
+import { hasApi } from "../operations/support";
 
 export const CHECKPOINTED_KEY_PREFIX = "pluginos/checkpointed/";
 
@@ -38,6 +39,8 @@ async function save(
       const existing = figma.root.getPluginData(key);
       if (existing) return existing;
     }
+    // Not every editor offers version history to plugins: no checkpoint there.
+    if (!hasApi(figma, "saveVersionHistoryAsync")) return null;
     const title = checkpointTitle(session, op);
     await figma.saveVersionHistoryAsync(title);
     try {

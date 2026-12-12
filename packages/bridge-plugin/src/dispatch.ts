@@ -9,6 +9,7 @@
 // PLAN_STALE and nothing is written; a match applies with a forced checkpoint.
 import { CHECKPOINT_WAIT_MS, isBulkPlan, isReadOnlyOperation } from "@pluginos/shared";
 import { getOperation } from "./operations/index";
+import { currentEditor, opEditors, runsIn } from "./operations/registry";
 import {
   createOperationContext,
   createOperationContextAsync,
@@ -50,6 +51,20 @@ export async function dispatchRunOperation(msg: any, env: DispatchEnv): Promise<
   const { operation, params } = msg;
   const handler = getOperation(operation);
   if (!handler) return { success: false, error: `Unknown operation: '${operation}'` };
+  // Editor gate: before any Figma API call by the op, plan or apply (Task 6).
+  const editor = currentEditor();
+  if (!runsIn(handler.manifest, editor)) {
+    const editors = opEditors(handler.manifest);
+    return {
+      success: true,
+      result: {
+        error: "unsupported_editor",
+        op: operation,
+        editor,
+        _hint: `${operation} works in: ${editors.join(", ")}.`,
+      },
+    };
+  }
   const figma = (globalThis as any).figma;
   const isCancelled = env.isCancelled ?? (() => false);
   const notStarted: DispatchResult = { success: true, result: { ...CANCELLED_BEFORE_START } };

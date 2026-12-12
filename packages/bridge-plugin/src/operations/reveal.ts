@@ -1,4 +1,5 @@
 import { registerOperation } from "./registry";
+import { ALL_EDITORS } from "./support";
 import type { OperationContext } from "./context";
 
 // The only built-in op allowed to move the user's page, selection or viewport.
@@ -6,6 +7,7 @@ import type { OperationContext } from "./context";
 registerOperation({
   manifest: {
     name: "reveal",
+    editors: ALL_EDITORS,
     kind: "read" as const,
     description: "Show nodes to the user. Only when the user asked to see something.",
     category: "collab" as const,

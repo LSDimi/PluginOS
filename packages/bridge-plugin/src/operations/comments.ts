@@ -1,4 +1,5 @@
 import { registerOperation } from "./registry";
+import { ALL_EDITORS } from "./support";
 import type { OperationContext } from "./context";
 import { figmaRest } from "../utils/restClient";
 import { getPat } from "../utils/pat";
@@ -79,6 +80,7 @@ interface RestComment {
 registerOperation({
   manifest: {
     name: "list_comments",
+    editors: ALL_EDITORS,
     kind: "read" as const,
     description:
       "List Figma file comments via REST, threaded and joined to live node names/paths. Requires a Figma personal access token configured in the plugin's Setup tab.",
@@ -167,6 +169,7 @@ registerOperation({
 registerOperation({
   manifest: {
     name: "reply_comment",
+    editors: ALL_EDITORS,
     kind: "write" as const,
     touches: [] as const,
     journaled: false as const,
