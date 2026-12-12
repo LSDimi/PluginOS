@@ -1,0 +1,399 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import {
+  installMockFigma,
+  type MockFigma,
+  type MockNode,
+} from "../../__tests__/helpers/mock-figma";
+import { dispatchRunOperation } from "../../dispatch";
+import { getOperation } from "../index"; // also self-registers all ops
+
+const SESSION = { id: "s-grid", label: "Claude" };
+const env = { isHidden: () => false };
+
+let m: MockFigma;
+let seq = 0;
+
+beforeEach(() => {
+  m = installMockFigma();
+});
+
+async function run(operation: string, params: Record<string, unknown>): Promise<any> {
+  const out = await dispatchRunOperation(
+    { id: `g${++seq}`, type: "run_operation", operation, params, session: SESSION },
+    env
+  );
+  if (!out.success) throw new Error(out.error);
+  return out.result;
+}
+
+/** Children positioned at the given [x, y] (80x40 each) inside `parent`. */
+function place(parent: MockNode, points: Array<[number, number]>): MockNode[] {
+  return points.map(([x, y], i) => {
+    const c = m.addNode("RECTANGLE", { name: `c${i}`, x, y, width: 80, height: 40 });
+    parent.appendChild(c);
+    return c;
+  });
+}
+
+function twoByTwo(extra: Record<string, unknown> = {}): MockNode {
+  const f = m.addNode("FRAME", {
+    name: "Cards",
+    layoutMode: "NONE",
+    gridRowCount: 1,
+    gridColumnCount: 1,
+    gridRowGap: 0,
+    gridColumnGap: 0,
+    ...extra,
+  });
+  place(f, [
+    [0, 0],
+    [96, 0],
+    [0.5, 56],
+    [96, 56],
+  ]);
+  return f;
+}
+
+describe("audit_grid_layouts", () => {
+  it("lists one GRID frame and one 2x2 candidate", async () => {
+    m.addNode("FRAME", {
+      name: "Real grid",
+      layoutMode: "GRID",
+      gridRowCount: 3,
+      gridColumnCount: 4,
+      gridRowGap: 8,
+      gridColumnGap: 12,
+    });
+    twoByTwo();
+    const out = await run("audit_grid_layouts", { scope: "page" });
+    expect(out.grids).toEqual([
+      {
+        nodeId: expect.any(String),
+        nodeName: "Real grid",
+        rows: 3,
+        columns: 4,
+        row_gap: 8,
+        column_gap: 12,
+      },
+    ]);
+    expect(out.candidates).toEqual([
+      { nodeId: expect.any(String), nodeName: "Cards", rows: 2, columns: 2 },
+    ]);
+    expect(typeof out.summary).toBe("string");
+  });
+
+  it("does not flag rows with uneven counts or fewer than 4 children", async () => {
+    const lShape = m.addNode("FRAME", { name: "L", layoutMode: "NONE" });
+    place(lShape, [
+      [0, 0],
+      [96, 0],
+      [0, 56],
+    ]);
+    const uneven = m.addNode("FRAME", { name: "Uneven", layoutMode: "NONE" });
+    place(uneven, [
+      [0, 0],
+      [96, 0],
+      [192, 0],
+      [0, 56],
+    ]);
+    const out = await run("audit_grid_layouts", { scope: "page" });
+    expect(out.candidates).toEqual([]);
+  });
+});
+
+describe("convert_to_grid", () => {
+  it("converts a 2x2 candidate to GRID and the journal can revert it", async () => {
+    const f = twoByTwo();
+    const out = await run("convert_to_grid", { node_id: f.id });
+    expect(out).toMatchObject({ nodeId: f.id, rows: 2, columns: 2 });
+    expect(f.layoutMode).toBe("GRID");
+    expect(f.gridRowCount).toBe(2);
+    expect(f.gridColumnCount).toBe(2);
+    expect(f.gridColumnGap).toBe(16);
+    expect(f.gridRowGap).toBe(16);
+    expect(out.journal_entry).toBeDefined();
+    const rev = await run("revert", {});
+    expect(rev.restored).toBeGreaterThan(0);
+    expect(f.layoutMode).toBe("NONE");
+    expect(f.gridRowCount).toBe(1);
+  });
+
+  it("honours explicit columns and gap", async () => {
+    const f = m.addNode("FRAME", {
+      layoutMode: "NONE",
+      gridRowCount: 1,
+      gridColumnCount: 1,
+      gridRowGap: 0,
+      gridColumnGap: 0,
+    });
+    place(f, [
+      [0, 0],
+      [0, 10],
+      [0, 20],
+      [0, 30],
+      [0, 40],
+    ]);
+    const out = await run("convert_to_grid", { node_id: f.id, columns: 2, gap: 4 });
+    expect(out).toMatchObject({ rows: 3, columns: 2 });
+    expect(f.gridRowGap).toBe(4);
+    expect(f.gridColumnGap).toBe(4);
+  });
+
+  it("returns not_grid_like for a 3-child L-shape", async () => {
+    const f = m.addNode("FRAME", {
+      layoutMode: "NONE",
+      gridRowCount: 1,
+      gridColumnCount: 1,
+    });
+    place(f, [
+      [0, 0],
+      [96, 0],
+      [0, 56],
+    ]);
+    const out = await run("convert_to_grid", { node_id: f.id });
+    expect(out.error).toBe("not_grid_like");
+    expect(typeof out._hint).toBe("string");
+    expect(f.layoutMode).toBe("NONE");
+  });
+
+  it("returns unsupported without the grid API", async () => {
+    const f = m.addNode("FRAME", { layoutMode: "NONE" });
+    place(f, [
+      [0, 0],
+      [96, 0],
+      [0, 56],
+      [96, 56],
+    ]);
+    const out = await run("convert_to_grid", { node_id: f.id });
+    expect(out.error).toBe("unsupported");
+    expect(f.layoutMode).toBe("NONE");
+  });
+});
+
+describe("audit_slots", () => {
+  it("reports a slot with ABOVE_MAX", async () => {
+    const inst = m.addNode("INSTANCE", { name: "Card instance" });
+    const slot = m.addNode("SLOT", { name: "Content", limitViolations: ["ABOVE_MAX"] });
+    inst.appendChild(slot);
+    slot.appendChild(m.addNode("FRAME"));
+    const ok = m.addNode("SLOT", { name: "Fine", limitViolations: [] });
+    inst.appendChild(ok);
+    const out = await run("audit_slots", { scope: "page" });
+    expect(out.slots).toHaveLength(2);
+    expect(out.slots[0]).toMatchObject({
+      nodeId: slot.id,
+      nodeName: "Content",
+      component: "Card instance",
+      children: 1,
+      violations: ["ABOVE_MAX"],
+    });
+    expect(out.with_violations).toBe(1);
+  });
+});
+
+function instanceWithSlot(): { inst: MockNode; slot: MockNode } {
+  const inst = m.addNode("INSTANCE", { name: "Card" });
+  inst.findAll = (cb: (n: MockNode) => boolean) =>
+    (inst.children ?? []).filter((c: MockNode) => cb(c));
+  const slot = m.addNode("SLOT", { name: "Body", limitViolations: [] });
+  inst.appendChild(slot);
+  return { inst, slot };
+}
+
+describe("fill_slot", () => {
+  it("appends a clone into the slot and journals it", async () => {
+    const { inst, slot } = instanceWithSlot();
+    const src = m.addNode("FRAME", { name: "Source" });
+    const out = await run("fill_slot", { instance_id: inst.id, source_node_ids: [src.id] });
+    expect(out).toMatchObject({ slot: "Body", added: 1 });
+    expect(slot.children).toHaveLength(1);
+    expect(slot.children![0].name).toBe("Source");
+    expect(slot.children![0].id).not.toBe(src.id);
+    expect(out.journal_entry).toBeDefined();
+    const rev = await run("revert", {});
+    expect(rev.removed_created).toBe(1);
+    expect(slot.children).toHaveLength(0);
+  });
+
+  it("picks a slot by name and returns no_slot for an unknown name", async () => {
+    const { inst } = instanceWithSlot();
+    const src = m.addNode("FRAME");
+    const out = await run("fill_slot", {
+      instance_id: inst.id,
+      slot_name: "Nope",
+      source_node_ids: [src.id],
+    });
+    expect(out.error).toBe("no_slot");
+  });
+
+  it("returns no_slot for an instance without slots", async () => {
+    const inst = m.addNode("INSTANCE");
+    inst.findAll = () => [];
+    const src = m.addNode("FRAME");
+    const out = await run("fill_slot", { instance_id: inst.id, source_node_ids: [src.id] });
+    expect(out.error).toBe("no_slot");
+    expect(typeof out._hint).toBe("string");
+  });
+
+  it("returns unsupported when the instance cannot be searched for slots", async () => {
+    const inst = m.addNode("INSTANCE");
+    const src = m.addNode("FRAME");
+    const out = await run("fill_slot", { instance_id: inst.id, source_node_ids: [src.id] });
+    expect(out.error).toBe("unsupported");
+  });
+
+  it("returns a plan for 26 source nodes and changes nothing", async () => {
+    const { inst, slot } = instanceWithSlot();
+    const sources = Array.from({ length: 26 }, () => m.addNode("FRAME"));
+    const out = await run("fill_slot", {
+      instance_id: inst.id,
+      source_node_ids: sources.map((s) => s.id),
+    });
+    expect(out._plan).toBeDefined();
+    expect(out._plan.nodeIds).toHaveLength(26);
+    expect(slot.children ?? []).toHaveLength(0);
+  });
+});
+
+describe("convert_to_grid hardening", () => {
+  it("journals every grid prop before layoutMode flips", async () => {
+    const f = twoByTwo();
+    let mode = "NONE";
+    Object.defineProperty(f, "layoutMode", {
+      configurable: true,
+      enumerable: true,
+      get: () => mode,
+      set: (v: string) => {
+        mode = v;
+        if (v === "GRID") {
+          f.gridRowCount = 9;
+          f.gridColumnCount = 9;
+          f.gridRowGap = 9;
+          f.gridColumnGap = 9;
+        }
+      },
+    });
+    await run("convert_to_grid", { node_id: f.id });
+    await run("revert", {});
+    expect(f.layoutMode).toBe("NONE");
+    expect([f.gridRowCount, f.gridColumnCount, f.gridRowGap, f.gridColumnGap]).toEqual([
+      1, 1, 0, 0,
+    ]);
+  });
+
+  it("returns unsupported and keeps child order when the write throws", async () => {
+    const f = m.addNode("FRAME", {
+      gridRowCount: 1,
+      gridColumnCount: 1,
+      gridRowGap: 0,
+      gridColumnGap: 0,
+    });
+    Object.defineProperty(f, "layoutMode", {
+      configurable: true,
+      enumerable: true,
+      get: () => "NONE",
+      set: () => {
+        throw new Error("no grid here");
+      },
+    });
+    const kids = place(f, [
+      [96, 0],
+      [0, 0],
+      [0, 56],
+      [96, 56],
+    ]);
+    const out = await run("convert_to_grid", { node_id: f.id });
+    expect(out.error).toBe("unsupported");
+    expect(f.children).toEqual(kids);
+  });
+
+  it("reorders children into reading order and reports it untracked", async () => {
+    const f = m.addNode("FRAME", {
+      layoutMode: "NONE",
+      gridRowCount: 1,
+      gridColumnCount: 1,
+      gridRowGap: 0,
+      gridColumnGap: 0,
+    });
+    const kids = place(f, [
+      [96, 0],
+      [0, 0],
+      [0, 56],
+      [96, 56],
+    ]);
+    const untracked: string[] = [];
+    const ctx: any = {
+      params: { node_id: f.id },
+      figma: m.figma,
+      journal: {
+        before() {},
+        created() {},
+        untracked: (_n: any, what: string) => untracked.push(what),
+      },
+    };
+    const out: any = await getOperation("convert_to_grid")!.execute(ctx);
+    expect(out.rows).toBe(2);
+    expect(f.children).toEqual([kids[1], kids[0], kids[2], kids[3]]);
+    expect(untracked).toEqual(["child order"]);
+  });
+
+  it("returns already_grid and not_found", async () => {
+    const g = m.addNode("FRAME", { layoutMode: "GRID", gridRowCount: 1, gridColumnCount: 1 });
+    g.children = [];
+    expect((await run("convert_to_grid", { node_id: g.id })).error).toBe("already_grid");
+    expect((await run("convert_to_grid", { node_id: "9:9" })).error).toBe("not_found");
+  });
+
+  it("clusters within 1 px but not 1.5 px", async () => {
+    const mk = (dx: number) => {
+      const f = m.addNode("FRAME", { name: `dx${dx}`, layoutMode: "NONE" });
+      place(f, [
+        [0, 0],
+        [96, 0],
+        [dx, 56],
+        [96, 56],
+      ]);
+      return f;
+    };
+    mk(1);
+    mk(1.5);
+    const out = await run("audit_grid_layouts", { scope: "page" });
+    expect(out.candidates.map((c: any) => c.nodeName)).toEqual(["dx1"]);
+  });
+});
+
+describe("audit totals", () => {
+  it("reports numeric totals", async () => {
+    twoByTwo();
+    const inst = m.addNode("INSTANCE");
+    inst.appendChild(m.addNode("SLOT", { limitViolations: [] }));
+    const g = await run("audit_grid_layouts", { scope: "page" });
+    expect(g.total_grids).toBe(0);
+    expect(g.total_candidates).toBe(1);
+    const s = await run("audit_slots", { scope: "page" });
+    expect(s.total_slots).toBe(1);
+  });
+});
+
+describe("fill_slot errors", () => {
+  it("returns not_instance and no_sources", async () => {
+    const f = m.addNode("FRAME");
+    expect((await run("fill_slot", { instance_id: f.id, source_node_ids: [f.id] })).error).toBe(
+      "not_instance"
+    );
+    const { inst } = instanceWithSlot();
+    expect((await run("fill_slot", { instance_id: inst.id, source_node_ids: ["9:9"] })).error).toBe(
+      "no_sources"
+    );
+  });
+
+  it("rejects the instance or its slot as a source", async () => {
+    const { inst, slot } = instanceWithSlot();
+    for (const id of [inst.id, slot.id]) {
+      const out = await run("fill_slot", { instance_id: inst.id, source_node_ids: [id] });
+      expect(out.error).toBe("invalid_param");
+      expect(out.param).toBe("source_node_ids");
+    }
+    expect(slot.children ?? []).toHaveLength(0);
+  });
+});
