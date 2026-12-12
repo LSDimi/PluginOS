@@ -6,19 +6,19 @@ Use these in `execute_figma` when no registered op fits. Prefer ops: `list_opera
 
 All throw `Error("PLUGINOS_UNSUPPORTED: <what>")` when the API is missing or runtime-gated. Catch it and report "unsupported"; never substitute.
 
-- `PluginOS.motion.styles(): {styleId, name}[]` from `figma.motion.figmaAnimationStyles()`. Discover ids; never hardcode.
+- `await PluginOS.motion.styles(): {styleId, name, short}[]` from `figma.motion.figmaAnimationStyles()` (sync or Promise). Names are i18n keys (`motion.preset_name.opacity`); `short` is the suffix (`opacity`). Discover ids; never hardcode.
 - `PluginOS.motion.stagger(nodes, styleId, stepMs): number` applies the style per node with `timelineOffset = i * stepMs / 1000`. Returns count.
 - `PluginOS.draw.repeat(nodes, { type?: "linear"|"radial", count?, spacing? }): TransformGroupNode` wraps nodes with a `REPEAT` modifier (defaults: linear, horizontal, 3, 24 px).
 - `PluginOS.draw.taper(node, both?)` sets `variableWidthStrokeProperties` to `TAPER` (`MIRRORED_TAPER` when `both`).
-- `await PluginOS.shader.apply(node, shaderId, props?)` imports the shader, then sets an effect or a fill by the shader's type. `props` keys may be property names (resolved to ids) or ids.
+- `await PluginOS.shader.apply(node, shaderId, props?)` imports the shader, then sets an effect or a fill by the shader's type. `props` keys may be property names or ids (`propertyDefinitions` is an `{ [defId]: def }` map); an unknown key throws `PLUGINOS_UNSUPPORTED: unknown shader property`. It appends: re-running stacks duplicate effects/fills. `setTimeout` is not available in execute_figma, so the helper cannot race a timeout; `listAvailableShaders()`/`importShaderById` may never resolve where shaders are unavailable, so pass a `timeout` on the call.
 
 ## Motion (Beta, runtime-gated)
 
 - Times are seconds, not ms. `AnimationStyleConfiguration`: `{ type?: "FIGMA", duration, timelineOffset, props }`; custom styles accept only `timelineOffset`.
 - `node.applyAnimationStyle(styleId, config)` returns the applied id; remove with `removeAnimationStyle(id)`. Verify by reading `animationStyles`, not `animations`.
 - Keyframes: `applyManualKeyframeTrack(field, { keyframes: [{ timelinePosition, value, easing }] })`; omit `baseValue` on new tracks, keep `id`s when editing. `setTimelineDuration(id, seconds)`: extend only, never shorten unasked.
-- Never animate top-level frames (children of the page). Text stagger exists only if discovery returns it.
-- Video export: `frame.exportAsync({ format: "MP4"|"WEBM"|"GIF", ... })` works only on a top-level frame with animation (`getTopLevelFrame()`), Figma Design only. MP4/WEBM fps 12/24/30/60; GIF fps 8/12/15/24/30, `loopCount` 0-1000. Slow; keep under the size cap.
+- Don't apply animation styles/keyframes to the top-level frame itself; animate its children, then export the top-level frame. Text stagger exists only if discovery returns it.
+- Video export (the top-level frame): `frame.exportAsync({ format: "MP4"|"WEBM"|"GIF", ... })` works only on a top-level frame whose children are animated (`getTopLevelFrame()`), Figma Design only. MP4/WEBM fps 12/24/30/60; GIF fps 8/12/15/24/30, `loopCount` 0-1000. Slow; keep under the size cap.
 
 ## Draw
 
