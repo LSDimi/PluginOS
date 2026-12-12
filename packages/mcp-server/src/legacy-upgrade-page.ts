@@ -14,7 +14,7 @@ import { displayManifestPath } from "./bridge-paths.js";
  * plugin iframe.
  */
 export const LEGACY_UPGRADE_URL =
-  "https://github.com/LSDimi/PluginOS/blob/main/INSTALL.md#migrating-from-0x";
+  "https://github.com/LSDimi/PluginOS/blob/main/INSTALL.md#upgrading-from-0x";
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

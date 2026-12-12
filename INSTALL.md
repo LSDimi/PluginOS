@@ -1,29 +1,21 @@
 # Installing PluginOS
 
-PluginOS has two halves: **the Figma plugin** (runs inside Figma) and **the MCP server** (runs alongside your agent tool). Install both.
+PluginOS has two parts. Install both:
 
-| You're using       | Install method                                            | Time |
-| ------------------ | --------------------------------------------------------- | ---- |
-| Claude Desktop     | [Double-click `pluginos.dxt`](#claude-desktop)            | 30 s |
-| Claude Code        | [`/plugin marketplace add LSDimi/pluginos`](#claude-code) | 30 s |
-| Cursor             | [`npx pluginos install --with-agent cursor`](#cursor)     | 45 s |
-| Any other MCP host | [`npx pluginos install`](#any-other-mcp-host)             | 60 s |
+- **An MCP server** that runs on your computer next to your AI agent (Claude Code, Claude Desktop, Cursor or another MCP client).
+- **The PluginOS Bridge plugin** that runs inside Figma.
 
----
+Claude.ai on the web cannot reach local MCP servers, so it is not supported. Use Claude Desktop, Claude Code or another local client.
 
-## Claude Desktop
+Listings that are not live yet say `Coming with 1.0`. Until then use the manual path in that section.
 
-1. Download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest) from the latest release.
-2. Double-click the file. Claude Desktop opens an install dialog — confirm.
-3. Restart Claude Desktop.
-
-The MCP server auto-starts. To install the bridge plugin in Figma:
-
-```bash
-npx pluginos install
-```
-
-Then in Figma: **Plugins → Development → Import plugin from manifest** → `~/.pluginos/bridge/manifest.json`.
+| You're using   | Install                                                  | Status          |
+| -------------- | -------------------------------------------------------- | --------------- |
+| Claude Code    | [Marketplace](#claude-code)                              | Available       |
+| Claude Desktop | [Anthropic directory](#claude-desktop)                   | Coming with 1.0 |
+| Claude Desktop | [Download `pluginos.dxt`](#claude-desktop) (no terminal) | Available       |
+| Cursor         | [Cursor marketplace](#cursor)                            | Coming with 1.0 |
+| Figma          | [Figma Community plugin](#figma-plugin)                  | Coming with 1.0 |
 
 ---
 
@@ -36,44 +28,67 @@ Paste both commands into Claude Code:
 /plugin install pluginos
 ```
 
-The MCP server registers automatically. To install the bridge plugin in Figma:
+The MCP server and the `pluginos-figma` skill register automatically. Then [install the Figma plugin](#figma-plugin).
 
-```bash
-npx pluginos install
-```
+---
 
-Then in Figma: **Plugins → Development → Import plugin from manifest** → `~/.pluginos/bridge/manifest.json`.
+## Claude Desktop
+
+**Anthropic directory:** Coming with 1.0. <!-- LAUNCH: replace with the live link -->
+
+Until it is live, install the extension by hand. No terminal needed:
+
+1. Download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt) from the latest GitHub release.
+2. Double-click the file. Claude Desktop opens an install dialog. Confirm.
+3. Restart Claude Desktop.
+
+The MCP server starts on its own. Then [install the Figma plugin](#figma-plugin).
 
 ---
 
 ## Cursor
 
+**Cursor marketplace:** Coming with 1.0. <!-- LAUNCH: replace with the live link -->
+
+Until it is live:
+
 ```bash
 npx pluginos install --with-agent cursor
 ```
 
-This installs the bridge plugin AND writes the MCP server entry into `~/.cursor/mcp.json` (preserving any other servers you have). Restart Cursor.
+This installs the bridge plugin files and writes the MCP server entry into `~/.cursor/mcp.json`, keeping any other servers you have. Restart Cursor. The "Add to Cursor" button in the [README](README.md) does the server half in one click.
 
-Then in Figma: **Plugins → Development → Import plugin from manifest** → `~/.pluginos/bridge/manifest.json`.
+Then [install the Figma plugin](#figma-plugin).
 
 ---
 
-## Any other MCP host
+## Figma plugin
+
+**Figma Community:** Coming with 1.0. <!-- LAUNCH: replace with the live link -->
+
+When it is live, install it from its Community page, then run it from **Plugins > PluginOS Bridge**.
+
+Until then, install it from your terminal:
 
 ```bash
-npx pluginos install --with-agent generic
+npx pluginos install
 ```
 
-This installs the bridge plugin and prints the MCP config JSON for you to copy into your agent's config file. Restart your agent.
+In Figma desktop: **Plugins > Development > Import plugin from manifest...** and choose `~/.pluginos/bridge/manifest.json`. On a Mac the `.pluginos` folder is hidden in the file picker: press Cmd+Shift+G and paste the path (`npx pluginos install` prints it). On Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json`.
 
-Then in Figma: **Plugins → Development → Import plugin from manifest** → `~/.pluginos/bridge/manifest.json`.
+No terminal? Download `pluginos-bridge-v<version>.zip` from the same GitHub release as your `.dxt`, unzip it, and import the `manifest.json` inside.
+
+Open the plugin in each Figma file you want the agent to use. It reconnects on its own after that.
 
 ---
 
-## Verifying the install
+## Verify
 
-1. Open the PluginOS Bridge plugin in Figma. The status pill should turn green ("Connected") within a few seconds.
-2. In your agent, ask: "list available pluginos operations". You should get a list of operations and their categories.
+1. Open PluginOS Bridge in Figma. The status pill turns green ("Connected") within a few seconds.
+2. In your agent, ask it to run `get_status`. It should list your open file.
+3. Ask: "What's in my open Figma file?"
+
+If a tool result says "No plugin connected", open the plugin in Figma and try again.
 
 ---
 
@@ -84,7 +99,49 @@ Then in Figma: **Plugins → Development → Import plugin from manifest** → `
 - **Bulk writes** (over 25 nodes or more than 1 page) return a plan first and change nothing until the agent applies it with `plan_id`.
 - **Agents do not move your view.** `execute_figma` throws `PLUGINOS_FOCUS_GUARD` on page, selection or viewport changes; only the `reveal` op does that, when you ask. `execute_figma` with `readOnly: true` cannot write at all.
 
+---
+
+<a id="migrating-from-0x"></a>
+
+## Upgrading from 0.x
+
+Old 0.x servers and Claude Desktop extensions keep running until you remove them.
+
+1. Update the Claude Desktop extension (`pluginos.dxt`), the Claude Code plugin (run `claude plugin update pluginos`, or use `/plugin` in Claude Code and choose update) and any config that pins `pluginos@0.x` to 1.x.
+2. Update the Figma plugin to the 1.x version. A 0.x Figma plugin shows "PluginOS 1.0 needs the updated Figma plugin" against a 1.x server. Install the one that matches your server:
+
+<!-- bridge-install-install-md:start -->
+
+**Update the Figma plugin.** Install the plugin that matches the version your Claude Code or Cursor install runs:
+
+```bash
+npx -y pluginos@1.0.0-beta.4 install
+```
+
+Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
+
+- On a Mac the `.pluginos` folder is hidden in Finder: in the file picker press ⌘⇧G and paste the path (`npx pluginos install` prints it). On Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json`.
+- Already imported PluginOS Bridge from this folder? Just run it again after the install command; no need to import it twice.
+
+<!-- bridge-install-install-md:end -->
+
+3. Run the check:
+
+```bash
+npx pluginos doctor
+```
+
+---
+
 ## Troubleshooting
+
+First, run:
+
+```bash
+npx pluginos doctor
+```
+
+It lists stale pins, old extensions and legacy servers, and what holds the ports. `npx pluginos doctor --fix` repairs them after a y/n prompt per item (terminal only). Then the specific cases:
 
 **Plugin shows "Not connected" forever.**
 The MCP server isn't running. Confirm your agent tool is open and the install above is complete. The bridge plugin cannot start the server itself — it's sandboxed.
@@ -95,7 +152,7 @@ Bridge plugin and MCP server are on incompatible versions. Click the **Copy** bu
 Manual equivalent: `npx pluginos@latest install` to refresh both halves.
 
 **Plugin shows "PluginOS 1.0 needs the updated Figma plugin".**
-An old (0.x) Figma plugin reached a 1.x server. Update the plugin (see Migrating from 0.x above). The same page appears if you still run a 0.x server alongside: update the plugin, or quit the 0.x app.
+An old (0.x) Figma plugin reached a 1.x server. Update the plugin (see [Upgrading from 0.x](#upgrading-from-0x)). The same page appears if you still run a 0.x server alongside: update the plugin, or quit the 0.x app.
 
 **`PLUGINOS_READ_ONLY unavailable: update the PluginOS bridge plugin`.**
 After upgrading PluginOS, update the bridge plugin too: re-run `npx pluginos install` (or re-import the plugin from `~/.pluginos/bridge/manifest.json`), then reopen it in the file. Until then `readOnly: true` calls are refused in that file and nothing runs. `get_status` lists the files whose plugin needs the update under `pluginUpdateNeeded`.
@@ -115,26 +172,21 @@ Run `npx pluginos doctor`. It explains what is out of date, and `npx pluginos do
 
 One daemon per machine serves every session (Claude Code, Claude Desktop apps such as "Claude" and "Steve", Cursor). State lives in `~/.pluginos/v1/`. Sessions on any 1.x version share it; a newer 1.x takes over at an idle moment without dropping sessions.
 
-## Migrating from 0.x
+---
 
-Old 0.x servers and Claude Desktop extensions keep running until you remove them. Update the Claude Desktop extension (`pluginos.dxt`) and any config pins to 1.x, then run `npx pluginos doctor`.
+## Manual setup
 
-### Update the Figma plugin
-
-<!-- bridge-install-install-md:start -->
-
-**Update the Figma plugin.** Install the plugin that matches the version your Claude Code or Cursor install runs:
+For any other MCP host:
 
 ```bash
-npx -y pluginos@1.0.0-beta.4 install
+npx pluginos install --with-agent generic
 ```
 
-Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
+This installs the bridge plugin files and prints the MCP config JSON for you to copy into your agent's config file. Restart your agent. Then [install the Figma plugin](#figma-plugin).
 
-- On a Mac the `.pluginos` folder is hidden in Finder: in the file picker press ⌘⇧G and paste the path (`npx pluginos install` prints it). On Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json`.
-- Already imported PluginOS Bridge from this folder? Just run it again after the install command; no need to import it twice.
+`npx pluginos install` alone installs only the bridge plugin files into `~/.pluginos/bridge/`.
 
-<!-- bridge-install-install-md:end -->
+For Claude Desktop without a terminal, use the `pluginos.mcpb` or `pluginos.dxt` file from the [latest release](https://github.com/LSDimi/pluginos/releases/latest). The Anthropic directory does not take these files, so this stays a manual download.
 
 ---
 
@@ -147,3 +199,9 @@ To make PluginOS Bridge available to every designer in your org without manual i
 3. All org members see it under their Plugins menu.
 
 The MCP server still installs per user — that's the part that runs locally next to the agent.
+
+---
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to build and test from source.
