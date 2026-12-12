@@ -11,6 +11,7 @@
 // successful remove (Ruling 14), when real Figma may only allow reading `id`;
 // name/type are read defensively and fall back to "" / "UNKNOWN".
 import {
+  COMPANION_PROPS,
   JOURNALED_PROPS,
   LAST_EDITED_BY_KEY,
   isReadOnlyOperation,
@@ -161,16 +162,20 @@ export function beginEntry(
     refs.set(node.id, node);
   }
 
+  function recordBefore(node: BaseNode, prop: JournaledProp): void {
+    if (!VALUE_PROPS.has(prop) || !isSceneNode(node)) return;
+    track(node);
+    const seen = props.get(node.id)!;
+    if (seen.has(prop as ValueProp)) return;
+    seen.add(prop as ValueProp);
+    const v = cloneValue(safeRead(node, prop), mixed());
+    if (v !== undefined) before.get(node.id)![prop] = v;
+    // A mixed corner radius / stroke weight is only restorable per corner/side.
+    for (const c of COMPANION_PROPS[prop] ?? []) recordBefore(node, c);
+  }
+
   return {
-    before(node, prop) {
-      if (!VALUE_PROPS.has(prop) || !isSceneNode(node)) return;
-      track(node);
-      const seen = props.get(node.id)!;
-      if (seen.has(prop as ValueProp)) return;
-      seen.add(prop as ValueProp);
-      const v = cloneValue(safeRead(node, prop), mixed());
-      if (v !== undefined) before.get(node.id)![prop] = v;
-    },
+    before: recordBefore,
 
     created(id, node, ids) {
       if (created.indexOf(id) === -1) created.push(id);
@@ -208,6 +213,12 @@ export function beginEntry(
         name: typeof name === "string" ? name : "",
         type: typeof type === "string" ? type : "UNKNOWN",
       });
+    },
+
+    untracked(node, what) {
+      const id = node && typeof (node as any).id === "string" ? (node as any).id : "";
+      const note = id ? `${what} on ${id}` : what;
+      if (notJournaled.indexOf(note) === -1) notJournaled.push(note);
     },
 
     notJournaled(prop) {

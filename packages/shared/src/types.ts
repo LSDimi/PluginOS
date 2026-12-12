@@ -62,7 +62,28 @@ export const JOURNALED_PROPS = [
   "gridColumnCount",
   "gridRowGap",
   "gridColumnGap",
+  "topLeftRadius",
+  "topRightRadius",
+  "bottomLeftRadius",
+  "bottomRightRadius",
+  "strokeTopWeight",
+  "strokeRightWeight",
+  "strokeBottomWeight",
+  "strokeLeftWeight",
 ] as const;
+
+/**
+ * Props that hold one value for the whole node but can be mixed (per corner,
+ * per side). The journal and plan fingerprints read the per-corner/per-side
+ * props alongside them, so a mixed value can be restored and a human edit to
+ * one corner makes a plan stale.
+ */
+export const COMPANION_PROPS: Readonly<
+  Record<string, readonly (typeof JOURNALED_PROPS)[number][]>
+> = {
+  cornerRadius: ["topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius"],
+  strokeWeight: ["strokeTopWeight", "strokeRightWeight", "strokeBottomWeight", "strokeLeftWeight"],
+};
 
 /**
  * How long a write waits for its version-history checkpoint before going ahead

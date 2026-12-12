@@ -3,6 +3,7 @@
 // returns the plan with a fingerprint of the current values of the op's
 // `touches` on those nodes, and the apply re-plans and compares before writing.
 import {
+  COMPANION_PROPS,
   JOURNALED_PROPS,
   PLAN_SAMPLE_SIZE,
   type JournaledProp,
@@ -21,7 +22,12 @@ const VALUE_PROPS = new Set<string>(JOURNALED_PROPS);
  * makes the plan stale).
  */
 export function fingerprintProps(touches: readonly JournaledProp[] | undefined): string[] {
-  const props = (touches ?? []).filter((p) => VALUE_PROPS.has(p));
+  const props: string[] = [];
+  for (const p of touches ?? []) {
+    if (!VALUE_PROPS.has(p)) continue;
+    if (props.indexOf(p) === -1) props.push(p);
+    for (const c of COMPANION_PROPS[p] ?? []) if (props.indexOf(c) === -1) props.push(c);
+  }
   return props.length > 0 ? props : ["name", "visible"];
 }
 

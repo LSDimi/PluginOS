@@ -47,6 +47,12 @@ describe("hasApi", () => {
     expect(hasApi(undefined, "a")).toBe(false);
     expect(hasApi(null, "a")).toBe(false);
   });
+
+  it("with an empty path is true for any non-null value", () => {
+    expect(hasApi({})).toBe(true);
+    expect(hasApi(undefined)).toBe(false);
+    expect(hasApi(null)).toBe(false);
+  });
 });
 
 describe("ALL_EDITORS", () => {

@@ -46,6 +46,7 @@ export function parseJsonParam<T>(value: unknown, param: string): ParsedParam<T>
 /** True when every member along `path` exists, e.g. `hasApi(figma, "motion", "figmaAnimationStyles")`. */
 export function hasApi(obj: unknown, ...path: string[]): boolean {
   let cur: any = obj;
+  if (path.length === 0) return cur !== null && cur !== undefined;
   for (const key of path) {
     if (cur === null || cur === undefined) return false;
     try {

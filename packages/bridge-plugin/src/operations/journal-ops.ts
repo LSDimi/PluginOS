@@ -12,7 +12,7 @@
 // revert is a write that is neither journaled nor planned (Rulings 1, 2, 23).
 // Nodes on other pages are reached with getNodeByIdAsync and their page's
 // loadAsync(); never figma.loadAllPagesAsync.
-import { JOURNALED_PROPS, type JournaledProp } from "@pluginos/shared";
+import { COMPANION_PROPS, JOURNALED_PROPS, type JournaledProp } from "@pluginos/shared";
 import { registerOperation } from "./registry";
 import type { OperationContext } from "./context";
 import {
@@ -122,8 +122,20 @@ function unchangedSince(node: any, after: Values, before: Values, mixed: unknown
 }
 
 // Layout mode first (sizing modes and padding need it), size before sizing
-// modes (resize() turns AUTO sizing into FIXED), the rest after.
-const RESTORE_ORDER = ["layoutMode", "size", "primaryAxisSizingMode", "counterAxisSizingMode"];
+// modes (resize() turns AUTO sizing into FIXED), the rest after. Grid counts
+// follow layoutMode (they only exist on a GRID frame; restoreNode skips them
+// when the before-state was not GRID); the effect style link goes after the
+// effects it would otherwise overwrite.
+const RESTORE_ORDER = [
+  "layoutMode",
+  "gridRowCount",
+  "gridColumnCount",
+  "size",
+  "primaryAxisSizingMode",
+  "counterAxisSizingMode",
+  "effects",
+  "effectStyleId",
+];
 
 async function loadFonts(figma: any, node: any): Promise<void> {
   const fontName = node.fontName;
@@ -198,12 +210,37 @@ async function restoreNode(
   entry: JournalEntry,
   totals: RevertTotals
 ): Promise<boolean> {
-  const props = Object.keys(before).filter((p) => p !== "width" && p !== "height");
+  // Counts exist only on a GRID frame (writing them elsewhere throws): with a
+  // non-GRID before-state there is nothing to restore.
+  const wasGrid =
+    before.layoutMode !== undefined
+      ? before.layoutMode === "GRID"
+      : (before as any).gridRowCount !== 0 && (before as any).gridColumnCount !== 0;
+  const props = Object.keys(before).filter(
+    (p) =>
+      p !== "width" &&
+      p !== "height" &&
+      !(!wasGrid && (p === "gridRowCount" || p === "gridColumnCount")) &&
+      // A uniform parent value restores its per-corner/side companions too.
+      !Object.keys(COMPANION_PROPS).some(
+        (parent) =>
+          (COMPANION_PROPS[parent] as readonly string[]).indexOf(p) !== -1 &&
+          (before as any)[parent] !== undefined &&
+          (before as any)[parent] !== MIXED_VALUE
+      )
+  );
   if (before.width !== undefined || before.height !== undefined) props.push("size");
   props.sort((a, b) => rank(a) - rank(b));
   let restored = false;
   for (const p of props) {
     const shown = p === "size" ? "width/height" : p;
+    // A mixed radius / stroke weight comes back through its per-corner/side props.
+    if (
+      (before as any)[p] === MIXED_VALUE &&
+      (COMPANION_PROPS[p] ?? []).some((c) => (before as any)[c] !== undefined)
+    ) {
+      continue;
+    }
     if (p !== "size" && (before as any)[p] === MIXED_VALUE) {
       totals.manual.push({
         what: `${id} ${shown}: had mixed values before ${entry.op}, not restored`,
