@@ -2,6 +2,10 @@
 
 All notable changes to PluginOS are documented here. Versions are kept in lockstep across `mcp-server`, `shared`, `bridge-plugin`, and `claude-plugin` (see `scripts/check-version-lockstep.cjs`).
 
+## Unreleased
+
+- **`revert` never undoes by surprise.** When one of the last N journal entries is too large to revert, `revert` (default `last: 1`) now changes nothing and returns `entry_not_revertable`, naming the checkpoint to restore. Previously it skipped that entry and undid an older one. Pass `entry: <id>` to undo an older write on purpose.
+
 ## 1.0.0-beta.4 — 2026-12-11
 
 - **Tool surface.** Tools are registered with output schemas, annotations and the real package version. Every tool result is capped at 48 KB with a truncation `_hint`. `list_operations` is categories-first (`category: "all"` lists everything). Server instructions travel in the MCP initialize result, including a rule to run `overview` on an unfamiliar file; the Claude Code skill is slimmer.

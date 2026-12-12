@@ -641,7 +641,7 @@ describe("revert: final fix wave", () => {
     expect(out.restored).toBe(0);
   });
 
-  it("last: N skips truncated entries and says so, so the default revert cannot stick", async () => {
+  it("last: N stops when its window holds a truncated entry: nothing changes, the checkpoint is named", async () => {
     const [node] = rects(1);
     await run("set_fills", { node_ids: [node.id], color: "#FF0000" });
     createJournalStore(m.figma).save(
@@ -652,16 +652,41 @@ describe("revert: final fix wave", () => {
       })
     );
     const out = await run("revert", {});
-    expect(out.reverted).toEqual(["s1/1"]);
-    expect(node.fills).toEqual(WHITE);
-    expect(out._note).toContain("s1/2");
-    expect(out._note).toContain("PluginOS · Claude · rename_layers");
+    expect(out.error).toBe("entry_not_revertable");
+    expect(out.reverted).toEqual([]);
+    expect(node.fills).not.toEqual(WHITE);
+    expect(out._hint).toContain("s1/2");
+    expect(out._hint).toContain("PluginOS · Claude · rename_layers");
+    expect(out._hint).toContain("entry");
   });
 
-  it("last: N with only truncated entries changes nothing and names them", async () => {
-    createJournalStore(m.figma).save(baseEntry("s1/1", { truncated: true }));
-    const out = await run("revert", {});
+  it("last: N also stops when the truncated entry is older than the newest, within N", async () => {
+    const [node] = rects(1);
+    createJournalStore(m.figma).save(baseEntry("s1/1", { truncated: true, checkpoint: null }));
+    await run("set_fills", { node_ids: [node.id], color: "#FF0000" });
+    const out = await run("revert", { last: 2 });
+    expect(out.error).toBe("entry_not_revertable");
     expect(out.reverted).toEqual([]);
-    expect(out._note).toContain("s1/1");
+    expect(node.fills).not.toEqual(WHITE);
+    expect(out._hint).toContain("no checkpoint was taken");
+  });
+
+  it("a truncated entry outside the last-N window does not block reverting newer ones", async () => {
+    const [node] = rects(1);
+    createJournalStore(m.figma).save(baseEntry("s1/1", { truncated: true }));
+    await run("set_fills", { node_ids: [node.id], color: "#FF0000" });
+    const out = await run("revert", {});
+    expect(out.error).toBeUndefined();
+    expect(out.reverted).toHaveLength(1);
+    expect(node.fills).toEqual(WHITE);
+  });
+
+  it("an explicit entry still reverts an older entry past a truncated newest one", async () => {
+    const [node] = rects(1);
+    await run("set_fills", { node_ids: [node.id], color: "#FF0000" });
+    createJournalStore(m.figma).save(baseEntry("s1/2", { truncated: true }));
+    const out = await run("revert", { entry: "s1/1" });
+    expect(out.reverted).toEqual(["s1/1"]);
+    expect(node.fills).toEqual(WHITE);
   });
 });
