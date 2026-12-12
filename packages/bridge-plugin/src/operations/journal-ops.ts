@@ -386,7 +386,7 @@ registerOperation({
       },
     },
     returns:
-      "{ restored, skipped: [{ id, reason }], removed_created, manual: [{ what, checkpoint }], reverted: string[], _note? }",
+      '{ restored, skipped: [{ id, reason }], removed_created, manual: [{ what, checkpoint }], reverted: string[], _note?, error?: "entry_not_revertable", _hint? }',
   },
   async execute(ctx: OperationContext) {
     const figma: any = ctx.figma;
