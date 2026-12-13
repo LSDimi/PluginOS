@@ -376,7 +376,7 @@ registerOperation({
     kind: "write" as const,
     touches: ["create", "characters"] as const,
     description:
-      "Make one copy of a Buzz template per row and fill its text layers by name. The template is not changed.",
+      'Make one copy of a Buzz template per row and fill its text layers by name. Copies are named "<template> · <row number>". The template is not changed.',
     category: "content" as const,
     params: {
       template_id: {
@@ -447,6 +447,11 @@ registerOperation({
       const row = parsed.rows[i];
       const copy = duplicate(figma, template, i);
       ctx.journal?.created(copy.id, copy);
+      try {
+        copy.name = `${template.name} · ${i + 1}`;
+      } catch {
+        // A copy that cannot be renamed keeps the template's name.
+      }
       created.push(copy.id);
       const fields: any[] = figma.buzz.getTextContent(copy);
       for (const key of Object.keys(row)) {

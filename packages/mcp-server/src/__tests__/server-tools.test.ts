@@ -176,6 +176,33 @@ describe("list_operations tool", () => {
   });
 });
 
+describe("list_operations file argument", () => {
+  it("asks the named file, not the most recently used one", async () => {
+    const bridge = twoFileBridge();
+    const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
+    await client.callTool({ name: "list_operations", arguments: { file: "b" } });
+    const calls = (bridge.sendAndWait as any).mock.calls;
+    expect(calls[calls.length - 1][2]).toBe("id-b");
+    await clientTransport.close();
+    await serverTransport.close();
+  });
+
+  it("an unknown file is an error listing the open files", async () => {
+    const bridge = twoFileBridge();
+    const { client, clientTransport, serverTransport } = await setupClientServer(bridge);
+    const res = (await client.callTool({
+      name: "list_operations",
+      arguments: { file: "Nope" },
+    })) as ToolResult;
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("Nope");
+    expect(res.content[0].text).toContain("A");
+    expect((bridge.sendAndWait as any).mock.calls).toHaveLength(0);
+    await clientTransport.close();
+    await serverTransport.close();
+  });
+});
+
 // ─── list_operations total field ────────────────────────────────────
 
 describe("list_operations tool total field", () => {

@@ -306,6 +306,11 @@ describe("buzz_bulk_fill (Buzz)", () => {
       ["Title", "Two"],
       ["Body", "Second"],
     ]);
+    // Copies are numbered, so they can be told apart.
+    expect(r.created.map((id: string) => m.nodes.get(id)!.name)).toEqual([
+      `${tpl.name} · 1`,
+      `${tpl.name} · 2`,
+    ]);
     // The template is untouched.
     expect(tpl.children!.map((c) => c.characters)).toEqual(["T", "B"]);
   });

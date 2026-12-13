@@ -600,6 +600,12 @@ export function createPluginOSServer(
             "Omit for the category list. Options: all, " +
               Object.keys(CATEGORY_DESCRIPTIONS).join(", ")
           ),
+        file: z
+          .string()
+          .optional()
+          .describe(
+            "File (id or name) whose editor's operations to list; not sticky. Default: this session's target, else the last used file."
+          ),
       },
       outputSchema: z.object({}).passthrough(),
       annotations: {
@@ -609,7 +615,15 @@ export function createPluginOSServer(
         openWorldHint: false,
       },
     },
-    async ({ category }): Promise<ToolResult> => {
+    async ({ category, file }): Promise<ToolResult> => {
+      // An explicit file picks which editor's catalogue to read (not sticky).
+      const named = typeof file === "string" && file !== "" ? file : undefined;
+      const namedHit = named ? matchFile(bridge.listFiles(), named) : null;
+      if (named && !namedHit) {
+        return errorResult(
+          `Error: no open file matches "${named}". Open files: ${describeFiles(bridge.listFiles())}.`
+        );
+      }
       const msg = createRunOperationMessage(
         "__list_operations",
         { category: category || null },
@@ -622,6 +636,7 @@ export function createPluginOSServer(
       // file the user touched last.
       const files = bridge.listFiles();
       const via =
+        namedHit ??
         files.find((f) => f.fileId === session.targetFileId) ??
         [...files].sort((a, b) => b.lastUserActivityAt - a.lastUserActivityAt)[0];
 

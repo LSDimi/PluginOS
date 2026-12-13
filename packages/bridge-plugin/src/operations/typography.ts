@@ -106,7 +106,8 @@ registerOperation({
         description: "Explicit node ids to act on; takes precedence over scope.",
       },
     },
-    returns: "{ fonts: Array<{family, styles, count}>, total_fonts, summary }",
+    returns:
+      "{ fonts: Array<{family, styles, count (text nodes using it)}>, total_fonts, summary }",
   },
   async execute(ctx: OperationContext) {
     var { nodes, figma } = ctx;
@@ -118,25 +119,34 @@ registerOperation({
 
     for (var i = 0; i < textNodes.length; i++) {
       var node = textNodes[i];
-      var fontName = node.fontName;
-      if (fontName === figma.mixed) {
-        var mixedEntry = fontMap.get("mixed") || {
-          family: "mixed",
+      // A text with several fonts lists each of its fonts (per text segment).
+      var names: FontName[] = [];
+      if (node.fontName === figma.mixed) {
+        try {
+          var segs = node.getStyledTextSegments(["fontName"]);
+          for (var s = 0; s < segs.length; s++) names.push(segs[s].fontName);
+        } catch {
+          // A text whose segments cannot be read is skipped.
+        }
+      } else {
+        names.push(node.fontName as FontName);
+      }
+      var counted = new Set<string>();
+      for (var k = 0; k < names.length; k++) {
+        var fontName = names[k];
+        var entry = fontMap.get(fontName.family) || {
+          family: fontName.family,
           styles: new Set<string>(),
           count: 0,
         };
-        mixedEntry.count++;
-        fontMap.set("mixed", mixedEntry);
-        continue;
+        entry.styles.add(fontName.style);
+        // A text counts once per family, however many segments use it.
+        if (!counted.has(fontName.family)) {
+          entry.count++;
+          counted.add(fontName.family);
+        }
+        fontMap.set(fontName.family, entry);
       }
-      var entry = fontMap.get(fontName.family) || {
-        family: fontName.family,
-        styles: new Set<string>(),
-        count: 0,
-      };
-      entry.styles.add(fontName.style);
-      entry.count++;
-      fontMap.set(fontName.family, entry);
     }
 
     var fonts = Array.from(fontMap.values())
