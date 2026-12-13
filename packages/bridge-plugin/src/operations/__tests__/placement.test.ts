@@ -89,6 +89,16 @@ describe("clone_node at the page's top level", () => {
 });
 
 describe("create_frame parent_id", () => {
+  it("the document itself is invalid_parent and creates nothing", async () => {
+    const { page, ctx } = setup();
+    const doc = container("0:0", "DOCUMENT");
+    const c = ctx({ name: "New", parent_id: "0:0" });
+    c.figma.getNodeByIdAsync = async (id: string) => (id === "0:0" ? doc : null);
+    const r: any = await getOperation("create_frame")!.execute(c);
+    expect(r.error).toBe("invalid_parent");
+    expect(page.children.map((n: any) => n.id)).toEqual(["1:1"]);
+  });
+
   it("a container inside an instance is invalid_parent and creates nothing", async () => {
     const { page, ctx } = setup();
     const inst = container("7:1", "INSTANCE");

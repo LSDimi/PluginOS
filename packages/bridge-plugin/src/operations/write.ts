@@ -40,13 +40,14 @@ async function resolveParent(
     !node ||
     typeof node.appendChild !== "function" ||
     inInstance ||
-    node.type === "COMPONENT_SET"
+    node.type === "COMPONENT_SET" ||
+    node.type === "DOCUMENT"
   ) {
     return {
       parent: null,
       error: {
         error: "invalid_parent",
-        _hint: `parent_id ${id} is not a page, section, frame, group or component that can hold children (nothing can go inside an instance).`,
+        _hint: `parent_id ${id} is not a page, section, frame, group or component that can hold children (not an instance or anything inside one, a component set or the document).`,
       },
     };
   }
