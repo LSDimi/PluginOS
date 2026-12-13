@@ -100,3 +100,15 @@ describe("okResult applies the cap", () => {
     expect(JSON.parse((r.content[0] as { text: string }).text)).toEqual(r.structuredContent);
   });
 });
+
+describe("withCustomOps", () => {
+  it("keeps the plugin's hint next to the recipe hint", async () => {
+    const { withCustomOps } = await import("../server.js");
+    const out = withCustomOps(
+      { operations: [{ name: "a" }], total: 1, _hint: "Compact list." },
+      "all",
+      { entries: [], total: 0, hint: "Showing 50 of 60 recipes." }
+    );
+    expect(out._hint).toBe("Compact list. Showing 50 of 60 recipes.");
+  });
+});

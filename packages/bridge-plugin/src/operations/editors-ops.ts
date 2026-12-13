@@ -253,13 +253,13 @@ registerOperation({
       };
     }
     const ordered = boardOrder(stickies);
-    // Stickies that share a section or frame get the table in it, placed in
-    // that container's coordinates; otherwise it goes on their page.
+    // Stickies that share a section get the table in it, placed in the
+    // section's coordinates; otherwise it goes on their page.
     const shared: any = ordered[0].parent;
+    // Only a section: a frame may clip the table or lay it out by auto-layout.
     const inContainer =
       !!shared &&
-      shared.type !== "PAGE" &&
-      shared.type !== "INSTANCE" &&
+      shared.type === "SECTION" &&
       typeof shared.appendChild === "function" &&
       ordered.every((s: any) => s.parent === shared);
     let right = -Infinity;

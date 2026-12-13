@@ -30,12 +30,23 @@ async function resolveParent(
 ): Promise<{ parent: (BaseNode & ChildrenMixin) | null; error?: Record<string, unknown> }> {
   if (typeof id !== "string" || id === "") return { parent: null };
   const node: any = await figma.getNodeByIdAsync(id);
-  if (!node || typeof node.appendChild !== "function" || node.type === "INSTANCE") {
+  // Nothing can be added inside an instance (at any depth) or straight into a
+  // component set (it holds only variants).
+  let inInstance = false;
+  for (let cur = node; cur; cur = cur.parent) {
+    if (cur.type === "INSTANCE") inInstance = true;
+  }
+  if (
+    !node ||
+    typeof node.appendChild !== "function" ||
+    inInstance ||
+    node.type === "COMPONENT_SET"
+  ) {
     return {
       parent: null,
       error: {
         error: "invalid_parent",
-        _hint: `parent_id ${id} is not a page, section, frame, group or component that can hold children.`,
+        _hint: `parent_id ${id} is not a page, section, frame, group or component that can hold children (nothing can go inside an instance).`,
       },
     };
   }
@@ -532,11 +543,11 @@ registerOperation({
     } else {
       var srcParent: any = node.parent;
       try {
-        if (srcParent && srcParent.type !== "PAGE" && typeof srcParent.insertChild === "function") {
+        if (srcParent && typeof srcParent.insertChild === "function") {
           srcParent.insertChild(srcParent.children.indexOf(node) + 1, clone);
         }
       } catch {
-        // A parent that refuses children (inside an instance): the copy stays on the page.
+        // A parent that refuses children (inside an instance): the copy stays on the current page.
       }
     }
     if (params.x !== undefined) clone.x = params.x as number;

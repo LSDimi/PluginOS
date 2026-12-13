@@ -71,7 +71,36 @@ describe("clone_node keeps the copy next to its source", () => {
   });
 });
 
+describe("clone_node at the page's top level", () => {
+  it("a top-level source's copy goes right after it on the page", async () => {
+    const { page, ctx } = setup();
+    const top: any = { id: "3:1", type: "FRAME", name: "Top", x: 0, y: 0 };
+    page.insertChild(0, top);
+    top.clone = () => {
+      const c: any = { ...top, id: "9:99", parent: undefined };
+      page.appendChild(c);
+      return c;
+    };
+    const c = ctx({ node_id: "3:1" });
+    c.figma.getNodeByIdAsync = async (id: string) => (id === "3:1" ? top : null);
+    await getOperation("clone_node")!.execute(c);
+    expect(page.children.map((n: any) => n.id)).toEqual(["3:1", "9:99", "1:1"]);
+  });
+});
+
 describe("create_frame parent_id", () => {
+  it("a container inside an instance is invalid_parent and creates nothing", async () => {
+    const { page, ctx } = setup();
+    const inst = container("7:1", "INSTANCE");
+    const inner = container("7:2");
+    inst.appendChild(inner);
+    const c = ctx({ name: "New", parent_id: "7:2" });
+    c.figma.getNodeByIdAsync = async (id: string) => (id === "7:2" ? inner : null);
+    const r: any = await getOperation("create_frame")!.execute(c);
+    expect(r.error).toBe("invalid_parent");
+    expect(page.children.map((n: any) => n.id)).toEqual(["1:1"]);
+  });
+
   it("creates the frame inside the given container", async () => {
     const { section, page, ctx } = setup();
     const r: any = await getOperation("create_frame")!.execute(

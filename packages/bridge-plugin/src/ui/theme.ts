@@ -43,6 +43,7 @@ export function themeFromColor(value: string): Theme | undefined {
 type CaptureWindow = {
   __POS_FIGMA_THEME__?: unknown;
   __POS_FIGMA_STYLES__?: unknown;
+  __POS_FIGMA_STYLE_IDS__?: unknown;
   __POS_FIGMA_CLASS__?: unknown;
 };
 
@@ -54,13 +55,20 @@ type CaptureWindow = {
 export function restoreFigmaTheme(): void {
   const w = window as unknown as CaptureWindow;
   if (Array.isArray(w.__POS_FIGMA_STYLES__)) {
-    for (const css of w.__POS_FIGMA_STYLES__) {
-      if (typeof css !== "string") continue;
+    const styles: unknown[] = w.__POS_FIGMA_STYLES__;
+    const ids: unknown[] = Array.isArray(w.__POS_FIGMA_STYLE_IDS__)
+      ? w.__POS_FIGMA_STYLE_IDS__
+      : [];
+    styles.forEach((css, i) => {
+      if (typeof css !== "string") return;
       const el = document.createElement("style");
       el.setAttribute("data-pos-figma-theme", "");
+      // Same id as Figma's own element, so a live theme change still finds it.
+      const id = ids[i];
+      if (typeof id === "string" && id !== "" && !document.getElementById(id)) el.id = id;
       el.textContent = css;
       document.head.appendChild(el);
-    }
+    });
   }
   if (typeof w.__POS_FIGMA_CLASS__ === "string") {
     for (const c of w.__POS_FIGMA_CLASS__.split(/\s+/)) {

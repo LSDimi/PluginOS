@@ -22,7 +22,12 @@ describe("bootloader theme capture", () => {
 
   it("keeps Figma's theme styles and class for the swapped-in UI, and reports the theme", () => {
     const open = source.indexOf("document.open()");
-    for (const marker of ["__POS_FIGMA_STYLES__", "__POS_FIGMA_CLASS__", "'UI_THEME'"]) {
+    for (const marker of [
+      "__POS_FIGMA_STYLES__",
+      "__POS_FIGMA_STYLE_IDS__",
+      "__POS_FIGMA_CLASS__",
+      "'UI_THEME'",
+    ]) {
       const at = source.indexOf(marker);
       expect(at, marker).toBeGreaterThan(-1);
       expect(at, marker).toBeLessThan(open);

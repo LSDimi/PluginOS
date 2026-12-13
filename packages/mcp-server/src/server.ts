@@ -303,7 +303,7 @@ function progressForwarder(extra: ProgressExtra): (p: BridgeProgress) => void {
 }
 
 /** The custom category: recipe ops (always) then saved recipes (at most RECIPE_LIST_MAX). */
-interface CustomOps {
+export interface CustomOps {
   entries: Record<string, unknown>[];
   /** Every custom op, recipes past the cap included. */
   total: number;
@@ -329,12 +329,11 @@ function customOps(): CustomOps {
  * plugin's `__list_operations` reply, keeping its other fields: appended for
  * "custom" and "all"; the category list always has `custom`.
  */
-function withCustomOps(
+export function withCustomOps(
   out: Record<string, unknown>,
   category: string | undefined,
   custom: CustomOps
 ): Record<string, unknown> {
-  const hint = custom.hint ? { _hint: custom.hint } : {};
   if (!category) {
     if (!Array.isArray(out.categories)) return out;
     const cats = out.categories as Array<Record<string, unknown>>;
@@ -354,11 +353,14 @@ function withCustomOps(
     const hasOps = Array.isArray(out.operations);
     const ops = hasOps ? (out.operations as unknown[]) : [];
     const pluginTotal = typeof out.total === "number" ? out.total : ops.length;
+    // Keep the plugin's hint (e.g. the compact "all" note) beside the recipe one.
+    const prior = hasOps && typeof out._hint === "string" ? out._hint : "";
+    const merged = [prior, custom.hint ?? ""].filter((h) => h !== "").join(" ");
     return {
       ...(hasOps ? out : {}),
       operations: [...ops, ...custom.entries],
       total: (hasOps ? pluginTotal : 0) + custom.total,
-      ...hint,
+      ...(merged ? { _hint: merged } : {}),
     };
   }
   if (out.error === "unknown_category" && Array.isArray(out.available)) {

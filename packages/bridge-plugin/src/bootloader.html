@@ -158,13 +158,14 @@
             }
             if (theme) window.__POS_FIGMA_THEME__ = theme;
             window.__POS_FIGMA_CLASS__ = root.className || '';
-            var css = [];
+            var css = [], ids = [];
             var styles = document.querySelectorAll('style');
             for (var k = 0; k < styles.length; k++) {
               var text = styles[k].textContent || '';
-              if (/--figma-color-[a-z-]+\s*:/.test(text)) css.push(text);
+              if (/--figma-color-[a-z-]+\s*:/.test(text)) { css.push(text); ids.push(styles[k].id || ''); }
             }
             window.__POS_FIGMA_STYLES__ = css;
+            window.__POS_FIGMA_STYLE_IDS__ = ids;
             parent.postMessage({ pluginMessage: { type: 'UI_THEME', theme: theme || null, source: 'bootloader:' + source, htmlClass: root.className || '', figmaStyles: css.length } }, '*');
           } catch (e) {}
         }

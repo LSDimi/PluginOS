@@ -4,14 +4,15 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
-- **Audits check what is inside a selection.** Scan ops (`lint_styles`, `check_contrast`, `audit_slots`, the other 16 page-scan ops, `list_fonts` and `extract_palette`) given a selection or `node_ids` now check every node inside the targets, not only the targets themselves. Before, a selected frame reported 0 issues. Write ops still act on exactly the given nodes. `node_ids` no longer asks to confirm on large targets.
+- **Audits check what is inside a selection.** Scan ops (`lint_styles`, `check_contrast`, `audit_slots`, the other 16 page-scan ops, `list_fonts` and `extract_palette`) given a selection or `node_ids` now check every node inside the targets, not only the targets themselves. Before, a selected frame reported 0 issues. Write ops, `extract_css`, `reveal` and `generate_spacing_specs` still act on exactly the given nodes. A node on another page is read after loading that page. A selection or `node_ids` never asks to confirm, however many nodes they hold; only a page scan does.
 - **`lint_detached`** finds detached frames by Figma's `detachedInfo`, so a renamed detached frame is found, and reports the component it came from (`detachedFrom`, `source`). Older Figma versions fall back to matching instance names. `validate_ds_compliance` uses the same check.
 - **`list_operations`.** `category: "all"` returns every op in a compact form (param types, `?` for optional) and fits the 48 KB cap; a category still gives each param's description. A new `file` argument lists the ops of another open file's editor. A cut list now says to read one category at a time.
-- **New nodes stay with their source.** `clone_node` puts the copy right after the source in the same parent (before: at the page's top level); `clone_node` and `create_frame` take `parent_id`. `board_to_table` puts the table in the section or frame that holds the stickies.
+- **New nodes stay with their source.** `clone_node` puts the copy right after the source in the same parent (before: at the top level of the current page); `clone_node` and `create_frame` take `parent_id` and refuse a `parent_id` inside an instance or a component set (`invalid_parent`, nothing created). `board_to_table` puts the table in the section that holds the stickies and grows the section to fit; `revert` shrinks it back.
 - **`export_motion`** on a frame whose animation is only on child layers returns `not_animated` with how to fix it, instead of `export_failed`.
 - **`list_fonts`** counts each font inside a text with mixed fonts (before: one `mixed` entry with no styles).
 - **`buzz_bulk_fill`** names its copies `<template> · <row number>`.
 - **Panel theme.** The panel keeps Figma's light or dark theme after the bootloader loads the UI (before: always light).
+- **`revert`** restores the size of a section (sections have no `resize`).
 
 ## 1.0.0-beta.5 — 2026-12-13
 

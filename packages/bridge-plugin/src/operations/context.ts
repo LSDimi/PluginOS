@@ -50,7 +50,14 @@ export function withDescendants(nodes: readonly SceneNode[]): SceneNode[] {
   for (const n of nodes) {
     add(n);
     const fa = (n as unknown as { findAll?: () => SceneNode[] }).findAll;
-    if (typeof fa === "function") for (const d of fa.call(n)) add(d);
+    if (typeof fa !== "function") continue;
+    let inside: SceneNode[] = [];
+    try {
+      inside = fa.call(n);
+    } catch {
+      // Contents that cannot be read (e.g. a page not loaded): the node alone.
+    }
+    for (const d of inside) add(d);
   }
   return out;
 }
@@ -303,6 +310,25 @@ export async function createOperationContextAsync(
   }
   const byId = await resolveNodeIds(params, figmaApi);
   if (!byId) return createOperationContext(params, defaultScope, options);
+  // Reading inside a node on another page needs that page loaded
+  // (dynamic-page access); never figma.loadAllPagesAsync.
+  if (options?.opName && DESCEND_OPS.has(options.opName)) {
+    const pages = new Set<any>();
+    for (const n of byId.nodes) {
+      let cur: any = n.parent;
+      while (cur && cur.type !== "PAGE") cur = cur.parent;
+      if (cur && cur !== figmaApi.currentPage) pages.add(cur);
+    }
+    for (const page of pages) {
+      if (typeof page.loadAsync === "function") {
+        try {
+          await page.loadAsync();
+        } catch {
+          // withDescendants falls back to the node alone.
+        }
+      }
+    }
+  }
   return createOperationContext(params, defaultScope, {
     ...options,
     preResolvedNodes: byId.nodes,

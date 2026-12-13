@@ -104,8 +104,16 @@ describe("theme detection", () => {
     afterEach(() => {
       delete win.__POS_FIGMA_STYLES__;
       delete win.__POS_FIGMA_CLASS__;
+      delete win.__POS_FIGMA_STYLE_IDS__;
       document.documentElement.classList.remove("figma-dark", "figma-light");
       document.querySelectorAll("style[data-pos-figma-theme]").forEach((el) => el.remove());
+    });
+
+    it("keeps the original style element's id, so Figma's theme updates still find it", () => {
+      win.__POS_FIGMA_STYLES__ = [":root { --figma-color-bg: #2c2c2c; }"];
+      win.__POS_FIGMA_STYLE_IDS__ = ["figma-style"];
+      restoreFigmaTheme();
+      expect(document.getElementById("figma-style")?.textContent).toContain("--figma-color-bg");
     });
 
     it("puts back the Figma variables and theme class the document swap dropped", () => {

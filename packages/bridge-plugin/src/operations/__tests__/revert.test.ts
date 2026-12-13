@@ -258,6 +258,20 @@ describe("revert: what it cannot restore", () => {
     expect(node.height).toBe(100);
   });
 
+  it("restores a section's size through resizeWithoutConstraints (sections have no resize)", async () => {
+    const [node] = rects(1);
+    await run("resize_node", { node_ids: [node.id], width: 300, height: 50 });
+    const rwc = vi.fn((w: number, h: number) => {
+      node.width = w;
+      node.height = h;
+    });
+    (node as any).resize = undefined;
+    (node as any).resizeWithoutConstraints = rwc;
+    const out = await run("revert", {});
+    expect(out.restored).toBe(1);
+    expect(rwc).toHaveBeenCalledWith(100, 100);
+  });
+
   it("reaches a node on another page by loading that page, never all pages", async () => {
     const other = m.addPage("Other");
     const load = vi.spyOn(other, "loadAsync");

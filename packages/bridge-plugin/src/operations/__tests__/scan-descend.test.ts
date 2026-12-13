@@ -66,6 +66,35 @@ describe("scan ops include children of the targeted nodes", () => {
     expect(ctx.nodes.map((n) => n.id)).toEqual(["1:1"]);
   });
 
+  it("loads another page before reading inside a node on it", async () => {
+    let loaded = false;
+    const other: any = { id: "0:9", type: "PAGE", loadAsync: async () => (loaded = true) };
+    const far = node("5:1", [node("5:2")]);
+    far.parent = other;
+    const walk = far.findAll;
+    far.findAll = () => {
+      if (!loaded) throw new Error("The node has not been explicitly loaded");
+      return walk();
+    };
+    all["5:1"] = far;
+    const ctx = await createOperationContextAsync({ node_ids: ["5:1"] }, "selection", {
+      opName: "lint_styles",
+    });
+    expect(ctx.nodes.map((n) => n.id)).toEqual(["5:1", "5:2"]);
+  });
+
+  it("a node whose contents cannot be read is still checked itself", async () => {
+    const odd = node("6:1", [node("6:2")]);
+    odd.findAll = () => {
+      throw new Error("nope");
+    };
+    all["6:1"] = odd;
+    const ctx = await createOperationContextAsync({ node_ids: ["6:1"] }, "selection", {
+      opName: "lint_styles",
+    });
+    expect(ctx.nodes.map((n) => n.id)).toEqual(["6:1"]);
+  });
+
   it("write ops still act on exactly the given nodes", async () => {
     const ctx = await createOperationContextAsync({ node_ids: ["1:1"] }, "selection", {
       opName: "set_fills",
