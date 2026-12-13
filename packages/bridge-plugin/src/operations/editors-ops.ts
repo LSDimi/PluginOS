@@ -253,19 +253,30 @@ registerOperation({
       };
     }
     const ordered = boardOrder(stickies);
+    // Stickies that share a section or frame get the table in it, placed in
+    // that container's coordinates; otherwise it goes on their page.
+    const shared: any = ordered[0].parent;
+    const inContainer =
+      !!shared &&
+      shared.type !== "PAGE" &&
+      shared.type !== "INSTANCE" &&
+      typeof shared.appendChild === "function" &&
+      ordered.every((s: any) => s.parent === shared);
     let right = -Infinity;
     let top = Infinity;
     for (const s of ordered) {
-      const b = box(s);
+      const b = inContainer
+        ? { x: s.x ?? 0, y: s.y ?? 0, width: s.width ?? 0, height: s.height ?? 0 }
+        : box(s);
       right = Math.max(right, b.x + b.width);
       top = Math.min(top, b.y);
     }
 
     const table = figma.createTable(ordered.length + 1, columns.length);
     ctx.journal?.created(table.id, table);
-    const page = pageOf(ordered[0]);
-    if (page && table.parent !== page && typeof page.appendChild === "function") {
-      page.appendChild(table);
+    const container = inContainer ? shared : pageOf(ordered[0]);
+    if (container && table.parent !== container && typeof container.appendChild === "function") {
+      container.appendChild(table);
     }
     table.x = right + 100;
     table.y = top;

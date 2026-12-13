@@ -146,6 +146,20 @@ describe("board_to_table (FigJam)", () => {
     expect(r.journal_entry).toBeDefined();
   });
 
+  it("puts the table in the section that holds the stickies, beside them", async () => {
+    const section = m.addNode("SECTION", { x: 1000, y: 1000, width: 900, height: 600 });
+    const a = sticky("Idea A", "Ann", 0, 0);
+    const b = sticky("Idea B", "Bo", 300, 0);
+    section.appendChild(a);
+    section.appendChild(b);
+    const out = await dispatchRunOperation(msg("board_to_table", { node_ids: [a.id, b.id] }), env);
+    const table = m.nodes.get((out.result as any).tableId)!;
+    expect(table.parent).toBe(section);
+    // Section coordinates: right of the rightmost sticky (300 + 200) plus a gap.
+    expect(table.x).toBe(600);
+    expect(table.y).toBe(0);
+  });
+
   it("returns no_stickies when the scope holds none", async () => {
     const f = m.addNode("FRAME", {});
     const out = await dispatchRunOperation(msg("board_to_table", { node_ids: [f.id] }), env);
