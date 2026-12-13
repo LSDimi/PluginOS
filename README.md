@@ -59,13 +59,13 @@ Full steps for every client, with troubleshooting: [INSTALL.md](INSTALL.md). The
   "mcpServers": {
     "pluginos": {
       "command": "npx",
-      "args": ["-y", "pluginos@1.0.0-beta.4"]
+      "args": ["-y", "pluginos@1.0.0-beta.5"]
     }
   }
 }
 ```
 
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuNCJdfQ%3D%3D)
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuNSJdfQ%3D%3D)
 
 <!-- cursor-deeplink:end -->
 
@@ -85,7 +85,7 @@ Full steps for every client, with troubleshooting: [INSTALL.md](INSTALL.md). The
 If you installed PluginOS with Claude Code or Cursor, install the Figma plugin from the same version:
 
 ```bash
-npx -y pluginos@1.0.0-beta.4 install
+npx -y pluginos@1.0.0-beta.5 install
 ```
 
 Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
