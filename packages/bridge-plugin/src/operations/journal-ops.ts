@@ -185,7 +185,9 @@ async function restoreProp(figma: any, node: any, prop: string, before: Values):
   if (prop === "size") {
     const w = before.width !== undefined ? before.width : node.width;
     const h = before.height !== undefined ? before.height : node.height;
-    node.resize(w, h);
+    // Sections have only resizeWithoutConstraints.
+    if (typeof node.resize === "function") node.resize(w, h);
+    else node.resizeWithoutConstraints(w, h);
     return;
   }
   if (prop === "characters") await loadFonts(figma, node);

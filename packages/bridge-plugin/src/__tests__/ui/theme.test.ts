@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { applyTheme, attachThemeListener, detectInitialTheme } from "../../ui/theme";
+import {
+  applyTheme,
+  attachThemeListener,
+  detectInitialTheme,
+  detectInitialThemeWithSource,
+  restoreFigmaTheme,
+  themeFromColor,
+} from "../../ui/theme";
 
 describe("theme detection", () => {
   beforeEach(() => {
@@ -69,6 +76,60 @@ describe("theme detection", () => {
 
     it("falls back to matchMedia last", () => {
       expect(detectInitialTheme()).toBe("dark");
+    });
+
+    it("names where the theme came from", () => {
+      expect(detectInitialThemeWithSource()).toEqual({ theme: "dark", source: "matchMedia" });
+      win.__POS_FIGMA_THEME__ = "dark";
+      expect(detectInitialThemeWithSource()).toEqual({ theme: "dark", source: "bootloader" });
+    });
+  });
+
+  describe("themeFromColor", () => {
+    it("reads dark and light from hex and rgb colours", () => {
+      expect(themeFromColor("#2c2c2c")).toBe("dark");
+      expect(themeFromColor("#fff")).toBe("light");
+      expect(themeFromColor("rgb(255, 255, 255)")).toBe("light");
+      expect(themeFromColor(" rgba(30, 30, 30, 1) ")).toBe("dark");
+    });
+
+    it("returns undefined for an empty or unknown value", () => {
+      expect(themeFromColor("")).toBeUndefined();
+      expect(themeFromColor("var(--x)")).toBeUndefined();
+    });
+  });
+
+  describe("restoreFigmaTheme", () => {
+    const win = window as unknown as Record<string, unknown>;
+    afterEach(() => {
+      delete win.__POS_FIGMA_STYLES__;
+      delete win.__POS_FIGMA_CLASS__;
+      delete win.__POS_FIGMA_STYLE_IDS__;
+      document.documentElement.classList.remove("figma-dark", "figma-light");
+      document.querySelectorAll("style[data-pos-figma-theme]").forEach((el) => el.remove());
+    });
+
+    it("keeps the original style element's id, so Figma's theme updates still find it", () => {
+      win.__POS_FIGMA_STYLES__ = [":root { --figma-color-bg: #2c2c2c; }"];
+      win.__POS_FIGMA_STYLE_IDS__ = ["figma-style"];
+      restoreFigmaTheme();
+      expect(document.getElementById("figma-style")?.textContent).toContain("--figma-color-bg");
+    });
+
+    it("puts back the Figma variables and theme class the document swap dropped", () => {
+      win.__POS_FIGMA_STYLES__ = [":root { --figma-color-bg: #2c2c2c; }"];
+      win.__POS_FIGMA_CLASS__ = "figma-dark other";
+      restoreFigmaTheme();
+      const styles = document.querySelectorAll("style[data-pos-figma-theme]");
+      expect(styles.length).toBe(1);
+      expect(styles[0].textContent).toContain("--figma-color-bg");
+      expect(document.documentElement.classList.contains("figma-dark")).toBe(true);
+      expect(document.documentElement.classList.contains("other")).toBe(false);
+    });
+
+    it("does nothing without a capture", () => {
+      restoreFigmaTheme();
+      expect(document.querySelectorAll("style[data-pos-figma-theme]").length).toBe(0);
     });
   });
 });

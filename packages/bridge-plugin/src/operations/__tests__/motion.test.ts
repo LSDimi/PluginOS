@@ -499,6 +499,22 @@ describe("review fixes", () => {
     expect(r._file).toBeDefined();
   });
 
+  it("animation only on a child that Figma refuses: says to animate the frame itself", async () => {
+    const child = animated({
+      animationStyles: [{ type: "FIGMA", id: "a", name: "x", duration: 1, timelineOffset: 0 }],
+    });
+    const n = topFrame({
+      children: [child],
+      exportAsync: vi.fn(async () => {
+        throw new Error("Video export failed");
+      }),
+    });
+    const r = await run("export_motion", { node_id: n.id });
+    expect(r.error).toBe("not_animated");
+    expect(r.reason).toBe("Video export failed");
+    expect(r._hint).toMatch(/frame itself/);
+  });
+
   it("export_motion: reports progress and honours cancel", async () => {
     const n = topFrame({
       animationStyles: [{ type: "FIGMA", id: "a", name: "x", duration: 0.5, timelineOffset: 0 }],

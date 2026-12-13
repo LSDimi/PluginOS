@@ -1,5 +1,10 @@
 import { initAgentPicker } from "./ui/agent-picker";
-import { attachThemeListener, detectInitialTheme, applyTheme } from "./ui/theme";
+import {
+  attachThemeListener,
+  detectInitialThemeWithSource,
+  applyTheme,
+  restoreFigmaTheme,
+} from "./ui/theme";
 import { getLastPort, setLastPort } from "./ui/storage";
 import { ActivityLog, type LogEntry } from "./ui/activity-log";
 import { isCompatibleProtocol } from "./ui/version-check";
@@ -525,7 +530,11 @@ function attachPluginMessageListener(): void {
 }
 
 function bootstrap(): void {
-  applyTheme(detectInitialTheme());
+  restoreFigmaTheme();
+  const initial = detectInitialThemeWithSource();
+  applyTheme(initial.theme);
+  // Diagnostics: code.ts keeps the last report in clientStorage ("pos_ui_theme").
+  parent.postMessage({ pluginMessage: { type: "UI_THEME", ...initial } }, "*");
   attachThemeListener();
   attachPluginMessageListener();
   attachOutboundRelay();

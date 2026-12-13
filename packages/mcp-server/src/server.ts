@@ -112,9 +112,12 @@ export type ToolResult = {
   isError?: boolean;
 };
 
+/** Cap advice for list_operations: it takes no scope, only a category. */
+const LIST_NARROW = "Call list_operations without a category, then one category at a time.";
+
 /** A successful result: the object (capped at 48 KB) as structuredContent plus a compact JSON text mirror. */
-export function okResult(raw: Record<string, unknown>): ToolResult {
-  const obj = capResult(raw);
+export function okResult(raw: Record<string, unknown>, narrow?: string): ToolResult {
+  const obj = capResult(raw, undefined, narrow);
   return { content: [{ type: "text", text: JSON.stringify(obj) }], structuredContent: obj };
 }
 
@@ -300,7 +303,7 @@ function progressForwarder(extra: ProgressExtra): (p: BridgeProgress) => void {
 }
 
 /** The custom category: recipe ops (always) then saved recipes (at most RECIPE_LIST_MAX). */
-interface CustomOps {
+export interface CustomOps {
   entries: Record<string, unknown>[];
   /** Every custom op, recipes past the cap included. */
   total: number;
@@ -326,12 +329,11 @@ function customOps(): CustomOps {
  * plugin's `__list_operations` reply, keeping its other fields: appended for
  * "custom" and "all"; the category list always has `custom`.
  */
-function withCustomOps(
+export function withCustomOps(
   out: Record<string, unknown>,
   category: string | undefined,
   custom: CustomOps
 ): Record<string, unknown> {
-  const hint = custom.hint ? { _hint: custom.hint } : {};
   if (!category) {
     if (!Array.isArray(out.categories)) return out;
     const cats = out.categories as Array<Record<string, unknown>>;
@@ -351,11 +353,14 @@ function withCustomOps(
     const hasOps = Array.isArray(out.operations);
     const ops = hasOps ? (out.operations as unknown[]) : [];
     const pluginTotal = typeof out.total === "number" ? out.total : ops.length;
+    // Keep the plugin's hint (e.g. the compact "all" note) beside the recipe one.
+    const prior = hasOps && typeof out._hint === "string" ? out._hint : "";
+    const merged = [prior, custom.hint ?? ""].filter((h) => h !== "").join(" ");
     return {
       ...(hasOps ? out : {}),
       operations: [...ops, ...custom.entries],
       total: (hasOps ? pluginTotal : 0) + custom.total,
-      ...hint,
+      ...(merged ? { _hint: merged } : {}),
     };
   }
   if (out.error === "unknown_category" && Array.isArray(out.available)) {
@@ -597,6 +602,12 @@ export function createPluginOSServer(
             "Omit for the category list. Options: all, " +
               Object.keys(CATEGORY_DESCRIPTIONS).join(", ")
           ),
+        file: z
+          .string()
+          .optional()
+          .describe(
+            "File (id or name) whose editor's operations to list; not sticky. Default: this session's target, else the last used file."
+          ),
       },
       outputSchema: z.object({}).passthrough(),
       annotations: {
@@ -606,7 +617,15 @@ export function createPluginOSServer(
         openWorldHint: false,
       },
     },
-    async ({ category }): Promise<ToolResult> => {
+    async ({ category, file }): Promise<ToolResult> => {
+      // An explicit file picks which editor's catalogue to read (not sticky).
+      const named = typeof file === "string" && file !== "" ? file : undefined;
+      const namedHit = named ? matchFile(bridge.listFiles(), named) : null;
+      if (named && !namedHit) {
+        return errorResult(
+          `Error: no open file matches "${named}". Open files: ${describeFiles(bridge.listFiles())}.`
+        );
+      }
       const msg = createRunOperationMessage(
         "__list_operations",
         { category: category || null },
@@ -619,6 +638,7 @@ export function createPluginOSServer(
       // file the user touched last.
       const files = bridge.listFiles();
       const via =
+        namedHit ??
         files.find((f) => f.fileId === session.targetFileId) ??
         [...files].sort((a, b) => b.lastUserActivityAt - a.lastUserActivityAt)[0];
 
@@ -630,10 +650,16 @@ export function createPluginOSServer(
         if (result.success) {
           const out = result.result;
           if (out && typeof out === "object" && !Array.isArray(out)) {
-            return okResult(withCustomOps(out as Record<string, unknown>, category, custom));
+            return okResult(
+              withCustomOps(out as Record<string, unknown>, category, custom),
+              LIST_NARROW
+            );
           }
           const ops = Array.isArray(out) ? out : [];
-          return okResult(withCustomOps({ operations: ops, total: ops.length }, category, custom));
+          return okResult(
+            withCustomOps({ operations: ops, total: ops.length }, category, custom),
+            LIST_NARROW
+          );
         }
         if (category === "custom") return onlyCustom();
         return errorResult(`Error: ${result.error}`);

@@ -23,13 +23,50 @@ const CREATE_FRAME_TOUCHES = [
   "fills",
 ] as const;
 
+/** A node that can take children (not an instance's inside), or an error result. */
+async function resolveParent(
+  figma: PluginAPI,
+  id: unknown
+): Promise<{ parent: (BaseNode & ChildrenMixin) | null; error?: Record<string, unknown> }> {
+  if (typeof id !== "string" || id === "") return { parent: null };
+  const node: any = await figma.getNodeByIdAsync(id);
+  // Nothing can be added inside an instance (at any depth) or straight into a
+  // component set (it holds only variants).
+  let inInstance = false;
+  for (let cur = node; cur; cur = cur.parent) {
+    if (cur.type === "INSTANCE") inInstance = true;
+  }
+  if (
+    !node ||
+    typeof node.appendChild !== "function" ||
+    inInstance ||
+    node.type === "COMPONENT_SET" ||
+    node.type === "DOCUMENT"
+  ) {
+    return {
+      parent: null,
+      error: {
+        error: "invalid_parent",
+        _hint: `parent_id ${id} is not a page, section, frame, group or component that can hold children (not an instance or anything inside one, a component set or the document).`,
+      },
+    };
+  }
+  return { parent: node };
+}
+
+const PARENT_ID_PARAM = {
+  type: "string",
+  required: false,
+  description: "Container to put the new node in (page, section, frame, component)",
+} as const;
+
 registerOperation({
   manifest: {
     name: "create_frame",
     kind: "write" as const,
     touches: CREATE_FRAME_TOUCHES,
     description:
-      "Create a new frame on the current page with specified dimensions, position, and optional auto-layout.",
+      "Create a new frame on the current page, or inside parent_id, with specified dimensions, position, and optional auto-layout.",
     category: "components" as const,
     params: {
       name: { type: "string", required: true, description: "Frame name" },
@@ -53,8 +90,9 @@ registerOperation({
         required: false,
         description: "Hex color for fill, e.g. '#FF0000'",
       },
+      parent_id: PARENT_ID_PARAM,
     },
-    returns: "{ nodeId, name, summary }",
+    returns: "{ nodeId, name, summary } or { error: 'invalid_parent', _hint }",
   },
   // One new frame on the current page: never bulk.
   async plan(ctx: OperationContext) {
@@ -67,6 +105,8 @@ registerOperation({
   },
   async execute(ctx: OperationContext) {
     var { params, figma, hexToRgb, journal } = ctx;
+    var target = await resolveParent(figma, params.parent_id);
+    if (target.error) return target.error;
     var frame = figma.createFrame();
     if (journal) {
       journal.created(frame.id, frame);
@@ -103,7 +143,7 @@ registerOperation({
       frame.fills = [{ type: "SOLID", color: { r: r, g: g, b: b } }];
     }
 
-    figma.currentPage.appendChild(frame);
+    (target.parent ?? figma.currentPage).appendChild(frame);
     return {
       nodeId: frame.id,
       name: frame.name,
@@ -464,13 +504,15 @@ registerOperation({
     name: "clone_node",
     kind: "write" as const,
     touches: ["create", "x", "y", "name"] as const,
-    description: "Clone a node and optionally reposition the copy.",
+    description:
+      "Clone a node and optionally reposition the copy. The copy goes right after the source in the same parent, or into parent_id.",
     category: "components" as const,
     params: {
       node_id: { type: "string", required: true, description: "Node ID to clone" },
       x: { type: "number", required: false, description: "X position of clone" },
       y: { type: "number", required: false, description: "Y position of clone" },
       new_name: { type: "string", required: false, description: "Name for the clone" },
+      parent_id: PARENT_ID_PARAM,
     },
     returns: "{ cloneId, cloneName, summary }",
   },
@@ -485,6 +527,8 @@ registerOperation({
     if (!node || node.type === "DOCUMENT" || node.type === "PAGE") {
       return { cloneId: null, cloneName: null, summary: "Node not found or not cloneable." };
     }
+    var target = await resolveParent(figma, params.parent_id);
+    if (target.error) return target.error;
     var clone = (node as FrameNode).clone();
     if (ctx.journal) {
       // The copy's descendants are recorded so revert can remove them with it.
@@ -492,6 +536,20 @@ registerOperation({
       ctx.journal.before(clone, "x");
       ctx.journal.before(clone, "y");
       ctx.journal.before(clone, "name");
+    }
+    // Figma puts a clone on the current page: move it next to its source
+    // (like duplicating in Figma), or into parent_id.
+    if (target.parent) {
+      target.parent.appendChild(clone);
+    } else {
+      var srcParent: any = node.parent;
+      try {
+        if (srcParent && typeof srcParent.insertChild === "function") {
+          srcParent.insertChild(srcParent.children.indexOf(node) + 1, clone);
+        }
+      } catch {
+        // A parent that refuses children (inside an instance): the copy stays on the current page.
+      }
     }
     if (params.x !== undefined) clone.x = params.x as number;
     if (params.y !== undefined) clone.y = params.y as number;

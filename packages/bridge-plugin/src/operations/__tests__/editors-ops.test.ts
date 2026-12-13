@@ -116,6 +116,8 @@ function installCreateTable() {
     return m.addNode("TABLE", {
       numRows: rows,
       numColumns: cols,
+      width: cols * 192,
+      height: rows * 80,
       cellAt: (r: number, c: number) => cells[r][c],
     });
   };
@@ -144,6 +146,34 @@ describe("board_to_table (FigJam)", () => {
     // Placed to the right of the stickies.
     expect(table.x).toBeGreaterThan(500);
     expect(r.journal_entry).toBeDefined();
+  });
+
+  it("puts the table in the section that holds the stickies, beside them", async () => {
+    const section = m.addNode("SECTION", { x: 1000, y: 1000, width: 900, height: 600 });
+    const a = sticky("Idea A", "Ann", 0, 0);
+    const b = sticky("Idea B", "Bo", 300, 0);
+    section.appendChild(a);
+    section.appendChild(b);
+    const out = await dispatchRunOperation(msg("board_to_table", { node_ids: [a.id, b.id] }), env);
+    const table = m.nodes.get((out.result as any).tableId)!;
+    expect(table.parent).toBe(section);
+    // Section coordinates: right of the rightmost sticky (300 + 200) plus a gap.
+    expect(table.x).toBe(600);
+    expect(table.y).toBe(0);
+  });
+
+  it("grows the section to hold the table", async () => {
+    const section = m.addNode("SECTION", { x: 0, y: 0, width: 560, height: 560 });
+    section.resizeWithoutConstraints = (w: number, h: number) => {
+      section.width = w;
+      section.height = h;
+    };
+    const a = sticky("Idea A", "Ann", 20, 20);
+    section.appendChild(a);
+    const out = await dispatchRunOperation(msg("board_to_table", { node_ids: [a.id] }), env);
+    const table = m.nodes.get((out.result as any).tableId)!;
+    expect(table.parent).toBe(section);
+    expect(section.width).toBeGreaterThanOrEqual(table.x + (table.width as number));
   });
 
   it("returns no_stickies when the scope holds none", async () => {
@@ -291,6 +321,11 @@ describe("buzz_bulk_fill (Buzz)", () => {
     expect(texts(r.created[1])).toEqual([
       ["Title", "Two"],
       ["Body", "Second"],
+    ]);
+    // Copies are numbered, so they can be told apart.
+    expect(r.created.map((id: string) => m.nodes.get(id)!.name)).toEqual([
+      `${tpl.name} · 1`,
+      `${tpl.name} · 2`,
     ]);
     // The template is untouched.
     expect(tpl.children!.map((c) => c.characters)).toEqual(["T", "B"]);

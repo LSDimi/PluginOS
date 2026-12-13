@@ -13,7 +13,10 @@ function makeFigma(editorPreferences: unknown) {
     currentPage: { selection: [], name: "p" },
     editorPreferences,
     mixed: Symbol("mixed"),
-    clientStorage: { getAsync: async () => undefined, setAsync: async () => {} },
+    clientStorage: {
+      getAsync: async () => undefined,
+      setAsync: vi.fn(async () => {}),
+    },
     fileKey: "k",
     command: "",
   };
@@ -47,5 +50,17 @@ describe("code.ts sendTheme", () => {
     const { posted } = makeFigma({ theme: "dark" });
     await import("../code");
     expect(themeMsgs(posted)).toEqual([{ type: "THEME_CHANGE", theme: "dark" }]);
+  });
+
+  it("stores the UI's theme report in clientStorage for diagnostics", async () => {
+    const { figma } = makeFigma(undefined);
+    await import("../code");
+    const onmessage = (figma.ui as unknown as { onmessage: (m: unknown) => Promise<void> })
+      .onmessage;
+    await onmessage({ type: "UI_THEME", theme: "dark", source: "bootloader", extra: 1 });
+    expect(figma.clientStorage.setAsync).toHaveBeenCalledWith(
+      "pos_ui_theme",
+      expect.objectContaining({ theme: "dark", source: "bootloader" })
+    );
   });
 });

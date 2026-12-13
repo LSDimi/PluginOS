@@ -21,6 +21,29 @@ describe("checkDetached", () => {
     });
     expect(checkDetached(nodes[0], names)).toEqual([]);
   });
+
+  it("uses Figma's detachedInfo when present, whatever the frame is called", () => {
+    const names = new Set<string>(["Card"]);
+    const renamed = {
+      id: "f",
+      name: "My renamed card",
+      type: "FRAME",
+      parent: { name: "Page" },
+      detachedInfo: { type: "local", componentId: "3:1" },
+    } as any;
+    expect(checkDetached(renamed, names)[0]).toMatchObject({
+      check: "detached",
+      meta: { parentName: "Page", detachedFrom: "3:1", source: "detachedInfo" },
+    });
+    const lib = { ...renamed, detachedInfo: { type: "library", componentKey: "abc" } };
+    expect(checkDetached(lib, names)[0].meta).toMatchObject({ detachedFrom: "abc" });
+  });
+
+  it("detachedInfo null means not detached, even with an instance's name", () => {
+    const names = new Set<string>(["Card"]);
+    const plain = { id: "f", name: "Card", type: "FRAME", detachedInfo: null } as any;
+    expect(checkDetached(plain, names)).toEqual([]);
+  });
 });
 
 describe("checkNaming", () => {

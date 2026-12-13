@@ -843,6 +843,16 @@ registerOperation({
             "Figma found no animation to export. Add one with apply_animation_style or set_keyframes.",
         };
       }
+      if (!isAnimated(info) && /video export failed/i.test(errorMessage(err))) {
+        // Live Figma: a frame whose only animation sits on its children can fail
+        // to export; animating the frame itself fixes it.
+        return {
+          error: "not_animated",
+          reason: errorMessage(err),
+          _hint:
+            "Figma could not export this frame: its animation is only on child layers. Add an animation to the frame itself (apply_animation_style on node_id), then export again.",
+        };
+      }
       return {
         error: "export_failed",
         reason: errorMessage(err),

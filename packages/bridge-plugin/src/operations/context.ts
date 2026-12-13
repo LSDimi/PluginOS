@@ -34,6 +34,40 @@ export const GUARDED_OPS = new Set<string>([
   "export_annotations",
 ]);
 
+/**
+ * Each node followed by every node inside it, each id once. Scan ops given a
+ * selection or node_ids check what is inside the targets, not just the
+ * targets themselves (a selected frame is audited with its contents).
+ */
+export function withDescendants(nodes: readonly SceneNode[]): SceneNode[] {
+  const seen = new Set<string>();
+  const out: SceneNode[] = [];
+  const add = (n: SceneNode) => {
+    if (seen.has(n.id)) return;
+    seen.add(n.id);
+    out.push(n);
+  };
+  for (const n of nodes) {
+    add(n);
+    const fa = (n as unknown as { findAll?: () => SceneNode[] }).findAll;
+    if (typeof fa !== "function") continue;
+    let inside: SceneNode[] = [];
+    try {
+      inside = fa.call(n);
+    } catch {
+      // Contents that cannot be read (e.g. a page not loaded): the node alone.
+    }
+    for (const d of inside) add(d);
+  }
+  return out;
+}
+
+/**
+ * Read ops that look inside their targets: a selection or node_ids also
+ * covers every node inside them. Other ops get exactly the targets.
+ */
+export const DESCEND_OPS = new Set<string>([...GUARDED_OPS, "list_fonts", "extract_palette"]);
+
 export interface OperationContext {
   /** Scope-resolved nodes — already computed by the dispatcher */
   readonly nodes: readonly SceneNode[];
@@ -86,6 +120,8 @@ export interface CreateOperationContextOptions {
   preResolvedNodes?: readonly SceneNode[];
   /** `node_ids` that could not be resolved (from resolveNodeIds). */
   missing?: string[];
+  /** preResolvedNodes came from `node_ids` (scan ops add their descendants). */
+  fromNodeIds?: boolean;
   /** The calling MCP session. */
   session?: SessionContext;
   /** Journal recorder for write ops. */
@@ -152,9 +188,15 @@ export function createOperationContext(
 
   // Page-targeted scans arrive with nodes already resolved; skip the
   // selection/currentPage guards but still enforce the massive-scan cap.
+  const descend = !!options?.opName && DESCEND_OPS.has(options.opName);
   if (options?.preResolvedNodes) {
-    _nodes = options.preResolvedNodes;
+    _nodes =
+      descend && options.fromNodeIds
+        ? withDescendants(options.preResolvedNodes)
+        : options.preResolvedNodes;
+    // node_ids are an explicit target: only a page scan asks to confirm.
     if (
+      !options.fromNodeIds &&
       options.opName &&
       GUARDED_OPS.has(options.opName) &&
       params.confirm !== true &&
@@ -210,8 +252,12 @@ export function createOperationContext(
   return {
     get nodes(): readonly SceneNode[] {
       if (_nodes === null) {
-        _nodes =
-          scope === "selection" ? figmaApi.currentPage.selection : figmaApi.currentPage.findAll();
+        if (scope === "selection") {
+          const sel = figmaApi.currentPage.selection;
+          _nodes = descend ? withDescendants(sel) : sel;
+        } else {
+          _nodes = figmaApi.currentPage.findAll();
+        }
       }
       return _nodes;
     },
@@ -264,10 +310,30 @@ export async function createOperationContextAsync(
   }
   const byId = await resolveNodeIds(params, figmaApi);
   if (!byId) return createOperationContext(params, defaultScope, options);
+  // Reading inside a node on another page needs that page loaded
+  // (dynamic-page access); never figma.loadAllPagesAsync.
+  if (options?.opName && DESCEND_OPS.has(options.opName)) {
+    const pages = new Set<any>();
+    for (const n of byId.nodes) {
+      let cur: any = n.parent;
+      while (cur && cur.type !== "PAGE") cur = cur.parent;
+      if (cur && cur !== figmaApi.currentPage) pages.add(cur);
+    }
+    for (const page of pages) {
+      if (typeof page.loadAsync === "function") {
+        try {
+          await page.loadAsync();
+        } catch {
+          // withDescendants falls back to the node alone.
+        }
+      }
+    }
+  }
   return createOperationContext(params, defaultScope, {
     ...options,
     preResolvedNodes: byId.nodes,
     missing: byId.missing,
+    fromNodeIds: true,
   });
 }
 

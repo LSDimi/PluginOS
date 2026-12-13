@@ -205,7 +205,7 @@ registerOperation({
     name: "board_to_table",
     editors: ["figjam"],
     kind: "write" as const,
-    touches: ["create"] as const,
+    touches: ["create", "width", "height"] as const,
     description:
       "Turn FigJam stickies into a table: a header row plus one row per sticky (top-to-bottom, left-to-right), placed to the right of the stickies. The stickies are not changed.",
     category: "data" as const,
@@ -253,19 +253,30 @@ registerOperation({
       };
     }
     const ordered = boardOrder(stickies);
+    // Stickies that share a section get the table in it, placed in the
+    // section's coordinates; otherwise it goes on their page.
+    const shared: any = ordered[0].parent;
+    // Only a section: a frame may clip the table or lay it out by auto-layout.
+    const inContainer =
+      !!shared &&
+      shared.type === "SECTION" &&
+      typeof shared.appendChild === "function" &&
+      ordered.every((s: any) => s.parent === shared);
     let right = -Infinity;
     let top = Infinity;
     for (const s of ordered) {
-      const b = box(s);
+      const b = inContainer
+        ? { x: s.x ?? 0, y: s.y ?? 0, width: s.width ?? 0, height: s.height ?? 0 }
+        : box(s);
       right = Math.max(right, b.x + b.width);
       top = Math.min(top, b.y);
     }
 
     const table = figma.createTable(ordered.length + 1, columns.length);
     ctx.journal?.created(table.id, table);
-    const page = pageOf(ordered[0]);
-    if (page && table.parent !== page && typeof page.appendChild === "function") {
-      page.appendChild(table);
+    const container = inContainer ? shared : pageOf(ordered[0]);
+    if (container && table.parent !== container && typeof container.appendChild === "function") {
+      container.appendChild(table);
     }
     table.x = right + 100;
     table.y = top;
@@ -284,6 +295,23 @@ registerOperation({
     for (let r = 0; r < ordered.length; r++) {
       for (let c = 0; c < columns.length; c++) {
         await fill(r + 1, c, stickyCell(ordered[r], columns[c]));
+      }
+    }
+    // A section does not grow by itself: make room for the table in it.
+    if (
+      inContainer &&
+      shared.type === "SECTION" &&
+      typeof shared.resizeWithoutConstraints === "function"
+    ) {
+      const needW = table.x + (table.width ?? 0) + 40;
+      const needH = table.y + (table.height ?? 0) + 40;
+      if (needW > shared.width || needH > shared.height) {
+        ctx.journal?.before(shared, "width");
+        ctx.journal?.before(shared, "height");
+        shared.resizeWithoutConstraints(
+          Math.max(shared.width, needW),
+          Math.max(shared.height, needH)
+        );
       }
     }
     figma.commitUndo();
@@ -365,7 +393,7 @@ registerOperation({
     kind: "write" as const,
     touches: ["create", "characters"] as const,
     description:
-      "Make one copy of a Buzz template per row and fill its text layers by name. The template is not changed.",
+      'Make one copy of a Buzz template per row and fill its text layers by name. Copies are named "<template> · <row number>". The template is not changed.',
     category: "content" as const,
     params: {
       template_id: {
@@ -436,6 +464,11 @@ registerOperation({
       const row = parsed.rows[i];
       const copy = duplicate(figma, template, i);
       ctx.journal?.created(copy.id, copy);
+      try {
+        copy.name = `${template.name} · ${i + 1}`;
+      } catch {
+        // A copy that cannot be renamed keeps the template's name.
+      }
       created.push(copy.id);
       const fields: any[] = figma.buzz.getTextContent(copy);
       for (const key of Object.keys(row)) {

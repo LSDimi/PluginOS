@@ -22,6 +22,14 @@ describe("capResult", () => {
     );
   });
 
+  it("uses the caller's narrowing advice when given", () => {
+    const out = capResult({ operations: items(5000) }, RESULT_CAP_BYTES, "Pass one category.") as {
+      _hint: string;
+    };
+    expect(out._hint).toMatch(/operations shows \d+ of 5000\. Pass one category\.$/);
+    expect(out._hint).not.toContain("node_ids");
+  });
+
   it("shrinks nested arrays and names the largest path", () => {
     const out = capResult({ findings: { color: items(3000), spacing: items(2999) } }) as {
       findings: { color: unknown[]; spacing: unknown[] };
@@ -90,5 +98,17 @@ describe("okResult applies the cap", () => {
     );
     expect(r.structuredContent?.truncated).toBe(true);
     expect(JSON.parse((r.content[0] as { text: string }).text)).toEqual(r.structuredContent);
+  });
+});
+
+describe("withCustomOps", () => {
+  it("keeps the plugin's hint next to the recipe hint", async () => {
+    const { withCustomOps } = await import("../server.js");
+    const out = withCustomOps(
+      { operations: [{ name: "a" }], total: 1, _hint: "Compact list." },
+      "all",
+      { entries: [], total: 0, hint: "Showing 50 of 60 recipes." }
+    );
+    expect(out._hint).toBe("Compact list. Showing 50 of 60 recipes.");
   });
 });
