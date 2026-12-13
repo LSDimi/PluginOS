@@ -1,0 +1,82 @@
+[
+  {
+    "id": "smoke_overview",
+    "title": "Map the smoke file",
+    "file": "PluginOS smoke",
+    "calls": [{ "tool": "run_operation", "args": { "name": "overview", "file": "PluginOS smoke" } }]
+  },
+  {
+    "id": "motion_audit",
+    "title": "Audit animations on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "audit_motion",
+          "file": "PluginOS smoke",
+          "params": { "scope": "page", "confirm": true }
+        }
+      }
+    ]
+  },
+  {
+    "id": "stroke_audit",
+    "title": "Audit strokes and brushes on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "audit_strokes",
+          "file": "PluginOS smoke",
+          "params": { "scope": "page", "confirm": true }
+        }
+      }
+    ]
+  },
+  {
+    "id": "grid_audit",
+    "title": "Find grid layouts and grid candidates",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "audit_grid_layouts",
+          "file": "PluginOS smoke",
+          "params": { "scope": "page", "confirm": true }
+        }
+      }
+    ]
+  },
+  {
+    "id": "slot_audit",
+    "title": "List component slots",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "audit_slots",
+          "file": "PluginOS smoke",
+          "params": { "scope": "page", "confirm": true }
+        }
+      }
+    ]
+  },
+  {
+    "id": "figjam_overview",
+    "title": "Map a FigJam board",
+    "file": "Smoke - Figjam",
+    "calls": [{ "tool": "run_operation", "args": { "name": "overview", "file": "Smoke - Figjam" } }]
+  },
+  {
+    "id": "deck_audit",
+    "title": "Audit a Slides deck",
+    "file": "Smoke - Slides",
+    "calls": [
+      { "tool": "run_operation", "args": { "name": "audit_deck", "file": "Smoke - Slides" } }
+    ]
+  }
+]

@@ -1,0 +1,233 @@
+{
+  "at": "2026-12-13T02:52:05.899Z",
+  "command": "npx -y pluginos@next",
+  "connectMs": 366,
+  "fixedCost": {
+    "instructionsChars": 2499,
+    "toolsChars": 7224,
+    "tokensEst": 2431,
+    "tools": 6
+  },
+  "results": [
+    {
+      "id": "discover",
+      "title": "Discover what PluginOS can do (categories, then one category)",
+      "file": null,
+      "calls": [
+        {
+          "tool": "list_operations",
+          "op": null,
+          "wallMs": 97,
+          "pluginMs": null,
+          "chars": 836,
+          "tokensEst": 209,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "list_operations",
+          "op": null,
+          "wallMs": 3,
+          "pluginMs": null,
+          "chars": 745,
+          "tokensEst": 186,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 2,
+        "wallMs": 100,
+        "chars": 1581,
+        "tokensEst": 395,
+        "images": 0
+      }
+    },
+    {
+      "id": "map_file",
+      "title": "Map an unfamiliar file",
+      "file": "REAL_FILE",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "overview",
+          "wallMs": 12,
+          "pluginMs": 9,
+          "chars": 661,
+          "tokensEst": 165,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 12,
+        "chars": 661,
+        "tokensEst": 165,
+        "images": 0
+      }
+    },
+    {
+      "id": "lint_page",
+      "title": "Find hard-coded styles on a 1,062-node page",
+      "file": "REAL_FILE",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "lint_styles",
+          "wallMs": 91,
+          "pluginMs": 85,
+          "chars": 23565,
+          "tokensEst": 5891,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 91,
+        "chars": 23565,
+        "tokensEst": 5891,
+        "images": 0
+      }
+    },
+    {
+      "id": "contrast_page",
+      "title": "Check text contrast on the whole page",
+      "file": "REAL_FILE",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "check_contrast",
+          "wallMs": 39,
+          "pluginMs": 33,
+          "chars": 24972,
+          "tokensEst": 6243,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 39,
+        "chars": 24972,
+        "tokensEst": 6243,
+        "images": 0
+      }
+    },
+    {
+      "id": "detached_page",
+      "title": "Find detached instances on the page",
+      "file": "REAL_FILE",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "lint_detached",
+          "wallMs": 13,
+          "pluginMs": 10,
+          "chars": 134,
+          "tokensEst": 34,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 13,
+        "chars": 134,
+        "tokensEst": 34,
+        "images": 0
+      }
+    },
+    {
+      "id": "variables",
+      "title": "List the file's variables",
+      "file": "REAL_FILE",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "list_variables",
+          "wallMs": 15,
+          "pluginMs": 0,
+          "chars": 151,
+          "tokensEst": 38,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 15,
+        "chars": 151,
+        "tokensEst": 38,
+        "images": 0
+      }
+    },
+    {
+      "id": "screenshot_section",
+      "title": "Look at one section (PNG, 800 px)",
+      "file": "REAL_FILE",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "screenshot",
+          "wallMs": 29,
+          "pluginMs": 20,
+          "chars": 138,
+          "tokensEst": 35,
+          "images": 1,
+          "imageBytes": 45528,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 29,
+        "chars": 138,
+        "tokensEst": 35,
+        "images": 1
+      }
+    },
+    {
+      "id": "custom_read",
+      "title": "Custom question via execute_figma (text layers per section)",
+      "file": "REAL_FILE",
+      "calls": [
+        {
+          "tool": "execute_figma",
+          "op": null,
+          "wallMs": 18,
+          "pluginMs": 16,
+          "chars": 888,
+          "tokensEst": 222,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 18,
+        "chars": 888,
+        "tokensEst": 222,
+        "images": 0
+      }
+    }
+  ]
+}
