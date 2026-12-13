@@ -116,6 +116,8 @@ function installCreateTable() {
     return m.addNode("TABLE", {
       numRows: rows,
       numColumns: cols,
+      width: cols * 192,
+      height: rows * 80,
       cellAt: (r: number, c: number) => cells[r][c],
     });
   };
@@ -158,6 +160,20 @@ describe("board_to_table (FigJam)", () => {
     // Section coordinates: right of the rightmost sticky (300 + 200) plus a gap.
     expect(table.x).toBe(600);
     expect(table.y).toBe(0);
+  });
+
+  it("grows the section to hold the table", async () => {
+    const section = m.addNode("SECTION", { x: 0, y: 0, width: 560, height: 560 });
+    section.resizeWithoutConstraints = (w: number, h: number) => {
+      section.width = w;
+      section.height = h;
+    };
+    const a = sticky("Idea A", "Ann", 20, 20);
+    section.appendChild(a);
+    const out = await dispatchRunOperation(msg("board_to_table", { node_ids: [a.id] }), env);
+    const table = m.nodes.get((out.result as any).tableId)!;
+    expect(table.parent).toBe(section);
+    expect(section.width).toBeGreaterThanOrEqual(table.x + (table.width as number));
   });
 
   it("returns no_stickies when the scope holds none", async () => {

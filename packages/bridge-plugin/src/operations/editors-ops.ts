@@ -205,7 +205,7 @@ registerOperation({
     name: "board_to_table",
     editors: ["figjam"],
     kind: "write" as const,
-    touches: ["create"] as const,
+    touches: ["create", "width", "height"] as const,
     description:
       "Turn FigJam stickies into a table: a header row plus one row per sticky (top-to-bottom, left-to-right), placed to the right of the stickies. The stickies are not changed.",
     category: "data" as const,
@@ -295,6 +295,23 @@ registerOperation({
     for (let r = 0; r < ordered.length; r++) {
       for (let c = 0; c < columns.length; c++) {
         await fill(r + 1, c, stickyCell(ordered[r], columns[c]));
+      }
+    }
+    // A section does not grow by itself: make room for the table in it.
+    if (
+      inContainer &&
+      shared.type === "SECTION" &&
+      typeof shared.resizeWithoutConstraints === "function"
+    ) {
+      const needW = table.x + (table.width ?? 0) + 40;
+      const needH = table.y + (table.height ?? 0) + 40;
+      if (needW > shared.width || needH > shared.height) {
+        ctx.journal?.before(shared, "width");
+        ctx.journal?.before(shared, "height");
+        shared.resizeWithoutConstraints(
+          Math.max(shared.width, needW),
+          Math.max(shared.height, needH)
+        );
       }
     }
     figma.commitUndo();
