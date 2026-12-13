@@ -11,10 +11,10 @@
       .brand-icon svg { width: 22px; height: 22px; display: block; }
       .pill { font-size: 11px; padding: 3px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
       .pill[data-state="disconnected"] { background: var(--po-btn-secondary-bg); color: var(--po-text-sub); }
-      .pill[data-state="connecting"] { background: var(--po-warn-soft); color: var(--po-warn-text); }
-      .pill[data-state="connected"] { background: var(--po-success-soft); color: var(--po-success-text); }
-      .pill[data-state="running"] { background: var(--po-running-soft); color: var(--po-running-text); }
-      .pill[data-state="mismatch"] { background: var(--po-error-soft); color: var(--po-error-text); }
+      .pill[data-state="connecting"] { background: var(--po-pill-warn-bg); color: var(--po-pill-warn-fg); }
+      .pill[data-state="connected"] { background: var(--po-pill-success-bg); color: var(--po-pill-success-fg); }
+      .pill[data-state="running"] { background: var(--po-pill-running-bg); color: var(--po-pill-running-fg); }
+      .pill[data-state="mismatch"] { background: var(--po-pill-error-bg); color: var(--po-pill-error-fg); }
       .dot { width: 6px; height: 6px; border-radius: 50%; }
       .pill[data-state="disconnected"] .dot { background: var(--po-text-muted); }
       .pill[data-state="connecting"] .dot { background: #f59e0b; animation: pulse 1.4s ease-in-out infinite; }
@@ -45,7 +45,7 @@
       .step-action { display: flex; align-items: center; gap: 8px; }
       .code { flex: 1; font-family: var(--po-font-mono); font-size: 11px; padding: 6px 10px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--po-code-bg); border: 1px solid var(--po-border); color: var(--po-text); }
       .btn-icon { border-radius: 6px; padding: 5px 9px; font-size: 11px; cursor: pointer; background: var(--po-surface); border: 1px solid var(--po-border); color: var(--po-text); }
-      .btn-icon.copied { background: var(--po-success-soft); color: var(--po-success-text); }
+      .btn-icon.copied { background: var(--po-pill-success-bg); color: var(--po-pill-success-fg); }
       .btn-primary { border: none; border-radius: 6px; padding: 8px 12px; font-size: 12px; font-weight: 500; cursor: pointer; width: 100%; background: var(--po-btn-primary-bg); color: var(--po-btn-primary-fg); }
       .btn-secondary { border-radius: 6px; padding: 8px 12px; font-size: 12px; font-weight: 500; cursor: pointer; width: 100%; background: var(--po-btn-secondary-bg); color: var(--po-btn-secondary-fg); border: 1px solid var(--po-border); }
       .divider { height: 1px; margin: 14px 0; background: var(--po-border); }
