@@ -13,6 +13,9 @@ For Dimi. Stable 1.0.0 is your call: nothing below the "Your go" line runs witho
 - [ ] Counts are the same everywhere: README, `dxt/manifest.json` description, `docs/launch/listings.md`, release notes, LinkedIn draft `[N]`.
 - [ ] `npx pluginos doctor` on a clean machine profile reports no stale pins and no legacy servers.
 - [ ] `/visual-verify` on the README and the plugin panel (light and dark): links return 200, nothing overflows.
+- [ ] **Onboarding gate (Dimi, 2026-12-13).** Assume the Figma Community listing may be rejected, so installing by hand must be quick: the bridge plugin plus the MCP config in a few clicks or one command, a short guide with screenshots, and `doctor` to confirm it works. Test it end to end on a clean machine or user account, timed, before the tag.
+- [ ] Live suite (`docs/testing/live-suite.md`) re-run on the release build: no fails, issues 1–4 fixed or deferred with a reason.
+- [ ] Benchmarks (`docs/testing/benchmarks.md`) re-run on the release build; official Figma MCP column filled in.
 
 ## Your go (Dimi)
 

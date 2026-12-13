@@ -1,0 +1,195 @@
+{
+  "at": "2026-12-13T02:52:47.768Z",
+  "command": "npx -y pluginos@next",
+  "connectMs": 391,
+  "fixedCost": {
+    "instructionsChars": 2499,
+    "toolsChars": 7224,
+    "tokensEst": 2431,
+    "tools": 6
+  },
+  "results": [
+    {
+      "id": "smoke_overview",
+      "title": "Map the smoke file",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "overview",
+          "wallMs": 11,
+          "pluginMs": 4,
+          "chars": 455,
+          "tokensEst": 114,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 11,
+        "chars": 455,
+        "tokensEst": 114,
+        "images": 0
+      }
+    },
+    {
+      "id": "motion_audit",
+      "title": "Audit animations on the page",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_motion",
+          "wallMs": 48,
+          "pluginMs": 44,
+          "chars": 2033,
+          "tokensEst": 508,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 48,
+        "chars": 2033,
+        "tokensEst": 508,
+        "images": 0
+      }
+    },
+    {
+      "id": "stroke_audit",
+      "title": "Audit strokes and brushes on the page",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_strokes",
+          "wallMs": 17,
+          "pluginMs": 13,
+          "chars": 1360,
+          "tokensEst": 340,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 17,
+        "chars": 1360,
+        "tokensEst": 340,
+        "images": 0
+      }
+    },
+    {
+      "id": "grid_audit",
+      "title": "Find grid layouts and grid candidates",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_grid_layouts",
+          "wallMs": 16,
+          "pluginMs": 13,
+          "chars": 525,
+          "tokensEst": 131,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 16,
+        "chars": 525,
+        "tokensEst": 131,
+        "images": 0
+      }
+    },
+    {
+      "id": "slot_audit",
+      "title": "List component slots",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_slots",
+          "wallMs": 7,
+          "pluginMs": 4,
+          "chars": 623,
+          "tokensEst": 156,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 7,
+        "chars": 623,
+        "tokensEst": 156,
+        "images": 0
+      }
+    },
+    {
+      "id": "figjam_overview",
+      "title": "Map a FigJam board",
+      "file": "Smoke - Figjam",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "overview",
+          "wallMs": 3,
+          "pluginMs": 0,
+          "chars": 291,
+          "tokensEst": 73,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 3,
+        "chars": 291,
+        "tokensEst": 73,
+        "images": 0
+      }
+    },
+    {
+      "id": "deck_audit",
+      "title": "Audit a Slides deck",
+      "file": "Smoke - Slides",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_deck",
+          "wallMs": 4,
+          "pluginMs": 1,
+          "chars": 1274,
+          "tokensEst": 319,
+          "images": 0,
+          "imageBytes": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 4,
+        "chars": 1274,
+        "tokensEst": 319,
+        "images": 0
+      }
+    }
+  ]
+}

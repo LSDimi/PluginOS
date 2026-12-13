@@ -1,0 +1,95 @@
+[
+  {
+    "id": "discover",
+    "title": "Discover what PluginOS can do (categories, then one category)",
+    "calls": [
+      { "tool": "list_operations", "args": {} },
+      { "tool": "list_operations", "args": { "category": "lint" } }
+    ]
+  },
+  {
+    "id": "map_file",
+    "title": "Map an unfamiliar file",
+    "file": "REAL_FILE",
+    "calls": [{ "tool": "run_operation", "args": { "name": "overview", "file": "REAL_FILE" } }]
+  },
+  {
+    "id": "lint_page",
+    "title": "Find hard-coded styles on a 1,062-node page",
+    "file": "REAL_FILE",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "lint_styles",
+          "file": "REAL_FILE",
+          "params": { "scope": "page", "confirm": true }
+        }
+      }
+    ]
+  },
+  {
+    "id": "contrast_page",
+    "title": "Check text contrast on the whole page",
+    "file": "REAL_FILE",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "check_contrast",
+          "file": "REAL_FILE",
+          "params": { "scope": "page", "confirm": true }
+        }
+      }
+    ]
+  },
+  {
+    "id": "detached_page",
+    "title": "Find detached instances on the page",
+    "file": "REAL_FILE",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "lint_detached",
+          "file": "REAL_FILE",
+          "params": { "scope": "page", "confirm": true }
+        }
+      }
+    ]
+  },
+  {
+    "id": "variables",
+    "title": "List the file's variables",
+    "file": "REAL_FILE",
+    "calls": [
+      { "tool": "run_operation", "args": { "name": "list_variables", "file": "REAL_FILE" } }
+    ]
+  },
+  {
+    "id": "screenshot_section",
+    "title": "Look at one section (PNG, 800 px)",
+    "file": "REAL_FILE",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": { "name": "screenshot", "file": "REAL_FILE", "params": { "node_id": "19:244" } }
+      }
+    ]
+  },
+  {
+    "id": "custom_read",
+    "title": "Custom question via execute_figma (text layers per section)",
+    "file": "REAL_FILE",
+    "calls": [
+      {
+        "tool": "execute_figma",
+        "args": {
+          "file": "REAL_FILE",
+          "readOnly": true,
+          "code": "return figma.currentPage.children.filter(n => n.type === 'SECTION').map(s => ({ name: s.name, texts: s.findAll(n => n.type === 'TEXT').length }));"
+        }
+      }
+    ]
+  }
+]
