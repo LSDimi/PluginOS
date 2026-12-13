@@ -38,6 +38,16 @@ module.exports = `
   --po-error-text: var(--figma-color-text-danger, #b91c1c);
   --po-running-soft: #eff6ff;
   --po-running-text: var(--figma-color-text-component, #1d4ed8);
+  /* Status pills: fixed pairs that pass WCAG AA (4.5:1). Figma's success,
+     warning and danger fills are not meant to carry its matching text colour. */
+  --po-pill-success-bg: #dcfce7;
+  --po-pill-success-fg: #166534;
+  --po-pill-warn-bg: #fef3c7;
+  --po-pill-warn-fg: #92400e;
+  --po-pill-error-bg: #fee2e2;
+  --po-pill-error-fg: #991b1b;
+  --po-pill-running-bg: #dbeafe;
+  --po-pill-running-fg: #1e40af;
   --po-radius: 8px;
   --po-radius-lg: 12px;
   --po-shadow: 0 1px 3px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.08);
@@ -71,6 +81,14 @@ module.exports = `
   --po-error-text: var(--figma-color-text-danger, #fca5a5);
   --po-running-soft: #1e2a4a;
   --po-running-text: var(--figma-color-text-component, #93c5fd);
+  --po-pill-success-bg: #053b2d;
+  --po-pill-success-fg: #6ee7b7;
+  --po-pill-warn-bg: #3a2a05;
+  --po-pill-warn-fg: #fde68a;
+  --po-pill-error-bg: #3a1414;
+  --po-pill-error-fg: #fca5a5;
+  --po-pill-running-bg: #1e2a4a;
+  --po-pill-running-fg: #93c5fd;
   --po-shadow: 0 1px 3px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.5);
 }
 

@@ -2,6 +2,10 @@
 
 All notable changes to PluginOS are documented here. Versions are kept in lockstep across `mcp-server`, `shared`, `bridge-plugin`, and `claude-plugin` (see `scripts/check-version-lockstep.cjs`).
 
+## Unreleased
+
+- **Status pill contrast.** The panel's Connected, Connecting, Running and Mismatch pills use their own colour pairs, which pass WCAG AA (4.5:1) in light and dark. Since beta.6 restored Figma's theme colours, the Connected pill showed green text on a green fill.
+
 ## 1.0.0-beta.6 — 2026-12-13
 
 - **Audits check what is inside a selection.** Scan ops (`lint_styles`, `check_contrast`, `audit_slots`, the other 16 page-scan ops, `list_fonts` and `extract_palette`) given a selection or `node_ids` now check every node inside the targets, not only the targets themselves. Before, a selected frame reported 0 issues. Write ops, `extract_css`, `reveal` and `generate_spacing_specs` still act on exactly the given nodes. A node on another page is read after loading that page. A selection or `node_ids` never asks to confirm, however many nodes they hold; only a page scan does.
