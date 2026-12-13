@@ -81,7 +81,7 @@ registerOperation({
     name: "lint_detached",
     kind: "read" as const,
     description:
-      "Find all frames that were once component instances but have been detached. Uses naming heuristics to detect likely detached instances. Defaults to selection; pass scope: 'page' to scan the whole page.",
+      "Find all frames that were once component instances but have been detached, with the component they came from (Figma's detachedInfo; older Figma versions fall back to matching instance names). Defaults to selection; pass scope: 'page' to scan the whole page.",
     category: "lint" as const,
     defaultScope: "selection",
     params: {
@@ -104,22 +104,31 @@ registerOperation({
       start: START_PARAM,
     },
     returns:
-      "{ detached: Array<{nodeId, nodeName, parentName}>, count, summary, partial?, scanned?, total?, next_offset? }",
+      "{ detached: Array<{nodeId, nodeName, parentName, detachedFrom?, source}>, count, summary, partial?, scanned?, total?, next_offset? }",
   },
   async execute(ctx: OperationContext) {
     var { nodes, params, MAX_RESULTS } = ctx;
 
     const instanceNames = collectInstanceComponentNames(nodes);
-    const detached: Array<{ nodeId: string; nodeName: string; parentName: string }> = [];
+    const detached: Array<{
+      nodeId: string;
+      nodeName: string;
+      parentName: string;
+      detachedFrom?: string;
+      source: string;
+    }> = [];
 
     const scan = await budgetedScan(
       nodes,
       (node) => {
         for (const f of checkDetached(node, instanceNames)) {
+          const meta = f.meta as any;
           detached.push({
             nodeId: f.nodeId,
             nodeName: f.nodeName,
-            parentName: (f.meta as any).parentName,
+            parentName: meta.parentName,
+            ...(meta.detachedFrom ? { detachedFrom: meta.detachedFrom } : {}),
+            source: meta.source,
           });
         }
       },
@@ -129,7 +138,7 @@ registerOperation({
     const result = {
       detached: detached.slice(0, MAX_RESULTS),
       count: detached.length,
-      summary: `Found ${detached.length} likely detached instances on ${(params.scope as string) || "selection"}.`,
+      summary: `Found ${detached.length} detached instances on ${(params.scope as string) || "selection"}.`,
       ...partialFields(scan),
     };
     return withHint(result, undefined, ["analyze_overrides"]);
