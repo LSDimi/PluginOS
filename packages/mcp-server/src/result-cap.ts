@@ -47,7 +47,8 @@ function largest(refs: ArrayRef[]): ArrayRef | undefined {
 /** Keep a tool result within maxBytes by halving its largest arrays; else return a preview. */
 export function capResult(
   obj: Record<string, unknown>,
-  maxBytes = RESULT_CAP_BYTES
+  maxBytes = RESULT_CAP_BYTES,
+  narrow = NARROW
 ): Record<string, unknown> {
   const originalBytes = bytes(obj);
   if (originalBytes <= maxBytes) return obj;
@@ -63,7 +64,7 @@ export function capResult(
       return {
         ...work,
         truncated: true,
-        _hint: `${prior}Result cut to 48 KB: ${hintPath} shows ${shown} of ${originalLen}. ${NARROW}`,
+        _hint: `${prior}Result cut to 48 KB: ${hintPath} shows ${shown} of ${originalLen}. ${narrow}`,
       };
     };
     for (;;) {

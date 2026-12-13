@@ -5,7 +5,7 @@ import { currentEditor } from "./operations/registry";
 import { NO_SESSION, createProgressSender } from "./operations/context";
 import { CANCELLED_BEFORE_START, dispatchRunOperation, type DispatchEnv } from "./dispatch";
 import { runExecute } from "./sandbox/execute";
-import { CHECKPOINT_WAIT_MS } from "@pluginos/shared";
+import { CHECKPOINT_WAIT_MS, type OperationManifest } from "@pluginos/shared";
 import { addNoCheckpointNote, ensureCheckpoint } from "./journal/checkpoint";
 
 export interface ResultEnvelope {
@@ -115,6 +115,20 @@ export async function handleExecuteMessage(
   }
 }
 
+/** An op for list_operations "all": name, category, description and param types. */
+export function compactManifest(m: OperationManifest): {
+  name: string;
+  category: string;
+  description: string;
+  params: Record<string, string>;
+} {
+  const params: Record<string, string> = {};
+  for (const [key, p] of Object.entries(m.params ?? {})) {
+    params[key] = `${p.type}${p.required ? "" : "?"}`;
+  }
+  return { name: m.name, category: m.category, description: m.description, params };
+}
+
 /** The `run_operation` message (including the internal __list_operations). */
 export async function handleRunOperationMessage(
   msg: any,
@@ -141,8 +155,20 @@ export async function handleRunOperationMessage(
         };
       }
       if (category === "all") {
-        const operations = listOperations(undefined, editor);
-        return { id, success: true, result: { operations, total: operations.length, ...named } };
+        // Every op in a compact form (param types only), so the whole list
+        // fits the 48 KB result cap; a category gives each param's description.
+        const operations = listOperations(undefined, editor).map(compactManifest);
+        return {
+          id,
+          success: true,
+          result: {
+            operations,
+            total: operations.length,
+            _hint:
+              'Compact list: "?" marks an optional param. Call list_operations({category}) for param descriptions.',
+            ...named,
+          },
+        };
       }
       const operations = listOperations(category, editor);
       if (operations.length === 0) {

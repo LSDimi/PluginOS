@@ -22,6 +22,14 @@ describe("capResult", () => {
     );
   });
 
+  it("uses the caller's narrowing advice when given", () => {
+    const out = capResult({ operations: items(5000) }, RESULT_CAP_BYTES, "Pass one category.") as {
+      _hint: string;
+    };
+    expect(out._hint).toMatch(/operations shows \d+ of 5000\. Pass one category\.$/);
+    expect(out._hint).not.toContain("node_ids");
+  });
+
   it("shrinks nested arrays and names the largest path", () => {
     const out = capResult({ findings: { color: items(3000), spacing: items(2999) } }) as {
       findings: { color: unknown[]; spacing: unknown[] };

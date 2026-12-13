@@ -112,9 +112,12 @@ export type ToolResult = {
   isError?: boolean;
 };
 
+/** Cap advice for list_operations: it takes no scope, only a category. */
+const LIST_NARROW = "Call list_operations without a category, then one category at a time.";
+
 /** A successful result: the object (capped at 48 KB) as structuredContent plus a compact JSON text mirror. */
-export function okResult(raw: Record<string, unknown>): ToolResult {
-  const obj = capResult(raw);
+export function okResult(raw: Record<string, unknown>, narrow?: string): ToolResult {
+  const obj = capResult(raw, undefined, narrow);
   return { content: [{ type: "text", text: JSON.stringify(obj) }], structuredContent: obj };
 }
 
@@ -630,10 +633,16 @@ export function createPluginOSServer(
         if (result.success) {
           const out = result.result;
           if (out && typeof out === "object" && !Array.isArray(out)) {
-            return okResult(withCustomOps(out as Record<string, unknown>, category, custom));
+            return okResult(
+              withCustomOps(out as Record<string, unknown>, category, custom),
+              LIST_NARROW
+            );
           }
           const ops = Array.isArray(out) ? out : [];
-          return okResult(withCustomOps({ operations: ops, total: ops.length }, category, custom));
+          return okResult(
+            withCustomOps({ operations: ops, total: ops.length }, category, custom),
+            LIST_NARROW
+          );
         }
         if (category === "custom") return onlyCustom();
         return errorResult(`Error: ${result.error}`);

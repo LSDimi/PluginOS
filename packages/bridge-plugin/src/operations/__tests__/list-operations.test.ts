@@ -38,10 +38,22 @@ describe("__list_operations", () => {
     }
   });
 
-  it("category all returns every manifest", async () => {
+  it("category all returns every op in a compact form", async () => {
     const r = await call("all");
     expect(r.operations).toHaveLength(listOperations().length);
     expect(r.total).toBe(listOperations().length);
+    for (const op of r.operations) {
+      expect(Object.keys(op).sort()).toEqual(["category", "description", "name", "params"]);
+      for (const v of Object.values(op.params)) expect(typeof v).toBe("string");
+    }
+    const lint = r.operations.find((o: any) => o.name === "lint_styles");
+    expect(lint.params.scope).toMatch(/^string/);
+    expect(r._hint).toContain("list_operations({category})");
+  });
+
+  it("category all fits well under the 48 KB result cap (room for recipes)", async () => {
+    const r = await call("all");
+    expect(Buffer.byteLength(JSON.stringify(r))).toBeLessThan(36000);
   });
 
   it("unknown category gives unknown_category with available list", async () => {
