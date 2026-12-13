@@ -52,6 +52,20 @@ describe("scan ops include children of the targeted nodes", () => {
     expect(ctx.nodes.map((n) => n.id)).toEqual(["1:2", "1:3", "1:1", "1:4"]);
   });
 
+  it("list_fonts and extract_palette also read inside the targets", async () => {
+    for (const op of ["list_fonts", "extract_palette"]) {
+      const ctx = await createOperationContextAsync({ node_ids: ["1:1"] }, "page", { opName: op });
+      expect(ctx.nodes.map((n) => n.id)).toEqual(["1:1", "1:2", "1:3", "1:4"]);
+    }
+  });
+
+  it("extract_css reads exactly the given node", async () => {
+    const ctx = await createOperationContextAsync({ node_ids: ["1:1"] }, "selection", {
+      opName: "extract_css",
+    });
+    expect(ctx.nodes.map((n) => n.id)).toEqual(["1:1"]);
+  });
+
   it("write ops still act on exactly the given nodes", async () => {
     const ctx = await createOperationContextAsync({ node_ids: ["1:1"] }, "selection", {
       opName: "set_fills",

@@ -55,6 +55,12 @@ export function withDescendants(nodes: readonly SceneNode[]): SceneNode[] {
   return out;
 }
 
+/**
+ * Read ops that look inside their targets: a selection or node_ids also
+ * covers every node inside them. Other ops get exactly the targets.
+ */
+export const DESCEND_OPS = new Set<string>([...GUARDED_OPS, "list_fonts", "extract_palette"]);
+
 export interface OperationContext {
   /** Scope-resolved nodes — already computed by the dispatcher */
   readonly nodes: readonly SceneNode[];
@@ -175,7 +181,7 @@ export function createOperationContext(
 
   // Page-targeted scans arrive with nodes already resolved; skip the
   // selection/currentPage guards but still enforce the massive-scan cap.
-  const descend = !!options?.opName && GUARDED_OPS.has(options.opName);
+  const descend = !!options?.opName && DESCEND_OPS.has(options.opName);
   if (options?.preResolvedNodes) {
     _nodes =
       descend && options.fromNodeIds
