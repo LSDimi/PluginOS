@@ -1,0 +1,171 @@
+[
+  {
+    "id": "map_file",
+    "title": "Map the file",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "overview",
+          "file": "PluginOS smoke"
+        }
+      }
+    ]
+  },
+  {
+    "id": "code_frame",
+    "title": "Get the CSS / code for one frame (36:404)",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "extract_css",
+          "file": "PluginOS smoke",
+          "params": {
+            "node_ids": ["36:404"]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "lint_frame",
+    "title": "Find hard-coded styles in one frame (36:404)",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "lint_styles",
+          "file": "PluginOS smoke",
+          "params": {
+            "node_ids": ["36:404"]
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "lint_page",
+    "title": "Find hard-coded styles on the page (622 nodes)",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "lint_styles",
+          "file": "PluginOS smoke",
+          "params": {
+            "scope": "page",
+            "confirm": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "contrast_page",
+    "title": "Check text contrast on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "check_contrast",
+          "file": "PluginOS smoke",
+          "params": {
+            "scope": "page",
+            "confirm": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "variables",
+    "title": "List the variables in use",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "list_variables",
+          "file": "PluginOS smoke"
+        }
+      }
+    ]
+  },
+  {
+    "id": "screenshot",
+    "title": "Look at one section (36:403)",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "screenshot",
+          "file": "PluginOS smoke",
+          "params": {
+            "node_id": "36:403"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "motion_page",
+    "title": "Audit animations on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "audit_motion",
+          "file": "PluginOS smoke",
+          "params": {
+            "scope": "page",
+            "confirm": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "strokes_page",
+    "title": "Audit strokes on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "audit_strokes",
+          "file": "PluginOS smoke",
+          "params": {
+            "scope": "page",
+            "confirm": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "slots_page",
+    "title": "List component slots on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "audit_slots",
+          "file": "PluginOS smoke",
+          "params": {
+            "scope": "page",
+            "confirm": true
+          }
+        }
+      }
+    ]
+  }
+]

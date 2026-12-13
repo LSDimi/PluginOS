@@ -51,16 +51,70 @@ A lint question answered from raw properties needs ~111k tokens of input before 
 
 ## Comparing with the official Figma MCP server
 
-Not measured yet: the official server was not connected in this session. To run the same tasks against it:
+Measured 2026-12-13 against Figma's desktop MCP server (`http://127.0.0.1:3845/mcp`, 10 tools) on the four smoke files, with PluginOS 1.0.0-beta.6. Each task ran 3 times on each server; wall time is the median. Task files: [`scripts/bench/compare/`](../../scripts/bench/compare/). Raw runs: [`bench-data/compare/`](bench-data/compare/).
 
-1. In Figma desktop, turn on the desktop MCP server (Dev Mode, then "Enable desktop MCP server"). It listens on `http://127.0.0.1:3845/mcp`.
-2. Write a task file using its tools (`get_metadata`, `get_design_context`, `get_variable_defs`, `get_screenshot`) on the same nodes (`19:244` in that file, the 1,062-node page).
-3. Run `node scripts/bench/run-bench.mjs <tasks.json> <out.json> http://127.0.0.1:3845/mcp` and add a column to the table above.
+Each row is the calls an agent needs before it can answer. The Figma server has no file argument: it reads the file in front in Figma desktop. It has no write tools, so only read tasks are compared.
 
-Compare answers, not calls. For "find hard-coded styles on this page", count every call and every token the official server needs until the agent can list the findings.
+**Status:** the Design file is done. FigJam, Slides and Buzz have PluginOS numbers only: Figma's server stopped answering after 200 calls that day ("Rate limit exceeded, please try again tomorrow"), and the Figma side of those three files runs on the next day.
+
+### Fixed cost per session
+
+| | PluginOS | Figma desktop MCP |
+|---|---|---|
+| Tools exposed | 6 | 10 |
+| Tool definitions + server instructions | 9,886 chars, ~2,472 tokens | 20,269 chars, ~5,067 tokens |
+| Connect (initialize) | 352–561 ms (spawns `npx`) | 38–40 ms (already running in Figma) |
+| Calls per day | no limit | 200 observed, then refused until the next day |
+
+### Design file ("PluginOS smoke", 622 nodes on the page)
+
+| Task | PluginOS calls | PluginOS ms | PluginOS tokens (est.) | Figma calls | Figma ms | Figma tokens (est.) | Notes |
+|---|---|---|---|---|---|---|---|
+| Map the file | 1 (`overview`) | 99 | ~114 | 2 (`get_metadata` ×2) | 507 | ~14,982 | Figma returns the whole page as XML. |
+| Code for one frame | 1 (`extract_css`) | 4 | ~55 | 1 (`get_design_context`) | 626 | ~764 + image ~124 | Figma's strength: React + Tailwind code, the styles used and a screenshot. PluginOS gives CSS properties only. |
+| Hard-coded styles in one frame | 1 (`lint_styles`) | 5 | ~431 | 2 (`get_design_context`, `get_variable_defs`) | 498 | ~821 + image ~124 | Figma gives the values; the agent works out which are not bound to a style. |
+| Hard-coded styles on the page | 1 (`lint_styles`, page) | 75 | ~6,262 (every finding) | 157 (see below) | 55,723 | ~106,232 | Figma refuses a page node ("This node type is not supported"). |
+| Text contrast on the page | 1 (`check_contrast`) | 31 | ~6,288 | same walk | | | Needs the same page walk; no contrast data in it. |
+| Strokes on the page | 1 (`audit_strokes`) | 13 | ~340 | same walk | | | |
+| Component slots on the page | 1 (`audit_slots`) | 5 | ~156 | same walk | | | |
+| Animations on the page | 1 (`audit_motion`) | 30 | ~508 | 1 per top-level node | | | `get_motion_context` refuses the page ("is a canvas, nothing selected"). Not measured: quota reached. One section (36:340) returned ~2,400 tokens of keyframes and CSS. |
+| Variables in use | 1 (`list_variables`) | 5 | ~86 | 1 (`get_variable_defs`) | 251 | ~93 | Even. |
+| Look at one section | 1 (`screenshot`, 571×800) | 38 | ~26 + image ~609 | 1 (`get_screenshot`, 730×1024) | 287 | ~49 + image ~997 | Even; Figma's image is larger by default. |
+
+**The page walk.** To answer a page question with Figma's server, an agent follows its own instructions: `get_metadata` on the page, then `get_design_context` on every top-level node. Sections come back as a sparse outline that says to call again on each child, so the walk does that too. Replayed by [`scripts/bench/figma-page-walk.mjs`](../../scripts/bench/figma-page-walk.mjs) with screenshots turned off (the cheaper option), once:
+
+- 157 calls, 55.7 s, ~106,232 tokens (median call 263 ms).
+- 151 answered. One node type was refused (a text on a path), and the last 5 calls hit the daily limit.
+- The result is code and values for every node. The agent still has to read ~106k tokens and work out the findings itself. PluginOS returns the findings in one call: 75 ms and ~6.3k tokens for `lint_styles`.
+
+### FigJam, Slides and Buzz (PluginOS side)
+
+| File | Task | PluginOS calls | ms | Tokens (est.) | Figma tool to compare |
+|---|---|---|---|---|---|
+| FigJam | Map the board | 1 (`overview`) | 6 | ~72 | `get_metadata` |
+| FigJam | Read every sticky | 1 (`execute_figma`) | 9 | ~91 | `get_figjam` |
+| FigJam | Look at the section | 1 (`screenshot`, 800×631) | 54 | ~25 + image ~673 | `get_screenshot` |
+| Slides | Map the deck | 1 (`overview`) | 15 | ~86 | `get_metadata` |
+| Slides | Audit the deck (14 slides) | 1 (`audit_deck`) | 6 | ~261 | `get_metadata`, `get_design_context` |
+| Slides | Look at slide 1 | 1 (`screenshot`, 800×450) | 36 | ~22 + image ~480 | `get_screenshot` |
+| Buzz | Map the file | 1 (`overview`) | 8 | ~71 | `get_metadata` |
+| Buzz | Read every text in the assets | 1 (`execute_figma`) | 9 | ~696 | `get_design_context` |
+| Buzz | Look at one asset | 1 (`screenshot`, 800×800) | 51 | ~27 + image ~853 | `get_screenshot` |
+
+### Running it again
+
+1. In Figma desktop, turn on the desktop MCP server (Dev Mode, then "Enable desktop MCP server").
+2. Bring the file to the front, then run its pair of task files, for example:
+   `node scripts/bench/run-bench.mjs scripts/bench/compare/design-figma.json out.json http://127.0.0.1:3845/mcp`
+   `node scripts/bench/run-bench.mjs scripts/bench/compare/design-pluginos.json out.json`
+3. For a page question: `node scripts/bench/figma-page-walk.mjs out.json 0:1 page_walk get_design_context`.
+4. Keep the Figma side under 200 calls a day (one page walk on this file is 157).
+
+Compare answers, not calls: count every call and every token each server needs before the agent can give the answer.
 
 ## Caveats
 
 - Token counts are estimates (characters / 4); exact counts depend on the model's tokenizer.
 - Some clients also pass `structuredContent` (the same data again) to the model. The numbers above count the text content once.
+- Image tokens are estimated as width × height / 750.
 - Times are from one machine with Figma desktop running; the plugin time (`_duration_ms`) is usually 80–95% of wall time.

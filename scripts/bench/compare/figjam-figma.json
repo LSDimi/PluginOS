@@ -1,0 +1,45 @@
+[
+  {
+    "id": "map_file",
+    "title": "Map the board",
+    "file": "Smoke - Figjam",
+    "calls": [
+      {
+        "tool": "get_metadata",
+        "args": {}
+      },
+      {
+        "tool": "get_metadata",
+        "args": {
+          "nodeId": "0:1"
+        }
+      }
+    ]
+  },
+  {
+    "id": "read_board",
+    "title": "Read every sticky on the board",
+    "file": "Smoke - Figjam",
+    "calls": [
+      {
+        "tool": "get_figjam",
+        "args": {
+          "nodeId": "3:2"
+        }
+      }
+    ]
+  },
+  {
+    "id": "screenshot",
+    "title": "Look at the board section (3:2)",
+    "file": "Smoke - Figjam",
+    "calls": [
+      {
+        "tool": "get_screenshot",
+        "args": {
+          "nodeId": "3:2"
+        }
+      }
+    ]
+  }
+]

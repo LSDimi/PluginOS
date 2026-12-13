@@ -5,7 +5,8 @@
 // Usage: node scripts/bench/run-bench.mjs <tasks.json> <out.json> [command... | http(s)://url]
 // Default command: npx -y pluginos@next. A URL connects over Streamable HTTP
 // instead (e.g. Figma's desktop MCP server at http://127.0.0.1:3845/mcp).
-// Token estimate: characters / 4 (state it as an estimate when quoting).
+// Token estimate: characters / 4 (state it as an estimate when quoting); a PNG
+// is estimated at width x height / 750 tokens, as Claude counts images.
 import { readFileSync, writeFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -41,14 +42,24 @@ const size = (res) => {
   let text = 0;
   let images = 0;
   let imageBytes = 0;
+  let imageTokens = 0;
+  const sizes = [];
   for (const c of res.content ?? []) {
     if (c.type === "text") text += c.text.length;
     if (c.type === "image") {
       images += 1;
       imageBytes += Math.round((c.data?.length ?? 0) * 0.75);
+      // PNG header: width and height are big-endian at bytes 16 and 20.
+      const head = Buffer.from((c.data ?? "").slice(0, 44), "base64");
+      if (head.length >= 24 && head.toString("ascii", 1, 4) === "PNG") {
+        const w = head.readUInt32BE(16);
+        const h = head.readUInt32BE(20);
+        imageTokens += Math.round((w * h) / 750);
+        sizes.push(`${w}x${h}`);
+      }
     }
   }
-  return { text, images, imageBytes };
+  return { text, images, imageBytes, imageTokens, sizes };
 };
 
 const results = [];
@@ -66,7 +77,7 @@ for (const task of tasks) {
       error = String(e?.message ?? e);
     }
     const wallMs = Date.now() - start;
-    const s = res ? size(res) : { text: 0, images: 0, imageBytes: 0 };
+    const s = res ? size(res) : { text: 0, images: 0, imageBytes: 0, imageTokens: 0, sizes: [] };
     let pluginMs = null;
     let parsed = null;
     try {
@@ -84,6 +95,8 @@ for (const task of tasks) {
       tokensEst: Math.round(s.text / 4),
       images: s.images,
       imageBytes: s.imageBytes,
+      imageTokensEst: s.imageTokens,
+      imageSizes: s.sizes,
       isError: Boolean(res?.isError) || Boolean(error) || Boolean(parsed?.error),
       error: error ?? (parsed?.error ? String(parsed.error) : null),
     });
@@ -100,6 +113,7 @@ for (const task of tasks) {
       chars: sum("chars"),
       tokensEst: sum("tokensEst"),
       images: sum("images"),
+      imageTokensEst: sum("imageTokensEst"),
     },
   });
   console.log(

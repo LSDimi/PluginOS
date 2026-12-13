@@ -1,0 +1,45 @@
+[
+  {
+    "id": "map_file",
+    "title": "Map the Buzz file",
+    "file": "Smoke - Buzz",
+    "calls": [
+      {
+        "tool": "get_metadata",
+        "args": {}
+      },
+      {
+        "tool": "get_metadata",
+        "args": {
+          "nodeId": "0:1"
+        }
+      }
+    ]
+  },
+  {
+    "id": "read_text",
+    "title": "Read every text in the assets",
+    "file": "Smoke - Buzz",
+    "calls": [
+      {
+        "tool": "get_design_context",
+        "args": {
+          "nodeId": "0:4"
+        }
+      }
+    ]
+  },
+  {
+    "id": "screenshot",
+    "title": "Look at one asset (5:13)",
+    "file": "Smoke - Buzz",
+    "calls": [
+      {
+        "tool": "get_screenshot",
+        "args": {
+          "nodeId": "5:13"
+        }
+      }
+    ]
+  }
+]

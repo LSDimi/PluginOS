@@ -1,0 +1,305 @@
+{
+  "at": "2026-12-13T04:16:18.211Z",
+  "command": "npx -y pluginos@next",
+  "connectMs": 367,
+  "fixedCost": {
+    "instructionsChars": 2499,
+    "toolsChars": 7387,
+    "tokensEst": 2472,
+    "tools": 6
+  },
+  "results": [
+    {
+      "id": "map_file",
+      "title": "Map the file",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "overview",
+          "wallMs": 9,
+          "pluginMs": 4,
+          "chars": 455,
+          "tokensEst": 114,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 9,
+        "chars": 455,
+        "tokensEst": 114,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "code_frame",
+      "title": "Get the CSS / code for one frame (36:404)",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "extract_css",
+          "wallMs": 4,
+          "pluginMs": 1,
+          "chars": 220,
+          "tokensEst": 55,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 4,
+        "chars": 220,
+        "tokensEst": 55,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "lint_frame",
+      "title": "Find hard-coded styles in one frame (36:404)",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "lint_styles",
+          "wallMs": 5,
+          "pluginMs": 3,
+          "chars": 1724,
+          "tokensEst": 431,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 5,
+        "chars": 1724,
+        "tokensEst": 431,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "lint_page",
+      "title": "Find hard-coded styles on the page (622 nodes)",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "lint_styles",
+          "wallMs": 79,
+          "pluginMs": 73,
+          "chars": 25049,
+          "tokensEst": 6262,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 79,
+        "chars": 25049,
+        "tokensEst": 6262,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "contrast_page",
+      "title": "Check text contrast on the page",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "check_contrast",
+          "wallMs": 43,
+          "pluginMs": 36,
+          "chars": 25153,
+          "tokensEst": 6288,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 43,
+        "chars": 25153,
+        "tokensEst": 6288,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "variables",
+      "title": "List the variables in use",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "list_variables",
+          "wallMs": 6,
+          "pluginMs": 0,
+          "chars": 342,
+          "tokensEst": 86,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 6,
+        "chars": 342,
+        "tokensEst": 86,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "screenshot",
+      "title": "Look at one section (36:403)",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "screenshot",
+          "wallMs": 38,
+          "pluginMs": 32,
+          "chars": 104,
+          "tokensEst": 26,
+          "images": 1,
+          "imageBytes": 49827,
+          "imageTokensEst": 609,
+          "imageSizes": [
+            "571x800"
+          ],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 38,
+        "chars": 104,
+        "tokensEst": 26,
+        "images": 1,
+        "imageTokensEst": 609
+      }
+    },
+    {
+      "id": "motion_page",
+      "title": "Audit animations on the page",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_motion",
+          "wallMs": 39,
+          "pluginMs": 35,
+          "chars": 2033,
+          "tokensEst": 508,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 39,
+        "chars": 2033,
+        "tokensEst": 508,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "strokes_page",
+      "title": "Audit strokes on the page",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_strokes",
+          "wallMs": 18,
+          "pluginMs": 14,
+          "chars": 1360,
+          "tokensEst": 340,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 18,
+        "chars": 1360,
+        "tokensEst": 340,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "slots_page",
+      "title": "List component slots on the page",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_slots",
+          "wallMs": 7,
+          "pluginMs": 5,
+          "chars": 623,
+          "tokensEst": 156,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 7,
+        "chars": 623,
+        "tokensEst": 156,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    }
+  ]
+}
