@@ -2,7 +2,7 @@
 
 All notable changes to PluginOS are documented here. Versions are kept in lockstep across `mcp-server`, `shared`, `bridge-plugin`, and `claude-plugin` (see `scripts/check-version-lockstep.cjs`).
 
-## Unreleased
+## 1.0.0-beta.6 — 2026-12-13
 
 - **Audits check what is inside a selection.** Scan ops (`lint_styles`, `check_contrast`, `audit_slots`, the other 16 page-scan ops, `list_fonts` and `extract_palette`) given a selection or `node_ids` now check every node inside the targets, not only the targets themselves. Before, a selected frame reported 0 issues. Write ops, `extract_css`, `reveal` and `generate_spacing_specs` still act on exactly the given nodes. A node on another page is read after loading that page. A selection or `node_ids` never asks to confirm, however many nodes they hold; only a page scan does.
 - **`lint_detached`** finds detached frames by Figma's `detachedInfo`, so a renamed detached frame is found, and reports the component it came from (`detachedFrom`, `source`). Older Figma versions fall back to matching instance names. `validate_ds_compliance` uses the same check.
@@ -13,6 +13,7 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 - **`buzz_bulk_fill`** names its copies `<template> · <row number>`.
 - **Panel theme.** The panel keeps Figma's light or dark theme after the bootloader loads the UI (before: always light).
 - **`revert`** restores the size of a section (sections have no `resize`).
+- **After upgrading, re-run the bridge plugin** in each open file so its new code loads; the panel theme fix needs this server version too.
 
 ## 1.0.0-beta.5 — 2026-12-13
 
