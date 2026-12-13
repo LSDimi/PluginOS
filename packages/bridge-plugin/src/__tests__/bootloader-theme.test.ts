@@ -13,4 +13,19 @@ describe("bootloader theme capture", () => {
     expect(set).toBeLessThan(open);
     expect(source).toContain("classList.contains('figma-dark')");
   });
+
+  it("never records light just because the figma-dark class is missing", () => {
+    expect(source).not.toMatch(/contains\('figma-dark'\)\s*\?\s*'dark'\s*:\s*'light'/);
+    expect(source).toContain("classList.contains('figma-light')");
+    expect(source).toContain("--figma-color-bg");
+  });
+
+  it("keeps Figma's theme styles and class for the swapped-in UI, and reports the theme", () => {
+    const open = source.indexOf("document.open()");
+    for (const marker of ["__POS_FIGMA_STYLES__", "__POS_FIGMA_CLASS__", "'UI_THEME'"]) {
+      const at = source.indexOf(marker);
+      expect(at, marker).toBeGreaterThan(-1);
+      expect(at, marker).toBeLessThan(open);
+    }
+  });
 });

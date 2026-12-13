@@ -25,19 +25,77 @@ export function attachThemeListener(): void {
   });
 }
 
+/** Reads light or dark from a CSS colour (hex or rgb/rgba) by luminance. */
+export function themeFromColor(value: string): Theme | undefined {
+  const v = String(value ?? "").trim();
+  let r: number, g: number, b: number;
+  let m: RegExpExecArray | null;
+  if ((m = /^#([0-9a-f]{3})$/i.exec(v))) {
+    [r, g, b] = [0, 1, 2].map((i) => parseInt(m![1][i] + m![1][i], 16));
+  } else if ((m = /^#([0-9a-f]{6})/i.exec(v))) {
+    [r, g, b] = [0, 2, 4].map((i) => parseInt(m![1].slice(i, i + 2), 16));
+  } else if ((m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(v))) {
+    [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  } else return undefined;
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5 ? "dark" : "light";
+}
+
+type CaptureWindow = {
+  __POS_FIGMA_THEME__?: unknown;
+  __POS_FIGMA_STYLES__?: unknown;
+  __POS_FIGMA_CLASS__?: unknown;
+};
+
+/**
+ * Puts back what the bootloader's document swap dropped: Figma's injected
+ * --figma-color-* styles and its figma-* theme class on <html>, so the
+ * tokens use Figma's own palette again.
+ */
+export function restoreFigmaTheme(): void {
+  const w = window as unknown as CaptureWindow;
+  if (Array.isArray(w.__POS_FIGMA_STYLES__)) {
+    for (const css of w.__POS_FIGMA_STYLES__) {
+      if (typeof css !== "string") continue;
+      const el = document.createElement("style");
+      el.setAttribute("data-pos-figma-theme", "");
+      el.textContent = css;
+      document.head.appendChild(el);
+    }
+  }
+  if (typeof w.__POS_FIGMA_CLASS__ === "string") {
+    for (const c of w.__POS_FIGMA_CLASS__.split(/\s+/)) {
+      if (c.startsWith("figma-")) document.documentElement.classList.add(c);
+    }
+  }
+}
+
+export type ThemeSource = "bootloader" | "class" | "variables" | "matchMedia" | "default";
+
 /**
  * Initial theme, in order: the bootloader's captured `__POS_FIGMA_THEME__`
  * (the bootloader swaps the document, which drops Figma's `figma-dark` class),
- * a `figma-dark` / `figma-light` class on <html>, then `prefers-color-scheme`.
+ * a `figma-dark` / `figma-light` class on <html>, Figma's `--figma-color-bg`,
+ * then `prefers-color-scheme`.
  */
-export function detectInitialTheme(): Theme {
-  const captured = (window as unknown as { __POS_FIGMA_THEME__?: unknown }).__POS_FIGMA_THEME__;
-  if (captured === "dark" || captured === "light") return captured;
+export function detectInitialThemeWithSource(): { theme: Theme; source: ThemeSource } {
+  const captured = (window as unknown as CaptureWindow).__POS_FIGMA_THEME__;
+  if (captured === "dark" || captured === "light") return { theme: captured, source: "bootloader" };
   const cl = document.documentElement.classList;
-  if (cl.contains("figma-dark")) return "dark";
-  if (cl.contains("figma-light")) return "light";
-  if (typeof window.matchMedia === "function") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  if (cl.contains("figma-dark")) return { theme: "dark", source: "class" };
+  if (cl.contains("figma-light")) return { theme: "light", source: "class" };
+  if (typeof getComputedStyle === "function") {
+    const fromVars = themeFromColor(
+      getComputedStyle(document.documentElement).getPropertyValue("--figma-color-bg")
+    );
+    if (fromVars) return { theme: fromVars, source: "variables" };
   }
-  return "light";
+  if (typeof window.matchMedia === "function") {
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    return { theme: dark ? "dark" : "light", source: "matchMedia" };
+  }
+  return { theme: "light", source: "default" };
+}
+
+export function detectInitialTheme(): Theme {
+  return detectInitialThemeWithSource().theme;
 }

@@ -130,6 +130,44 @@
           return !!b && b.product === 'pluginos' && b.protocol === PROTOCOL &&
             (b.role === 'daemon' || b.role === 'handover') && typeof b.startedAt === 'number';
         }
+        // document.write() below drops Figma's themeColors injection (its
+        // --figma-color-* style and the figma-dark/figma-light class on <html>).
+        // Keep them for the swapped-in UI, which restores them, and record the
+        // theme only when it is known (never default to light).
+        function themeFromColor(value) {
+          var v = String(value || '').trim();
+          var r, g, b, m;
+          if ((m = /^#([0-9a-f]{3})$/i.exec(v))) {
+            r = parseInt(m[1][0] + m[1][0], 16); g = parseInt(m[1][1] + m[1][1], 16); b = parseInt(m[1][2] + m[1][2], 16);
+          } else if ((m = /^#([0-9a-f]{6})/i.exec(v))) {
+            r = parseInt(m[1].slice(0, 2), 16); g = parseInt(m[1].slice(2, 4), 16); b = parseInt(m[1].slice(4, 6), 16);
+          } else if ((m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(v))) {
+            r = +m[1]; g = +m[2]; b = +m[3];
+          } else return undefined;
+          return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5 ? 'dark' : 'light';
+        }
+        function captureFigmaTheme() {
+          try {
+            var root = document.documentElement;
+            var theme, source;
+            if (root.classList.contains('figma-dark')) { theme = 'dark'; source = 'class'; }
+            else if (root.classList.contains('figma-light')) { theme = 'light'; source = 'class'; }
+            else {
+              theme = themeFromColor(getComputedStyle(root).getPropertyValue('--figma-color-bg'));
+              source = theme ? 'variables' : 'none';
+            }
+            if (theme) window.__POS_FIGMA_THEME__ = theme;
+            window.__POS_FIGMA_CLASS__ = root.className || '';
+            var css = [];
+            var styles = document.querySelectorAll('style');
+            for (var k = 0; k < styles.length; k++) {
+              var text = styles[k].textContent || '';
+              if (/--figma-color-[a-z-]+\s*:/.test(text)) css.push(text);
+            }
+            window.__POS_FIGMA_STYLES__ = css;
+            parent.postMessage({ pluginMessage: { type: 'UI_THEME', theme: theme || null, source: 'bootloader:' + source, htmlClass: root.className || '', figmaStyles: css.length } }, '*');
+          } catch (e) {}
+        }
         function tryFetchUI() {
           var attempts = [];
           for (var p = PORT_MIN; p <= PORT_MAX; p++) attempts.push(p);
@@ -158,7 +196,7 @@
               fetch('http://localhost:' + port + '/ui.html?protocol=1', { mode: 'cors' })
                 .then(function (r) { return r.ok ? r.text() : Promise.reject(); })
                 .then(function (html) {
-                  try { window.__POS_FIGMA_THEME__ = document.documentElement.classList.contains('figma-dark') ? 'dark' : 'light'; } catch (e) {}
+                  captureFigmaTheme();
                   document.open(); document.write(html); document.close();
                 })
                 .catch(function () { next(i + 1); });

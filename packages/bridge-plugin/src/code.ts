@@ -57,6 +57,13 @@ figma.ui.onmessage = async (msg: any) => {
     return;
   }
 
+  if (msg.type === "UI_THEME") {
+    // Diagnostics only: which theme the panel picked and why.
+    const { type: _type, ...report } = msg;
+    void figma.clientStorage.setAsync("pos_ui_theme", { ...report, at: Date.now() });
+    return;
+  }
+
   if (handleOpenExternal(msg, figma)) {
     return;
   }
