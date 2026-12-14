@@ -68,13 +68,19 @@ Then [install the Figma plugin](#figma-plugin).
 
 When it is live, install it from its Community page, then run it from **Plugins > PluginOS Bridge**.
 
-Until then, install it from your terminal:
+Until then, set it up from your terminal:
 
 ```bash
-npx pluginos install
+npx pluginos setup
 ```
 
-In Figma desktop: **Plugins > Development > Import plugin from manifest...** and choose `~/.pluginos/bridge/manifest.json`. On a Mac the `.pluginos` folder is hidden in the file picker: press Cmd+Shift+G and paste the path (`npx pluginos install` prints it). On Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json`.
+`setup` installs the bridge plugin files, offers to add PluginOS to the agents it finds (Cursor, Claude Desktop; for Claude Code it prints the two `/plugin` commands), then shows the manifest in Finder (Explorer on Windows) and copies its path. Add `--yes` to write the agent configs without asking.
+
+Then, in Figma desktop: **Plugins > Development > Import plugin from manifest...**, press Cmd+Shift+G, paste the path (already copied) and click Open. Run **PluginOS Bridge**. The path is `~/.pluginos/bridge/manifest.json`; on Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json`. On a Mac the `.pluginos` folder is hidden in the file picker, which is why you paste the path.
+
+You only import once. After that the files update automatically: when a newer PluginOS server starts, it refreshes `~/.pluginos/bridge/`, and Figma loads the new files the next time you run the plugin. Check everything with `npx pluginos doctor`.
+
+`npx pluginos install` still installs only the bridge files, without the agent and Finder steps.
 
 No terminal? Download `pluginos-bridge-v<version>.zip` from the same GitHub release as your `.dxt`, unzip it, and import the `manifest.json` inside.
 
@@ -155,7 +161,7 @@ Manual equivalent: `npx pluginos@latest install` to refresh both halves.
 An old (0.x) Figma plugin reached a 1.x server. Update the plugin (see [Upgrading from 0.x](#upgrading-from-0x)). The same page appears if you still run a 0.x server alongside: update the plugin, or quit the 0.x app.
 
 **`PLUGINOS_READ_ONLY unavailable: update the PluginOS bridge plugin`.**
-After upgrading PluginOS, update the bridge plugin too: re-run `npx pluginos install` (or re-import the plugin from `~/.pluginos/bridge/manifest.json`), then reopen it in the file. Until then `readOnly: true` calls are refused in that file and nothing runs. `get_status` lists the files whose plugin needs the update under `pluginUpdateNeeded`.
+After upgrading PluginOS, reopen the bridge plugin in the file: if you imported it from `~/.pluginos/bridge/`, the new server has already updated its files. Otherwise re-run `npx pluginos install` (or re-import the plugin from `~/.pluginos/bridge/manifest.json`), then reopen it. Until then `readOnly: true` calls are refused in that file and nothing runs. `get_status` lists the files whose plugin needs the update under `pluginUpdateNeeded`.
 
 **Port conflict — "All PluginOS ports in use".**
 PluginOS scans plugin ports 9500–9510 and uses control port 9499 (override with `PLUGINOS_CONTROL_PORT`). Run `npx pluginos doctor` to see what is holding them.
@@ -175,6 +181,14 @@ One daemon per machine serves every session (Claude Code, Claude Desktop apps su
 ---
 
 ## Manual setup
+
+Start with:
+
+```bash
+npx pluginos setup
+```
+
+It installs the bridge plugin files, sets up Cursor and Claude Desktop if it finds them (asking first; `--yes` skips the questions), prints the Claude Code `/plugin` commands, and walks you through the one-time Figma import. After that first import the bridge files update automatically.
 
 For any other MCP host:
 

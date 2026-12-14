@@ -11,6 +11,15 @@ describe("CLI dispatcher", () => {
     log.mockRestore();
   });
 
+  it("printUsage lists setup first as the recommended command", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    printUsage();
+    const lines = log.mock.calls.map((c) => c.join(" "));
+    log.mockRestore();
+    const commands = lines.filter((l) => /^\s+pluginos \w/.test(l));
+    expect(commands[0]).toMatch(/pluginos setup\b.*recommended/);
+  });
+
   it("printVersion writes a semver string to stdout", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     printVersion();
