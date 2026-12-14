@@ -1,7 +1,7 @@
 const BASE = "https://api.figma.com";
 
 const ERROR_BY_STATUS: Record<number, string> = {
-  401: "PAT invalid or expired — regenerate and update it in the Setup tab",
+  401: "Figma token invalid or expired: make a new one and paste it under ⚙ Settings → Comments access in PluginOS Bridge",
   403: "PAT lacks a required scope (file_comments / file_metadata)",
   404: "File not found, or the PAT's account lacks access to it",
   429: "Rate limited by the Figma API — wait a moment and retry",

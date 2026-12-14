@@ -88,7 +88,8 @@ describe("list_comments", () => {
   it("returns setup hint when no PAT is stored", async () => {
     const r: any = await getOperation("list_comments")!.execute(ctx(mockFigma(), {}));
     expect(r.error).toContain("No Figma personal access token");
-    expect(r._hint).toContain("Setup");
+    expect(r._hint).toContain("⚙ Settings");
+    expect(r._hint).toContain("Comments access");
   });
 
   it("requires file_key on first use", async () => {

@@ -10,7 +10,7 @@ PluginOS runs on your computer. It has no accounts, no analytics and no telemetr
 
 ## Optional comment operations
 
-The comment operations call `api.figma.com` with a Figma personal access token that you provide. The token is stored in Figma plugin client storage (`figma.clientStorage`) on your machine, under the key `pluginos_pat`. It is sent only to `api.figma.com`, in the `X-Figma-Token` header. You can remove it with the Clear button in the plugin's Setup tab, and you can revoke it in your Figma account settings at any time.
+The comment operations call `api.figma.com` with a Figma personal access token that you provide. The token is stored in Figma plugin client storage (`figma.clientStorage`) on your machine, under the key `pluginos_pat`, with the date you saved it under `pluginos_pat_saved_at` (so the plugin can show it; Figma tokens expire). It is sent only to `api.figma.com`, in the `X-Figma-Token` header. You can remove it with the Remove button under ⚙ Settings > Comments access in the plugin, and you can revoke it in your Figma account settings at any time.
 
 These operations are the only ones that reach a host other than `localhost`. The plugin manifest lists `https://api.figma.com` and `localhost` as its only network domains.
 

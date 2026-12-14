@@ -28,11 +28,37 @@ describe("build:dxt", () => {
     expect(manifest.version).toBe(pkg.version);
   });
 
-  it("declares pluginos@<version> as the mcp command", () => {
+  it("runs its own bundled server with Claude's Node (no npx, no Node install)", () => {
     const zip = new AdmZip(outFile);
     const manifest = JSON.parse(zip.getEntry("manifest.json")!.getData().toString("utf8"));
-    const pkg = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8"));
-    expect(manifest.server.mcp_config.args).toContain(`pluginos@${pkg.version}`);
+    expect(manifest.server.type).toBe("node");
+    expect(manifest.server.entry_point).toBe("server/index.js");
+    expect(manifest.server.mcp_config.command).toBe("node");
+    expect(manifest.server.mcp_config.args).toEqual(["${__dirname}/server/index.js"]);
+    expect(manifest.server.mcp_config.env.PLUGINOS_INSTALL_SOURCE).toBe("mcpb");
+    expect(JSON.stringify(manifest)).not.toContain("npx");
+  });
+
+  it("carries the bundled server, its UI and the Figma plugin files", () => {
+    const names = new AdmZip(outFile).getEntries().map((e) => e.entryName);
+    for (const f of [
+      "server/index.js",
+      "server/ui.html",
+      "server/bridge/manifest.json",
+      "server/bridge/code.js",
+      "server/bridge/ui.html",
+      "server/bridge/bootloader.html",
+    ]) {
+      expect(names).toContain(f);
+    }
+  });
+
+  it("bundles every npm dependency (nothing left to install)", () => {
+    const zip = new AdmZip(outFile);
+    const server = zip.getEntry("server/index.js")!.getData().toString("utf8");
+    expect(server).not.toMatch(
+      /^import [^\n]* from ["'](ws|zod|@modelcontextprotocol\/sdk[^"']*)["'];?$/m
+    );
   });
 
   it("keeps pluginos.dxt byte-identical to pluginos.mcpb", () => {

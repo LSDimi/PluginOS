@@ -143,7 +143,7 @@ describe("first run: what to do when no plugin is connected", () => {
     const { env, store } = fakeEnv({ manifest: true });
     env.reveal = undefined;
     const text = new FirstRun(env).noPluginText();
-    expect(text).not.toContain("Finder");
+    expect(text).not.toContain("Finder now shows");
     expect(text).toContain("Import plugin from manifest");
     expect(store.marker?.revealedAt).toBeUndefined();
   });
@@ -251,5 +251,65 @@ describe("get_status with no plugin connected", () => {
       advice: ["Run: npx pluginos doctor"],
     }));
     expect(p._hint).toBeUndefined();
+  });
+});
+
+describe("first start of the one-file installer (.mcpb)", () => {
+  function withInstall(opts: { manifest: boolean; ok?: boolean; platform?: NodeJS.Platform }) {
+    const state = { manifest: opts.manifest, installs: 0 };
+    const base = fakeEnv({ platform: opts.platform });
+    const env: FirstRunEnv = {
+      ...base.env,
+      manifestExists: () => state.manifest,
+      installBridge: async () => {
+        state.installs++;
+        if (opts.ok === false) return false;
+        state.manifest = true;
+        return true;
+      },
+    };
+    return { env, state, reveals: base.reveals, store: base.store };
+  }
+
+  it("no Figma plugin files: installs them and shows manifest.json once", async () => {
+    const { env, state, reveals, store } = withInstall({ manifest: false });
+    const fr = new FirstRun(env);
+    expect(await fr.installOnFirstStart()).toBe("installed");
+    expect(state.installs).toBe(1);
+    expect(reveals).toEqual(["/Users/x/.pluginos/bridge/manifest.json"]);
+    expect(store.marker?.revealedAt).toBeTruthy();
+    expect(fr.stage()).toBe("never_connected");
+    // A later "No plugin connected" does not open Finder a second time.
+    fr.noPluginText();
+    expect(reveals).toHaveLength(1);
+  });
+
+  it("files already there: installs nothing, reveals nothing", async () => {
+    const { env, state, reveals } = withInstall({ manifest: true });
+    expect(await new FirstRun(env).installOnFirstStart()).toBe("present");
+    expect(state.installs).toBe(0);
+    expect(reveals).toEqual([]);
+  });
+
+  it("install fails: says so, reveals nothing, guidance falls back to setup", async () => {
+    const { env, reveals } = withInstall({ manifest: false, ok: false });
+    const fr = new FirstRun(env);
+    expect(await fr.installOnFirstStart()).toBe("failed");
+    expect(reveals).toEqual([]);
+    expect(fr.noPluginText()).toContain("pluginos setup");
+  });
+
+  it("no installer wired (npx, tests): skipped", async () => {
+    const { env } = fakeEnv({ manifest: false });
+    expect(await new FirstRun(env).installOnFirstStart()).toBe("skipped");
+  });
+});
+
+describe("first run: the Figma import tip", () => {
+  it("macOS leads with dragging manifest.json from Finder into Figma's file window", () => {
+    const { env } = fakeEnv({ manifest: true });
+    const text = new FirstRun(env).noPluginText();
+    expect(text).toContain("drag manifest.json from Finder into the file window");
+    expect(text).toContain("⌘⇧G");
   });
 });

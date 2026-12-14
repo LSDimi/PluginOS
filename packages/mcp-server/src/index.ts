@@ -37,8 +37,18 @@ async function main(): Promise<void> {
   // tests set PLUGINOS_NO_BRIDGE_REFRESH=1 to leave the real machine alone:
   // there it never opens Finder or File Explorer.
   const firstRunEnv = defaultFirstRunEnv(version);
-  if (process.env.PLUGINOS_NO_BRIDGE_REFRESH === "1") delete firstRunEnv.reveal;
-  installFirstRun(new FirstRun(firstRunEnv));
+  if (process.env.PLUGINOS_NO_BRIDGE_REFRESH === "1") {
+    delete firstRunEnv.reveal;
+    delete firstRunEnv.installBridge;
+  }
+  const firstRun = new FirstRun(firstRunEnv);
+  installFirstRun(firstRun);
+  // One-file installer (.mcpb): put the Figma plugin files in place and show
+  // manifest.json, so importing it in Figma is the obvious next step.
+  void firstRun.installOnFirstStart().then((r) => {
+    if (r === "installed") console.error("[pluginos] Installed the Figma plugin files.");
+    if (r === "failed") console.error("[pluginos] Could not install the Figma plugin files.");
+  });
 
   let managerRef: LinkManager | null = null;
   const shimServer = createShimServer(
