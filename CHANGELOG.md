@@ -4,6 +4,8 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
+- **Cleanup ops work inside a selection.** `remove_hidden`, `round_values`, `rename_layers`, `populate_text` and `normalize_effects` given a selection or `node_ids` now act on the targets and every layer inside them, as the scan ops have since beta.6. Before, selecting a frame and cleaning it up changed 0 layers. `remove_hidden` removes a target only if the target itself is hidden. Inside an instance Figma refuses `remove()` and x/y: `remove_hidden` leaves those hidden layers and `round_values` leaves their x/y alone, listing them in `skipped` (before, a page-wide run threw on them); renames, `resize()`, text and effect styles there are overrides and still applied. The bulk-write plan counts the layers inside the targets, so a frame holding more than 25 changes returns a plan. Page scope and the other write ops are unchanged.
+
 ## 1.0.0-beta.7 — 2026-12-14
 
 - **Status pill contrast.** The panel's Connected, Connecting, Running and Mismatch pills use their own colour pairs, which pass WCAG AA (4.5:1) in light and dark. Since beta.6 restored Figma's theme colours, the Connected pill showed green text on a green fill.

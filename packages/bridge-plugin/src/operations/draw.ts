@@ -418,7 +418,7 @@ registerOperation({
     kind: "write" as const,
     touches: ["effectStyleId"] as const,
     description:
-      "Group layers with identical effects and no effect style, then bind each group to an existing or new local effect style. Dry run by default (dry_run: false to apply).",
+      "Group layers with identical effects and no effect style, then bind each group to an existing or new local effect style. A selection or node_ids covers the targets and every layer inside them. Dry run by default (dry_run: false to apply).",
     category: "draw" as const,
     defaultScope: "selection",
     params: {

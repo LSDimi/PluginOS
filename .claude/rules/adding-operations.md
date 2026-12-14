@@ -7,7 +7,7 @@ paths:
 
 1. Create file in `packages/bridge-plugin/src/operations/`
 2. Call `registerOperation({ manifest: {...}, execute: async (ctx: OperationContext) => {...} })`
-   - `ctx.nodes` — pre-resolved SceneNodes (respects `scope` param: `"selection"` or `"page"`; for ops in `DESCEND_OPS` (the scan ops plus `list_fonts` and `extract_palette`) a selection or `node_ids` also includes every node inside the targets, while other ops get exactly the targets)
+   - `ctx.nodes` — pre-resolved SceneNodes (respects `scope` param: `"selection"` or `"page"`; for ops in `DESCEND_OPS` (the scan ops, `list_fonts`, `extract_palette` and the cleanup writes in `DESCEND_WRITE_OPS`: `remove_hidden`, `round_values`, `rename_layers`, `populate_text`, `normalize_effects`) a selection or `node_ids` also includes every node inside the targets, while other ops get exactly the targets)
    - `ctx.figma` — Figma API reference
    - `ctx.params` — raw operation params
    - `ctx.MAX_RESULTS` — standard result cap (200)

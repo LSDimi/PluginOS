@@ -12,7 +12,7 @@ registerOperation({
     kind: "write" as const,
     touches: ["characters"] as const,
     description:
-      "Fill text nodes with placeholder content (lorem ipsum) or custom text. Can target selection or all text nodes matching a name pattern.",
+      "Fill text nodes with placeholder content (lorem ipsum) or custom text. Can target selection or all text nodes matching a name pattern; a selection or node_ids covers every text node inside the targets (text in instances included, as an override).",
     category: "content" as const,
     params: {
       text: {
