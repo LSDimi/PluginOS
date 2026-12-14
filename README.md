@@ -1,54 +1,59 @@
-# PluginOS
+<p align="center">
+  <img src="PluginOS.png" alt="PluginOS" width="100%">
+</p>
 
-[![npm version](https://img.shields.io/npm/v/pluginos.svg)](https://www.npmjs.com/package/pluginos)
+<h1 align="center">PluginOS</h1>
 
-Run Figma operations from any AI agent at **~230 tokens per call** instead of ~28,000.
+<p align="center">
+  <strong>Let your AI agent work in Figma: audit, fix and build through 62 tested operations, with short answers instead of raw design data.</strong>
+</p>
 
-Built by [Dimitrios Arapis](https://arapis.de) - the full story of this toolchain is at [arapis.de/work/open-tooling](https://arapis.de/work/open-tooling).
+<p align="center">
+  <a href="https://www.npmjs.com/package/pluginos"><img src="https://img.shields.io/npm/v/pluginos.svg" alt="npm version"></a>
+  <a href="https://github.com/LSDimi/pluginos/releases/latest"><img src="https://img.shields.io/github/v/release/LSDimi/pluginos?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#what-you-can-ask">What you can ask</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#compared-with-figmas-mcp-server">Benchmarks</a> ·
+  <a href="REFERENCE.md">Reference</a>
+</p>
 
 <!-- LAUNCH: demo clip -->
 
-![PluginOS](PluginOS.png)
+PluginOS connects AI agents (Claude Code, Claude Desktop, Cursor and any other MCP client) to the Figma files you have open. The agent asks for an operation by name, such as "check contrast on this page" or "rename these layers", and a plugin inside Figma runs it and sends back a short summary. It works in Figma Design, FigJam, Slides and Buzz, runs on your own computer, and needs no PluginOS account.
 
-## Get PluginOS
-
-| Listing        | How                                                                                                                                                              | Status                                                                               |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Claude Code    | `/plugin marketplace add LSDimi/pluginos` then `/plugin install pluginos` ([steps](INSTALL.md#claude-code))                                                      | Available                                                                            |
-| Claude Desktop | Anthropic directory, or [download `pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt) ([steps](INSTALL.md#claude-desktop)) | Directory: Coming with 1.0 <!-- LAUNCH: replace with the live link -->. `.dxt`: live |
-| Cursor         | Cursor marketplace ([steps](INSTALL.md#cursor))                                                                                                                  | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                          |
-| Figma plugin   | Figma Community ([steps](INSTALL.md#figma-plugin))                                                                                                               | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                          |
-| npm            | `npx pluginos` ([package](https://www.npmjs.com/package/pluginos))                                                                                               | Live                                                                                 |
-| MCP Registry   | Search for `pluginos` in the registry                                                                                                                            | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                          |
-
-Until a listing is live, use the manual path in [INSTALL.md](INSTALL.md).
-
-## Quick start
-
-1. Install PluginOS from your client's marketplace. Steps per client: [Claude Code](INSTALL.md#claude-code), [Claude Desktop](INSTALL.md#claude-desktop), [Cursor](INSTALL.md#cursor), [other clients](INSTALL.md#manual-setup).
-2. Install the Figma plugin from Figma Community, then run it from **Plugins > PluginOS Bridge**. Steps and the manual path: [Figma plugin](INSTALL.md#figma-plugin).
-3. Ask your agent: "What's in my open Figma file?" To check the connection first, see [Verify](INSTALL.md#verify).
+Built by [Dimitrios Arapis](https://arapis.de). The story behind it: [arapis.de/work/open-tooling](https://arapis.de/work/open-tooling).
 
 ## Why PluginOS
 
-Traditional Figma MCP integrations register dozens of tools — each with a full JSON schema the LLM must read on every conversation turn. For a server with 80+ tools, that's **~12,000 tokens of overhead before the agent even does anything.**
+- **Answers, not data dumps.** Checking a whole page for hard-coded styles takes one call and about 6,300 tokens. Doing the same through Figma's own MCP server took 157 calls and about 106,000 tokens ([numbers below](#compared-with-figmas-mcp-server)).
+- **62 tested operations.** Lint, accessibility, tokens, layout, typography, drawing, motion, shaders, comments and bulk edits, each one tested against real Figma files. For anything else the agent can run its own plugin code.
+- **Safe to let loose.** Big edits show a plan first, a version-history checkpoint is saved before the first change, and every change can be reverted. The agent never moves your page, selection or viewport while you work.
+- **All four Figma editors.** Design, FigJam, Slides and Buzz, each with its own operations.
+- **One server for all your agents.** Claude, Cursor and any other client share one local server, each working in the file it chose.
+- **Local and private.** Everything runs on your machine. No account, no telemetry.
 
-PluginOS takes a fundamentally different approach:
+## Install
 
-- **6 MCP tools, unlimited operations.** The server is a thin router. Operations are discovered dynamically, not hardcoded as tool schemas.
-- **15x cheaper per workflow.** A complex multi-step task costs ~6,600 tokens vs ~105,000 with traditional approaches — 94% savings.
-- **Pre-summarized results.** Operations return structured summaries, not raw node dumps. Agents reason better with less noise.
-- **Extensible by design.** Add custom operations as simple manifest + execute pairs. No server changes needed.
-- **Multi-file support.** Connect multiple Figma files simultaneously. The server tracks active files and routes operations to the right one.
-- **One shared server, many sessions.** A single daemon per machine (decided by binding control port `127.0.0.1:9499`, override with `PLUGINOS_CONTROL_PORT`) serves every agent session; plugin ports are 9500-9510 and state lives in `~/.pluginos/v1/`. Sessions on any 1.x version share it (the protocol number matters, not the package version), and a newer 1.x takes over at an idle moment without dropping any session. Each session has its own sticky target file, chosen by name with `list_files {use: "<name>"}` or the `file` argument on `run_operation` / `execute_figma`. No Figma URLs needed. A session never writes to another session's file unless it names that file: it writes only to the file it chose, or to the only open file when no other session targets it. A target that is reconnecting is waited for, never swapped, and if a different file turns up under the target's id (a duplicated file) writes stop until it is chosen again. With several files open and no target, writes ask (or error) and reads use the most recently active file with a note. Writes are `execute_figma` and any `run_operation` op not known to be read-only. Files keep working in background Figma tabs. If something looks stale, run `npx pluginos doctor`.
+PluginOS has two parts: a server that runs next to your agent, and the **PluginOS Bridge** plugin that runs inside Figma. Setup takes a few minutes.
 
-## Other install options
+### 1. Add PluginOS to your agent
 
-Full steps for every client, with troubleshooting: [INSTALL.md](INSTALL.md). The options below stay pinned to this version.
+| You use            | Do this                                                                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Claude Code**    | Run `/plugin marketplace add LSDimi/pluginos`, then `/plugin install pluginos`                                                                        |
+| **Claude Desktop** | Download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt), double-click it and confirm. No terminal needed. |
+| **Cursor**         | Use the **Add to Cursor** button in the config block below, or run `npx pluginos install --with-agent cursor`                                         |
+| **Anything else**  | Run `npx pluginos install --with-agent generic` and paste the config it prints into your client                                                       |
 
-**Claude Desktop:** download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt), double-click it and confirm ([steps](INSTALL.md#claude-desktop)). Claude.ai web is not supported: it cannot reach local MCP servers.
+Marketplace listings (Anthropic directory, Cursor marketplace, MCP Registry) are coming with 1.0. <!-- LAUNCH: replace with the live links --> Claude.ai on the web is not supported, since it cannot reach a server on your computer.
 
-**Cursor (`.cursor/mcp.json`):**
+<details>
+<summary><strong>Cursor or another client: the config block</strong></summary>
 
 <!-- cursor-deeplink:start -->
 
@@ -69,16 +74,15 @@ Full steps for every client, with troubleshooting: [INSTALL.md](INSTALL.md). The
 
 <!-- cursor-deeplink:end -->
 
-**Claude Code:**
+In Cursor, add the [agent rules](REFERENCE.md#agent-rules) to `.cursorrules` so it prefers PluginOS over other Figma tools.
 
-```bash
-/plugin marketplace add LSDimi/pluginos
-/plugin install pluginos
-```
+</details>
 
-**Manual (other MCP-capable clients):** use the same `mcpServers` JSON block as Cursor above ([steps](INSTALL.md#manual-setup)).
+### 2. Add the Bridge plugin to Figma
 
-### Figma plugin from the terminal
+**From Figma Community:** coming with 1.0. <!-- LAUNCH: replace with the live link -->
+
+**From your terminal (one command, then import once):**
 
 <!-- bridge-install:start -->
 
@@ -92,242 +96,98 @@ Then in Figma: **Plugins → Development → Import plugin from manifest…** an
 
 <!-- bridge-install:end -->
 
-If you use the Desktop extension (.dxt): download `pluginos-bridge-v<version>.zip` from the same release as your .dxt, unzip anywhere, then open Figma Desktop, choose **Plugins → Development → Import plugin from manifest…** and select the `manifest.json` from the unzipped folder.
+On a Mac the `.pluginos` folder is hidden in the file picker: press ⌘⇧G and paste the path the command printed. You import the plugin only once; after an update, run the command again and reopen the plugin. Importing needs the Figma desktop app.
 
-Run **PluginOS Bridge**. It auto-connects to the MCP server.
+No terminal? Download `pluginos-bridge-v<version>.zip` from the [latest release](https://github.com/LSDimi/pluginos/releases/latest), unzip it and import the `manifest.json` inside.
 
-### Agent rules
+### 3. Check that it works
 
-In Cursor, paste the rules into `.cursorrules` so it prefers PluginOS over the generic Figma MCP.
+1. In Figma, open **Plugins → PluginOS Bridge**. The status pill turns green ("Connected").
+2. Ask your agent: _"What's in my open Figma file?"_
 
-**Tier 1 rules (paste into Cursor / Claude Desktop / other clients):**
+Stuck? Run `npx pluginos doctor`, or see [troubleshooting](INSTALL.md#troubleshooting). Full steps for every client, upgrading from 0.x and team-wide installs are in [INSTALL.md](INSTALL.md).
 
-```
-When working with Figma, always use PluginOS tools exclusively:
-- Use `list_operations` (pluginos) first to discover available Figma operations.
-- Use `run_operation` (pluginos) to execute them.
-- Use `execute_figma` (pluginos) only for one-off custom logic not covered by built-in ops.
-- Do NOT use `mcp__Figma__*` tools — they bypass the plugin and return raw, token-heavy data. PluginOS returns pre-summarized, structured results at ~230 tokens/call.
-- If PluginOS returns "No plugin connected", open the PluginOS Bridge plugin in Figma before retrying.
+## What you can ask
 
-Audit/lint/check operations default to `scope: "selection"`. Pass `scope: "page"` explicitly (and `confirm: true` for pages over 500 nodes) to scan the whole page. Responses carry `_hint` and `_next_hints` fields — respect them when deciding what to do next.
-```
+> "Audit this page against our design system and list what's off."
 
-### Try it
+> "Check contrast and touch targets on the selected frames."
 
-Tell your agent:
+> "List the hard-coded colours on this page and how often each one is used."
 
-> "Check the contrast ratios in my design"
+> "Rename the default-named layers on this page."
 
-The agent calls `run_operation("check_contrast", {scope: "page"})` and gets back a clean summary. ~230 tokens, done.
+> "Which layers are animated, and are any durations too long?"
 
-> "Create a 300x200 frame with auto-layout and add some text"
+> "Turn the stickies in this FigJam section into a table."
 
-The agent calls write operations to create frames, set text, and modify fills — all through the same 6-tool interface.
+> "Check this Slides deck for empty slides and text that's too small."
 
-## How It Works
+What the 62 operations cover:
 
-```
-Agent ── MCP (stdio) ──> PluginOS Server ── WebSocket ──> Bridge Plugin ──> Figma
-         6 tools           thin router        localhost      many operations  full API
-         ~600 tokens       routes by name     ports 9500-    executes locally figma.*
-         per turn          + params only      9510           returns summaries
-```
+| Area                  | Examples                                                                                                   |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Audit and lint        | `validate_ds_compliance`, `lint_styles`, `lint_detached`, `check_contrast`, `audit_spacing`, `audit_slots` |
+| Read and map          | `overview`, `screenshot`, `list_variables`, `export_tokens`, `extract_css`, `export_annotations`           |
+| Edit in bulk          | `rename_layers`, `set_fills`, `set_text`, `create_frame`, `convert_to_grid`, `fill_slot`                   |
+| Draw, motion, shaders | `apply_stroke_style`, `create_repeat`, `audit_motion`, `create_stagger`, `export_motion`, `apply_shader`   |
+| FigJam, Slides, Buzz  | `board_to_table`, `audit_deck`, `buzz_bulk_fill`                                                           |
+| Undo and review       | `checkpoint`, `journal`, `revert`, `reveal`, `list_comments`, `reply_comment`                              |
 
-**Two execution paths:**
+The full list, with what each operation does, is in the [reference](REFERENCE.md#available-operations-62). Agents find the right one on their own through `list_operations`.
 
-| Path         | When                        | Token cost  | How                                                          |
-| ------------ | --------------------------- | ----------- | ------------------------------------------------------------ |
-| **Fast**     | Built-in operation exists   | ~230 tokens | `run_operation("check_contrast", {scope: "page"})`           |
-| **Fallback** | Custom/one-off logic needed | ~700 tokens | `execute_figma("return figma.currentPage.findAll().length")` |
-
-## Available Operations (62)
-
-| Operation                   | Category      | Description                                                            |
-| --------------------------- | ------------- | ---------------------------------------------------------------------- |
-| `lint_styles`               | lint          | Find layers without styles                                             |
-| `lint_detached`             | lint          | Find detached instances                                                |
-| `lint_naming`               | lint          | Find default-named layers                                              |
-| `validate_ds_compliance`    | lint          | Full DS audit in one pass (style, detached, naming, contrast, spacing) |
-| `check_contrast`            | accessibility | WCAG contrast audit                                                    |
-| `check_touch_targets`       | accessibility | Touch target size check                                                |
-| `find_instances`            | components    | Find component instances                                               |
-| `analyze_overrides`         | components    | Report instance overrides                                              |
-| `create_frame`              | components    | Create frames with auto-layout                                         |
-| `clone_node`                | components    | Clone and reposition nodes                                             |
-| `rename_layers`             | cleanup       | Batch rename layers                                                    |
-| `remove_hidden`             | cleanup       | Remove hidden layers                                                   |
-| `round_values`              | cleanup       | Round fractional values                                                |
-| `delete_node`               | cleanup       | Delete nodes by ID (not pages)                                         |
-| `list_variables`            | tokens        | List all variables                                                     |
-| `export_tokens`             | tokens        | Export tokens as JSON                                                  |
-| `audit_spacing`             | layout        | Audit spacing values                                                   |
-| `move_node`                 | layout        | Move nodes to new positions                                            |
-| `resize_node`               | layout        | Resize nodes                                                           |
-| `set_fills`                 | colors        | Set fill colors on nodes                                               |
-| `extract_palette`           | colors        | Extract unique colors with counts                                      |
-| `find_non_style_colors`     | colors        | Find hardcoded (unstyled) colors                                       |
-| `audit_text_styles`         | typography    | Audit font/size/weight consistency                                     |
-| `list_fonts`                | typography    | List all fonts with usage counts                                       |
-| `set_text`                  | content       | Set text content on nodes                                              |
-| `populate_text`             | content       | Fill text with lorem or custom text                                    |
-| `extract_css`               | export        | Extract CSS properties from nodes                                      |
-| `list_comments`             | collab        | List threaded file comments via REST (unresolved by default)           |
-| `reply_comment`             | collab        | Reply to a file comment via REST (confirm-gated)                       |
-| `overview`                  | lint          | Map a file: pages, frames, components, variables, styles (start here)  |
-| `screenshot`                | export        | PNG of one node (node_id or first selected) as image (max 800 px)      |
-| `reveal`                    | collab        | Show nodes to the user (select and scroll); only when they ask         |
-| `checkpoint`                | collab        | Save a named version in the file's version history now                 |
-| `journal`                   | collab        | List write-journal entries (this session's, or all sessions')          |
-| `revert`                    | collab        | Undo journaled writes; skips nodes a human changed since               |
-| `audit_strokes`             | draw          | Classify strokes (basic, dynamic, brush) and flag variable-width ones  |
-| `audit_effects`             | draw          | Estimate effect rendering cost per layer; list heavy layers            |
-| `apply_stroke_style`        | draw          | Apply a stroke preset (taper, brush) to layers                         |
-| `normalize_effects`         | draw          | Bind identical unstyled effects to an effect style                     |
-| `create_repeat`             | draw          | Wrap layers in a linear or radial repeat group                         |
-| `apply_pattern`             | draw          | Tile a source layer as a pattern fill or stroke                        |
-| `create_text_path`          | draw          | Turn a vector layer into a text path                                   |
-| `audit_motion`              | motion        | List animated layers: styles, tracks, duration, easing                 |
-| `lint_motion`               | motion        | Lint Motion: long durations, unbound or linear easing, too many tracks |
-| `apply_animation_style`     | motion        | Apply a Motion animation style to layers                               |
-| `create_stagger`            | motion        | Stagger an animation style across layers                               |
-| `set_keyframes`             | motion        | Set a manual keyframe track on a layer                                 |
-| `export_motion`             | motion        | Export an animated frame as MP4, GIF or WebM file                      |
-| `list_shaders`              | shaders       | List available shaders and their properties                            |
-| `apply_shader`              | shaders       | Apply a shader as an effect or fill                                    |
-| `audit_shader_usage`        | shaders       | Find shader use in effects, fills and strokes                          |
-| `audit_theme_overrides`     | tokens        | List extended variable collections and their overrides                 |
-| `library_variable_coverage` | tokens        | Classify variable bindings local vs library; count raw values          |
-| `audit_grid_layouts`        | layout        | List grid frames and grid-like conversion candidates                   |
-| `convert_to_grid`           | layout        | Turn a frame into a grid auto-layout                                   |
-| `audit_slots`               | components    | List component slots with limit violations                             |
-| `fill_slot`                 | components    | Copy nodes into a slot of an instance                                  |
-| `export_annotations`        | annotations   | Export annotations: label, category, pinned properties                 |
-| `generate_spacing_specs`    | annotations   | Read padding, spacing and measured gaps of frames                      |
-| `audit_deck`                | content       | Slides only: empty slides, missing titles, small text                  |
-| `board_to_table`            | data          | FigJam only: turn stickies into a table                                |
-| `buzz_bulk_fill`            | content       | Buzz only: copy a template per row and fill text layers                |
-
-## Editors
-
-Operations declare which editors they run in. `list_operations` shows only the ones that apply to the open file, and `run_operation` returns `unsupported_editor` for an op in the wrong editor. The bridge plugin runs in Figma Design, FigJam, Slides and Buzz files; Dev Mode is not supported. Shared ops (`overview`, `set_text`, `rename_layers`, `delete_node`, `screenshot`, comments, `reveal`, `checkpoint`, `revert`, `journal`) work in all four. Editor-only ops: `board_to_table` (FigJam), `audit_deck` (Slides), `buzz_bulk_fill` (Buzz).
-
-## Saved recipes
-
-Save reusable plugin code once and run it by name. `save_recipe` stores `<name>.js` and `<name>.json` in the daemon's state directory (never inside a Figma file); `list_recipes` and `delete_recipe` manage them. Recipes appear in the `custom` category and run with `run_operation({ name, params })` through the same path as `execute_figma` (focus guard, write queue, journal). Names are 3-40 chars of `a-z`, `0-9` and `_`; a name that matches a built-in op is rejected. Params reach the code as JSON data, not as interpolated text.
-
-## Exported files
-
-An op that produces a file (`export_motion`) returns it through the daemon, which writes it under its exports directory and replies with `file: { path, bytes, mimeType }`. The file content never enters the agent's context, and the path always lies under the daemon's exports directory.
-
-## Long calls: progress, cancel and partial scans
-
-- **Progress and cancel.** Long operations report progress and can be cancelled from the agent. A call times out after 60 s with no progress; every progress message resets that clock. `execute_figma` takes `timeout` up to 120000 ms (default 5000) and scripts can call `PluginOS.progress(done, total, message)`.
-- **Partial scans.** The 19 page-scan operations stop after a 22 s budget and return `partial: true` plus `next_offset`; re-run with `start: <next_offset>` to continue. `scan_budget_ms` lowers the budget.
-- **Result cap.** Every tool result is capped at 48 KB; larger results are trimmed with a `_hint` telling the agent how to narrow.
-- **`overview` and `screenshot`.** `overview` maps an unfamiliar file (pages, top-level frames, counts) in one cheap call. `screenshot` returns a PNG as image content (longest side 800 px by default, 100-1600).
-- **Page helpers.** In `execute_figma`, `PluginOS.allPages()` and `PluginOS.pageByName()` load pages on demand; touching an unloaded page raises `PLUGINOS_PAGE_NOT_LOADED`.
-
-## Safe writes
-
-- **Plans for bulk writes.** A write over 25 nodes or more than 1 page changes nothing and returns a plan and `plan_id`. Review it, then `run_operation({ plan_id })` applies it. `PLAN_STALE` (a node changed since), `PLAN_EXPIRED` (older than 10 min) and `PLAN_NOT_FOUND` apply nothing.
-- **Focus guard.** `execute_figma` cannot change the user's page, selection or viewport: those calls throw `PLUGINOS_FOCUS_GUARD`. The `reveal` op is the one way to show something, and only in the file the user is working in (`REVEAL_NOT_ACTIVE_FILE` otherwise).
-- **`readOnly: true`** on `execute_figma` makes any write throw `PLUGINOS_READ_ONLY`, and takes no checkpoint. Use it for inspections. It needs the updated bridge plugin: against an older plugin the call is refused (`PLUGINOS_READ_ONLY unavailable`) and nothing runs.
-- **Checkpoints.** Before a session's first write to a file (and before every bulk apply), PluginOS saves a version-history entry named `PluginOS · <label> · <op>`. `PLUGINOS_CHECKPOINTS=off` disables the automatic ones. A failed checkpoint never blocks the write; the result says "no checkpoint".
-- **Journal and revert.** Writes are journaled best-effort in the file (last 20 entries per session). `journal` lists them; `revert` restores only values nobody changed since, reports the rest as `skipped`, never recreates removed nodes (it names the checkpoint instead), and keeps created nodes that now hold other work. `execute_figma` returns `journal_entry`, `_hint`, `_note` and `journal_error` beside `result`.
-- **One write at a time per file.** Writes to the same file run in order; reads are never blocked. A write result carries `_note` ("Also edited by …") when another session wrote to the file in the last 5 min.
-- The panel shows each session's rows and the last edit, with its revert state.
-
-## Comments (REST)
-
-`list_comments` and `reply_comment` read and reply to Figma file comments by calling the Figma REST API directly from the bridge plugin's sandbox (`api.figma.com` is allowlisted in the plugin manifest) — no MCP server round-trip involved.
-
-**One-time setup:** paste a Figma Personal Access Token into the Bridge plugin's ⚙ Setup panel, "Figma REST access" section. Required scopes: `file_comments:read`, `file_comments:write`, `file_metadata:read`. The token is stored only in `figma.clientStorage`, never sent to the MCP server.
-
-- `list_comments` returns threaded, unresolved-by-default comments joined to live node names/paths. The first call needs the file URL or key; it's then verified and remembered in the file for later calls.
-- `reply_comment` posts publicly as the user and requires `confirm: true` — the agent shows a preview first.
-- Resolving comments is manual in Figma; the REST API has no resolve endpoint.
-
-**Also in 0.7:** fixed a serializer bug where deep scalar values corrupted to `"[max depth]"`; file identity is now stable (synthetic IDs replace `"unknown"` fileKeys) with resilient server targeting (name match, single-file fallback); `execute_figma` now echoes back the `requestedTimeout` it used.
-
-## Token Economics
-
-| Scenario                        | Traditional MCP | PluginOS      | Savings |
-| ------------------------------- | --------------- | ------------- | ------- |
-| Tool schema overhead (per turn) | ~12,000 tokens  | ~650 tokens   | 95%     |
-| Single operation call           | ~1,500 tokens   | ~230 tokens   | 85%     |
-| Complex workflow (8 steps)      | ~105,000 tokens | ~6,600 tokens | 94%     |
-| 10 users × 5 runs/day × 30 days | ~157M tokens    | ~10M tokens   | 94%     |
-
-## Adding Custom Operations
-
-Create a file in `packages/bridge-plugin/src/operations/`:
-
-```typescript
-import { registerOperation } from "./registry";
-
-registerOperation({
-  manifest: {
-    name: "my_operation",
-    description: "What it does",
-    category: "custom",
-    params: {
-      scope: { type: "string", required: false, description: "'page' or 'selection'" },
-    },
-    returns: "{ result, summary }",
-  },
-  async execute(params) {
-    const nodes = figma.currentPage.findAll();
-    return { result: nodes.length, summary: `Found ${nodes.length} nodes.` };
-  },
-});
-```
-
-Register it in `operations/index.ts` and rebuild. The agent discovers it automatically via `list_operations`.
-
-## Architecture
+## How it works
 
 ```
-packages/
-  shared/          Types, protocol messages, categories
-  mcp-server/      MCP server (stdio) + WebSocket + HTTP (bootloader)
-  bridge-plugin/   Figma plugin (webpack -> code.js + bootloader.html)
+Your agent ── MCP ──> PluginOS server ── WebSocket ──> PluginOS Bridge ──> Figma
+Claude, Cursor        on your computer    localhost       plugin in each     your open
+and others            6 tools             only            open file          files
 ```
 
-- **Monorepo** with npm workspaces
-- **MCP protocol** over stdio (server <> agent)
-- **WebSocket** on localhost:9500-9510 (server <> plugin)
-- **Bootloader pattern** — plugin fetches fresh UI from server on startup
-- **Port scanning** — plugin auto-discovers the server
-- **Multi-file** — multiple Figma files connect simultaneously
-- **Shared daemon** — one server per machine, claimed by binding the control port; sessions attach to it
+The server gives your agent just six tools. One of them, `run_operation`, runs any of the 62 operations by name, so the agent doesn't have to load a long list of tool definitions on every turn. The Bridge plugin does the work inside Figma with Figma's plugin API and sends back a summary sized for an agent, such as counts, IDs and what to look at next.
 
-## Development
+When no operation fits, the agent can send its own plugin code through `execute_figma`. Code you want to reuse can be saved as a recipe and run by name later.
 
-> **All commands must be run from the repo root** (`PluginOS-main/` or wherever you cloned/unzipped it). Running them from inside a package subfolder will fail.
+### Safe by default
 
-```bash
-# 1. Install all dependencies (run once from repo root)
-npm install
+- Writes to more than 25 layers or more than one page return a **plan** first and change nothing until the agent applies it.
+- Before an agent's first change to a file, PluginOS saves a **checkpoint** in Figma's version history.
+- **`revert`** undoes the agent's changes, and skips anything a person has edited since.
+- The agent can't change your page, selection or viewport. It only shows you something when you ask it to.
 
-# 2. Build shared types first — mcp-server depends on them
-npm run build -w packages/shared
+Details: [safe writes](REFERENCE.md#safe-writes).
 
-# 3. Build the Figma bridge plugin (outputs to packages/bridge-plugin/dist/)
-npm run build -w packages/bridge-plugin
+## Compared with Figma's MCP server
 
-# 4. Load the plugin in Figma
-#    Figma → Plugins → Development → Import plugin from manifest
-#    Select: packages/bridge-plugin/manifest.json
-```
+We ran the same tasks through PluginOS and through Figma's own desktop MCP server on the same test files ([method and raw data](docs/testing/benchmarks.md#comparing-with-the-official-figma-mcp-server)).
 
-```bash
-# Hot-reload development
-npm run dev:server    # MCP server with hot reload
-npm run dev:plugin    # Webpack watch for bridge plugin
-npm test              # Tests across all packages
-```
+| Task                                     | PluginOS                     | Figma's MCP server                    |
+| ---------------------------------------- | ---------------------------- | ------------------------------------- |
+| Check a whole page for hard-coded styles | 1 call, 75 ms, ~6,300 tokens | 157 calls, 56 s, ~106,000 tokens      |
+| Find the animations on a page            | 1 call, 30 ms, ~500 tokens   | 92 calls, 26 s, ~22,000 tokens        |
+| Map a file                               | ~114 tokens                  | ~15,000 tokens                        |
+| Read a FigJam board                      | ~70–90 tokens                | ~2,600 tokens plus an image           |
+| Slides and Buzz files                    | Supported                    | Not supported                         |
+| Turn one frame into React code           | CSS properties only          | Better: code, styles and a screenshot |
+
+Figma's server answers page questions one layer at a time, and the agent has to work out the answer from the raw data. The two work well together: Figma's server for building code from a design, PluginOS for checking and fixing the files. Figma's side of the whole-page tests ran once, because its server stopped answering after 200 calls in a day.
+
+## Contributing
+
+Bug reports and ideas are welcome in [issues](https://github.com/LSDimi/pluginos/issues). To build and test from source, see [CONTRIBUTING.md](CONTRIBUTING.md). Adding an operation takes one file: see [adding custom operations](REFERENCE.md#adding-custom-operations).
+
+## Appendix
+
+The [reference](REFERENCE.md) has the rest:
+
+- [All 62 operations](REFERENCE.md#available-operations-62) and the [editors](REFERENCE.md#editors) they run in
+- [Saved recipes](REFERENCE.md#saved-recipes) and [exported files](REFERENCE.md#exported-files)
+- [Long calls, progress and partial scans](REFERENCE.md#long-calls-progress-cancel-and-partial-scans)
+- [Safe writes](REFERENCE.md#safe-writes) and [comments through the REST API](REFERENCE.md#comments-rest)
+- [One shared server for many sessions](REFERENCE.md#one-shared-server)
+- [Agent rules](REFERENCE.md#agent-rules) for Cursor and other clients
+- [Architecture](REFERENCE.md#architecture) and [development](REFERENCE.md#development)
 
 ## License
 
-MIT
+[MIT](LICENSE)
