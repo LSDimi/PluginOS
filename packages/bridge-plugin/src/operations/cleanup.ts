@@ -56,11 +56,11 @@ function roundPlan(node: any): { round: string[]; layout: number; instanceXY: bo
   let layout = 0;
   const inInstance = insideInstance(node);
   const xy = ["x", "y"].filter((p) => p in node && fractionalNumber(node[p]));
-  const instanceXY = inInstance && xy.length > 0;
-  if (!inInstance) {
-    if (layoutPositioned(node)) layout += xy.length;
-    else round.push(...xy);
-  }
+  // Auto-layout sets these x/y, inside an instance or not: leave them, never skip them.
+  const byLayout = layoutPositioned(node);
+  const instanceXY = inInstance && !byLayout && xy.length > 0;
+  if (byLayout) layout += xy.length;
+  else if (!inInstance) round.push(...xy);
   if ("width" in node && "height" in node) {
     for (const axis of ["width", "height"] as const) {
       if (!fractionalNumber(node[axis])) continue;

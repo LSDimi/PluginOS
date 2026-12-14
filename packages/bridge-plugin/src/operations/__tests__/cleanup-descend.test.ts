@@ -201,6 +201,17 @@ describe("round_values leaves auto-layout values alone", () => {
     expect(out.summary).toContain("Left 2 values set by auto-layout or auto-size alone.");
   });
 
+  it("auto-layout child inside an instance: x/y left to the layout, not skipped", async () => {
+    const label = child("Label", { layoutSizingHorizontal: "HUG", layoutSizingVertical: "HUG" });
+    lockedInInstance(label);
+    const inst = container("INSTANCE", [label], { layoutMode: "HORIZONTAL" });
+    const out = await dispatch("round_values", { node_ids: [inst.id], dry_run: false });
+    expect(out.count).toBe(0);
+    expect(out.skipped).toBeUndefined();
+    expect(out.left_to_layout).toBe(4);
+    expect([label.x, label.y]).toEqual([1.5, 2.5]);
+  });
+
   it("absolute-positioned child: x/y are rounded", async () => {
     const a = child("a", { layoutPositioning: "ABSOLUTE" });
     const f = row([a]);
