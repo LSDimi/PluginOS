@@ -28,6 +28,24 @@ Per-group results: [`live-suite/`](live-suite/). Benchmarks: [`benchmarks.md`](b
 
 Delete the `Suite · …` sections (Design, FigJam) or slides/assets (Slides, Buzz), then follow the per-group files in order. Each row there gives the fixture, the call and the expected result.
 
+## Results — 1.0.0-beta.7, 2026-12-14
+
+Re-run beside the beta.5 suite (sections, slides and assets named `Suite b7 · …`). Details: [beta7-results.md](live-suite/beta7-results.md).
+
+| Group | Pass | Note | Fail |
+|---|---|---|---|
+| Quality | 21 | 1 | 3 |
+| Tokens, layout, content, collab | 18 | 5 | 0 |
+| Draw, motion, shaders, recipes | 16 | 4 | 0 |
+| FigJam | 10 | 3 | 0 |
+| Slides | 8 | 4 | 0 |
+| Buzz | 9 | 3 | 0 |
+| **Total** | **82** | **20** | **3** |
+
+- Fixed since beta.5: issues 1, 2, 3, 4, 6, 8, 9 and 11. Issue 5 changed: a frame animated only through children now exports.
+- Fails: `analyze_overrides` (issue 7, still open) and `remove_hidden` / `round_values` with a frame in `node_ids` (they act on the given nodes only, as documented for write ops; the children are not cleaned). `rename_layers`, `populate_text` and `normalize_effects` behave the same (notes).
+- Not verified on beta.7: the Slides `delete_node` refusal (the run was blocked by the agent's permission check, not by PluginOS); comments still need each file's URL.
+
 ## Results — 1.0.0-beta.5, 2026-12-13
 
 | Group | File | Pass | Note | Fail | Details |
