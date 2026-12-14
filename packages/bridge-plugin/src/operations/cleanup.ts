@@ -21,13 +21,25 @@ function renamedName(name: string, params: Record<string, unknown>): string {
   return newName;
 }
 
-/** Nodes with a fractional x, y, width or height (what round_values changes). */
-function hasFractional(node: any): boolean {
-  for (const prop of ["x", "y", "width", "height"]) {
+/** Whether any of `props` on `node` holds a fractional number. */
+function hasFractional(
+  node: any,
+  props: readonly string[] = ["x", "y", "width", "height"]
+): boolean {
+  for (const prop of props) {
     const v = node[prop];
     if (typeof v === "number" && v !== Math.round(v)) return true;
   }
   return false;
+}
+
+/**
+ * What round_values changes on a node. Inside an instance Figma refuses x/y
+ * (relative-transform is not overridable) but allows resize(), so only
+ * width/height count there.
+ */
+function roundable(node: any): boolean {
+  return insideInstance(node) ? hasFractional(node, ["width", "height"]) : hasFractional(node);
 }
 
 // --- rename_layers ---
@@ -38,7 +50,7 @@ registerOperation({
     kind: "write" as const,
     touches: ["name"] as const,
     description:
-      "Batch rename layers using find/replace, prefix, suffix, or sequential numbering. Given a selection or node_ids it renames the targets and every layer inside them; layers inside an instance are skipped (Figma does not allow renaming them).",
+      "Batch rename layers using find/replace, prefix, suffix, or sequential numbering. Given a selection or node_ids it renames the targets and every layer inside them (layers inside instances included, as overrides).",
     category: "cleanup" as const,
     params: {
       find: {
@@ -72,13 +84,11 @@ registerOperation({
         description: "Explicit node ids to act on; takes precedence over scope.",
       },
     },
-    returns: "{ renamed, skipped?: Array<{nodeId, nodeName, reason}>, summary }",
+    returns: "{ renamed, summary }",
   },
   async plan(ctx: OperationContext) {
     await loadPagesOf(ctx.figma, ctx.nodes);
-    const changing = ctx.nodes.filter(
-      (n) => renamedName(n.name, ctx.params) !== n.name && !insideInstance(n)
-    );
+    const changing = ctx.nodes.filter((n) => renamedName(n.name, ctx.params) !== n.name);
     return planOver(ctx, changing, "Rename", "layers", (n) => ({
       id: n.id,
       from: n.name,
@@ -89,16 +99,11 @@ registerOperation({
     const { nodes, params } = ctx;
 
     let renamed = 0;
-    const skipped: SkippedLayer[] = [];
 
     for (const node of nodes) {
       const newName = renamedName(node.name, params);
 
       if (newName !== node.name) {
-        if (insideInstance(node)) {
-          skipped.push(skippedInInstance(node));
-          continue;
-        }
         if (ctx.journal) ctx.journal.before(node, "name");
         node.name = newName;
         renamed++;
@@ -108,10 +113,7 @@ registerOperation({
     ctx.figma.commitUndo();
     return {
       renamed,
-      ...(skipped.length > 0 ? { skipped: skipped.slice(0, ctx.MAX_RESULTS) } : {}),
-      summary:
-        `Renamed ${renamed} layers.` +
-        (skipped.length > 0 ? ` Skipped ${skipped.length} inside instances.` : ""),
+      summary: `Renamed ${renamed} layers.`,
     };
   },
 });
@@ -197,7 +199,7 @@ registerOperation({
     kind: "write" as const,
     touches: ["x", "y", "width", "height"] as const,
     description:
-      "Round all fractional x, y, width, height values to whole pixels for pixel-perfect designs. Given a selection or node_ids it rounds the targets and every layer inside them; layers inside an instance are skipped (Figma does not allow moving or resizing them).",
+      "Round all fractional x, y, width, height values to whole pixels for pixel-perfect designs. Given a selection or node_ids it rounds the targets and every layer inside them; inside an instance only width and height are rounded (Figma does not allow moving those layers), and layers with a fractional x or y there are listed in skipped.",
     category: "cleanup" as const,
     params: {
       scope: {
@@ -222,7 +224,7 @@ registerOperation({
   // Only reached with dry_run: false (dry runs are reads, never planned).
   async plan(ctx: OperationContext) {
     await loadPagesOf(ctx.figma, ctx.nodes);
-    const fractional = ctx.nodes.filter((n) => hasFractional(n) && !insideInstance(n));
+    const fractional = ctx.nodes.filter(roundable);
     return planOver(ctx, fractional, "Round values on", "layers");
   },
   async execute(ctx: OperationContext) {
@@ -239,11 +241,9 @@ registerOperation({
     const skipped: SkippedLayer[] = [];
 
     for (const node of nodes) {
-      if (insideInstance(node)) {
-        if (hasFractional(node)) skipped.push(skippedInInstance(node));
-        continue;
-      }
-      for (const prop of ["x", "y"] as const) {
+      const inInstance = insideInstance(node);
+      if (inInstance && hasFractional(node, ["x", "y"])) skipped.push(skippedInInstance(node));
+      for (const prop of inInstance ? [] : (["x", "y"] as const)) {
         if (prop in node) {
           const val = (node as any)[prop];
           if (typeof val === "number" && val !== Math.round(val)) {
@@ -303,7 +303,9 @@ registerOperation({
         (dryRun
           ? `Found ${fractional.length} fractional values (dry run).`
           : `Rounded ${fractional.length} values to whole pixels.`) +
-        (skipped.length > 0 ? ` Skipped ${skipped.length} layers inside instances.` : ""),
+        (skipped.length > 0
+          ? ` Left x/y of ${skipped.length} layers inside instances unrounded.`
+          : ""),
     };
   },
 });

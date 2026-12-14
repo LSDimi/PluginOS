@@ -53,22 +53,24 @@ function container(type: string, kids: MockNode[], props: Record<string, unknown
   return f;
 }
 
-/** A layer inside an instance: Figma forbids removing, moving, resizing or renaming it. */
+/**
+ * A layer inside an instance, as live Figma treats it: remove() and setting
+ * x/y throw; rename, resize(), characters and effects are allowed overrides.
+ */
 function lockedInInstance(n: MockNode): void {
   n.remove = () => {
-    throw new Error("Cannot remove a node inside an instance");
+    throw new Error("Removing this node is not allowed");
   };
-  n.resize = () => {
-    throw new Error("Cannot resize a node inside an instance");
-  };
-  for (const prop of ["x", "y", "name"]) {
+  for (const prop of ["x", "y"]) {
     let v = n[prop];
     Object.defineProperty(n, prop, {
       configurable: true,
       enumerable: true,
       get: () => v,
       set: (next) => {
-        if (next !== v) throw new Error(`Cannot change ${prop} of a node inside an instance`);
+        if (next !== v) {
+          throw new Error("This property cannot be overridden in an instance: relative-transform");
+        }
         v = next;
       },
     });
@@ -174,16 +176,16 @@ describe("round_values acts inside the targets", () => {
     expect([b.x, b.y, b.width, b.height]).toEqual([2, 3, 11, 20]);
   });
 
-  it("a layer inside an instance is skipped, not thrown", async () => {
+  it("inside an instance: width/height rounded, x/y skipped, nothing thrown", async () => {
     const a = fractional("a");
     const ic = fractional("icon");
     const inst = container("INSTANCE", [ic]);
     lockedInInstance(ic);
     const f = container("FRAME", [a, inst]);
     const out = await dispatch("round_values", { node_ids: [f.id], dry_run: false });
-    expect(out.count).toBe(4);
+    expect(out.count).toBe(6);
     expect(a.x).toBe(2);
-    expect(ic.x).toBe(1.5);
+    expect([ic.x, ic.y, ic.width, ic.height]).toEqual([1.5, 2.5, 11, 20]);
     expect(out.skipped).toEqual([
       { nodeId: ic.id, nodeName: "icon", reason: "inside an instance" },
     ]);
@@ -218,18 +220,16 @@ describe("rename_layers acts inside the targets", () => {
     expect([a.name, b.name, t.name, f.name]).toEqual(["Layer", "Layer", "Title", "Card"]);
   });
 
-  it("a layer inside an instance is skipped, not thrown", async () => {
+  it("a layer inside an instance is renamed too (a rename is an override)", async () => {
     const a = m.addNode("FRAME", { name: "Frame 1" });
     const ic = m.addNode("RECTANGLE", { name: "Rectangle 9" });
     const inst = container("INSTANCE", [ic], { name: "Button" });
     lockedInInstance(ic);
     const f = container("FRAME", [a, inst], { name: "Card" });
     const out = await dispatch("rename_layers", { node_ids: [f.id], ...RENAME });
-    expect(out.renamed).toBe(1);
-    expect(ic.name).toBe("Rectangle 9");
-    expect(out.skipped).toEqual([
-      { nodeId: ic.id, nodeName: "Rectangle 9", reason: "inside an instance" },
-    ]);
+    expect(out.renamed).toBe(2);
+    expect(ic.name).toBe("Layer");
+    expect(out.skipped).toBeUndefined();
   });
 
   it("30 default-named children: a plan, nothing renamed", async () => {
