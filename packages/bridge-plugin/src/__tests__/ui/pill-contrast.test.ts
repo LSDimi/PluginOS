@@ -62,4 +62,10 @@ describe("status pill contrast", () => {
       expect(rule).toContain(`var(--po-pill-${token}-fg)`);
     }
   });
+
+  it("the update-ready note uses a tested pill pair", () => {
+    const rule = UI.match(/\.update-note \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("var(--po-pill-running-bg)");
+    expect(rule).toContain("var(--po-pill-running-fg)");
+  });
 });

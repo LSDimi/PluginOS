@@ -4,6 +4,8 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
+- **The panel says when a plugin update is ready.** Connected to a server newer than the plugin (same protocol), the panel shows one line: "Update ready: close and reopen PluginOS Bridge to use <server version> (this is <plugin version>)." The daemon has already refreshed the bridge files, but Figma keeps running the loaded code until the plugin runs again; before, nothing said so. The plugin's code now reports its own version to the panel (the panel itself is served by the server), and the note compares the older of the two. The panel stays connected. No note when the plugin is the same or newer, or a version is not semver; it goes away on disconnect. A protocol mismatch still shows the update screen.
+
 ## 1.0.0-beta.8 — 2026-12-14
 
 - **Cleanup ops work inside a selection.** `remove_hidden`, `round_values`, `rename_layers`, `populate_text` and `normalize_effects` given a selection or `node_ids` now act on the targets and every layer inside them, as the scan ops have since beta.6. Before, selecting a frame and cleaning it up changed 0 layers. `remove_hidden` removes a target only if the target itself is hidden. Inside an instance Figma refuses `remove()` and x/y: `remove_hidden` leaves those hidden layers and `round_values` leaves their x/y alone, listing them in `skipped` (before, a page-wide run threw on them); renames, `resize()`, text and effect styles there are overrides and still applied. The bulk-write plan counts the layers inside the targets, so a frame holding more than 25 changes returns a plan. Page scope and the other write ops are unchanged.

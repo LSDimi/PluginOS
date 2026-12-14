@@ -64,3 +64,32 @@ describe("code.ts sendTheme", () => {
     );
   });
 });
+
+describe("code.ts CODE_VERSION", () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it("reports its own build version to the UI on ws-connected", async () => {
+    (globalThis as unknown as Record<string, unknown>).__MCP_VERSION__ = "1.0.0-beta.8";
+    try {
+      const { posted, figma } = makeFigma(undefined);
+      await import("../code");
+      const onmessage = (figma.ui as unknown as { onmessage: (m: unknown) => Promise<void> })
+        .onmessage;
+      await onmessage({ type: "ws-connected" });
+      expect(posted).toContainEqual({ type: "CODE_VERSION", version: "1.0.0-beta.8" });
+    } finally {
+      delete (globalThis as unknown as Record<string, unknown>).__MCP_VERSION__;
+    }
+  });
+
+  it("reports an empty version when the build defined none", async () => {
+    const { posted, figma } = makeFigma(undefined);
+    await import("../code");
+    const onmessage = (figma.ui as unknown as { onmessage: (m: unknown) => Promise<void> })
+      .onmessage;
+    await onmessage({ type: "ws-connected" });
+    expect(posted).toContainEqual({ type: "CODE_VERSION", version: "" });
+  });
+});
