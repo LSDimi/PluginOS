@@ -12,7 +12,7 @@ Everything Dimi needs to fill in each marketplace form. Nothing here has been su
 | Repository     | https://github.com/LSDimi/PluginOS (public, MIT)                                      |
 | Tracked source | `release` branch (does not exist yet; create it at the beta that goes to review)      |
 | Icon           | `packages/mcp-server/dxt/icon.png` (176 x 176 PNG, RGBA)                              |
-| Cover art      | `PluginOS - Cover.png` (1920 x 960 PNG, repo root)                                    |
+| Cover art      | `docs/launch/assets/cover-1920x960.png` (1920 x 960 PNG, v1.0 comparison card)         |
 | Contact        | GitHub Issues only. No personal email on any listing.                                 |
 
 One-line description (all platforms, 96 characters):
@@ -72,8 +72,8 @@ Source: https://help.figma.com/hc/en-us/articles/360042293394-Publish-plugins-to
 - **Tagline** (the article states no limit): Connect Figma to your AI agent through a local MCP server.
 - **Description:** the long description above, plus: "Open this plugin in Figma before your first agent call. It reconnects on its own after that. Install the PluginOS server first: see https://github.com/LSDimi/PluginOS#readme".
 - **Category:** Software development (the article names it and Design tools as examples).
-- **Icon:** 128 x 128 recommended. `dxt/icon.png` is 176 x 176, so export a 128 x 128 version (do not upscale).
-- **Thumbnail:** 1920 x 1080 recommended. The repo cover is 1920 x 960, so make a 1920 x 1080 version.
+- **Icon:** 128 x 128 recommended: `docs/launch/assets/icon-128.png` (native 128 x 128 crop of the Figma export, 2026-12-14).
+- **Thumbnail:** 1920 x 1080 recommended: `docs/launch/assets/figma-community-thumbnail-1920x1080.png` (2026-12-14).
 - **Screenshots:** up to 9 images or videos. Use the list above.
 - **Support contact:** https://github.com/LSDimi/PluginOS/issues
 - **Security disclosure form:** optional, Figma reviews it (up to two weeks). Network access: only `localhost` and `api.figma.com` (as in `manifest.json`). Token is kept in client storage. Nothing is sent to the project.
@@ -157,6 +157,6 @@ Source: `docs/superpowers/research/2026-12-09-openai-plugin-eligibility.md` (rea
 1. Create the `release` branch at the beta that goes to review.
 2. Merge `PRIVACY.md` to main so the privacy URL resolves.
 3. Claude plugin icon (`ICON_MISSING` warning): optional, no documented size.
-4. Figma assets: 128 x 128 icon, 1920 x 1080 thumbnail, screenshots.
+4. Figma assets: 128 x 128 icon and 1920 x 1080 thumbnail done (`docs/launch/assets/`); screenshots still to capture.
 5. Cursor: category list in the publish form, if any.
 6. ~~Check the "29 operations" claim in `packages/mcp-server/dxt/manifest.json`.~~ Done 2026-12-12: now 62, the real count.
