@@ -4,6 +4,8 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
+## 1.0.0-beta.11 — 2026-12-14
+
 - **"No plugin connected" says what to do next.** The message now depends on how far setup got. With no plugin files on the computer, it says to run `npx pluginos setup` and import the plugin. With the files installed but no plugin ever connected, it gives the import steps in Figma (Plugins → Development → Import plugin from manifest…, the manifest path, the ⌘⇧G tip), and the first time only it shows the manifest in Finder or File Explorer and copies its path. Once a plugin has connected, it just says to run PluginOS Bridge. `get_status` gives the same step as its `_hint`, and the agent is told to pass it on and wait. Before, every case got one message that pointed to a Figma Community listing that is not live yet and to the wrong menu. The server remembers the first connection in `~/.pluginos/v1/first-run.json`.
 
 ## 1.0.0-beta.10 — 2026-12-14
