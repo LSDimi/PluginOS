@@ -7,7 +7,7 @@ import {
   type InstallResult,
 } from "./cli/install.js";
 import { bridgeTargetDir } from "./bridge-paths.js";
-import { olderThan } from "./semver.js";
+import { isSemver, olderThan } from "./semver.js";
 import { getPackageVersion } from "./version.js";
 
 export { BRIDGE_VERSION_FILE };
@@ -40,27 +40,31 @@ async function exists(p: string): Promise<boolean> {
 }
 
 /**
- * The release that installed the bridge files: the version file written by
- * `installBridge`, else (installs that predate it) the pinned `pluginos@x`
- * the panel shows in ui.html. Null when neither says.
+ * The release the bridge files come from. Two sources: the version file
+ * `installBridge` writes, and the `pluginos@x` pin baked into ui.html (the
+ * copied files themselves). An older release's `install` rewrites the files
+ * but not the version file, so when they disagree the LOWER one wins (a
+ * needless refresh is harmless, a missed one is not). Null when neither says.
  */
 export async function installedBridgeVersion(targetDir: string): Promise<string | null> {
+  const found: string[] = [];
   try {
     const parsed = JSON.parse(await readFile(join(targetDir, BRIDGE_VERSION_FILE), "utf-8")) as {
       version?: unknown;
     };
-    if (typeof parsed.version === "string" && parsed.version.length > 0) return parsed.version;
+    if (typeof parsed.version === "string" && isSemver(parsed.version)) found.push(parsed.version);
   } catch {
-    // fall through to ui.html
+    // no version file (installs before it existed)
   }
   try {
     const ui = await readFile(join(targetDir, "ui.html"), "utf-8");
     const m = /pluginos@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]*[0-9A-Za-z])?)/.exec(ui);
-    if (m) return m[1];
+    if (m) found.push(m[1]);
   } catch {
     // unreadable
   }
-  return null;
+  if (found.length === 0) return null;
+  return found.reduce((low, v) => (olderThan(v, low) ? v : low));
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, writeFile, readFile, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile, mkdir, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -142,6 +142,18 @@ describe("refreshBridgeIfOlder", () => {
     expect(r.action).toBe("newer");
   });
 
+  it("trusts the files over a stale version file (an older install downgraded them)", async () => {
+    await seedInstalled("1.0.0", "<html>npx -y pluginos@1.0.0-beta.6 install</html>");
+    expect(await installedBridgeVersion(targetDir)).toBe("1.0.0-beta.6");
+    const r = await refreshBridgeIfOlder({ targetDir, sourceDir, runningVersion: "1.0.0", log });
+    expect(r.action).toBe("refreshed");
+  });
+
+  it("uses the lower version when the version file is the older one", async () => {
+    await seedInstalled("1.0.0-beta.5", "<html>pluginos@1.0.0</html>");
+    expect(await installedBridgeVersion(targetDir)).toBe("1.0.0-beta.5");
+  });
+
   it("refreshes when the installed version cannot be read at all", async () => {
     await seedInstalled(null);
     const r = await refreshBridgeIfOlder({ targetDir, sourceDir, runningVersion: "1.0.0", log });
@@ -194,6 +206,28 @@ describe("installBridge version file", () => {
     expect(r.ok).toBe(true);
     const parsed = JSON.parse(await readFile(join(targetDir, BRIDGE_VERSION_FILE), "utf-8"));
     expect(parsed.version).toBe("9.8.7");
+  });
+
+  it("writes manifest.json last and leaves no temp files when a copy fails", async () => {
+    const src = join(root, "src");
+    await rm(join(src, "ui.html"));
+    await mkdir(join(src, "ui.html")); // exists, but reading it fails (EISDIR)
+    const targetDir = join(root, "bridge");
+    const r = await installBridge({ sourceDir: src, targetDir });
+    expect(r.ok).toBe(false);
+    const left = await readdir(targetDir);
+    expect(left).not.toContain("manifest.json");
+    expect(left.filter((n) => n.includes(".tmp"))).toEqual([]);
+  });
+
+  it("survives concurrent installs into the same folder", async () => {
+    const targetDir = join(root, "bridge");
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => installBridge({ sourceDir: join(root, "src"), targetDir }))
+    );
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(await readFile(join(targetDir, "code.js"), "utf-8")).toBe("// new code");
+    expect((await readdir(targetDir)).filter((n) => n.includes(".tmp"))).toEqual([]);
   });
 
   it("does not write the daemon log to stdout", async () => {

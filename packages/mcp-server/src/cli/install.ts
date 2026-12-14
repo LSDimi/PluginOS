@@ -1,5 +1,6 @@
 /* eslint-disable no-console -- CLI module emits user-facing stdout messages */
-import { readFile, writeFile, rename, mkdir, access, chmod } from "node:fs/promises";
+import { readFile, writeFile, rename, mkdir, access, chmod, rm } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -127,10 +128,20 @@ async function readBridgeVersion(_manifestPath: string): Promise<string | null> 
   return null;
 }
 
+/**
+ * Write via a temp file unique to this process and call, so a concurrent
+ * `setup` and daemon refresh never rename each other's half-written file.
+ * The temp file is removed if anything fails.
+ */
 async function writeAtomically(dest: string, content: string | Buffer): Promise<void> {
-  const tmp = `${dest}.tmp`;
-  await writeFile(tmp, content);
-  await rename(tmp, dest);
+  const tmp = `${dest}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await writeFile(tmp, content);
+    await rename(tmp, dest);
+  } catch (err) {
+    await rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 async function copyAtomically(src: string, dest: string): Promise<void> {
@@ -160,15 +171,17 @@ export async function installBridge(opts: InstallOptions = {}): Promise<InstallR
       // chmod may fail on Windows/special FS — ignore
     });
 
+    // manifest.json goes last: until it exists a fresh folder is not an
+    // install (the daemon refresh skips it, Figma cannot import it).
     for (const name of BRIDGE_FILES) {
+      if (name === "manifest.json") continue;
       await copyAtomically(join(sourceDir, name), join(targetDir, name));
     }
-    // Last, so an interrupted copy leaves the old version recorded and the
-    // next daemon start retries.
     await writeAtomically(
       join(targetDir, BRIDGE_VERSION_FILE),
       JSON.stringify({ version: opts.version ?? getPackageVersion() }) + "\n"
     );
+    await copyAtomically(join(sourceDir, "manifest.json"), join(targetDir, "manifest.json"));
   } catch (err) {
     return {
       ok: false,

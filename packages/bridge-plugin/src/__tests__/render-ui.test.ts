@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, it, expect, beforeEach } from "vitest";
 import { pillStateFor, pillTextFor, formatElapsed, type AppState } from "../ui/render-ui.js";
 import { renderUI } from "../ui/render-ui.js";
-import { REOPEN_PLUGIN_NOTE } from "@pluginos/shared";
+import { REOPEN_PLUGIN_NOTE, RUN_INSTALL_NOTE } from "@pluginos/shared";
 
 describe("pillStateFor", () => {
   it("returns kind for non-connected variants", () => {
@@ -117,7 +117,9 @@ function setupDom(): void {
     <section id="view-mismatch" hidden>
       <span id="mismatch-text">—</span>
       <div id="mismatch-reopen"></div>
+      <span id="mismatch-step1-label">Update the bridge files</span>
       <code id="mismatch-cmd">npx pluginos install</code>
+      <span id="mismatch-step2-label">Re-import the plugin in Figma</span>
       <code id="mismatch-path">~/.pluginos/bridge/manifest.json</code>
       <div id="mismatch-tip" hidden></div>
       <div id="mismatch-already"></div>
@@ -402,20 +404,46 @@ describe("renderUI mismatch upgrade details", () => {
 describe("ui.html mismatch view", () => {
   const html = readFileSync(join(__dirname, "..", "ui.html"), "utf8");
 
-  it("leads with reopening the plugin; the install command is the fallback", () => {
+  it("defaults to the install instructions (no promise before versions are known)", () => {
     expect(html).toContain('id="mismatch-reopen"');
     expect(html.indexOf('id="mismatch-reopen"')).toBeLessThan(html.indexOf('id="mismatch-cmd"'));
-    expect(html).toContain("Still showing this? Update the bridge files");
-    expect(html).not.toContain("Re-import the plugin in Figma");
+    expect(html).not.toContain("update automatically");
+    expect(html).toMatch(/id="mismatch-step1-label">Update the bridge files</);
+    expect(html).toMatch(/id="mismatch-step2-label">Re-import the plugin in Figma</);
   });
 
-  it("renderUI fills the reopen note from the shared constant", () => {
+  it("promises automatic updates only when the plugin is older than the server", () => {
     setupDom();
     renderUI({ kind: "mismatch", reason: "r", serverVersion: "1.2.3", pluginVersion: "1.0.0" });
     expect(document.getElementById("mismatch-reopen")!.textContent).toBe(REOPEN_PLUGIN_NOTE);
     expect(REOPEN_PLUGIN_NOTE).toMatch(/close and reopen/i);
     expect(REOPEN_PLUGIN_NOTE).toMatch(/update automatically/i);
+    expect(document.getElementById("mismatch-step1-label")!.textContent).toBe(
+      "Still showing this? Update the bridge files"
+    );
+    expect(document.getElementById("mismatch-step2-label")!.textContent).toBe(
+      "Not imported from this folder? Import it in Figma"
+    );
   });
+
+  for (const [plugin, server] of [
+    ["1.3.0", "1.2.3"],
+    ["1.2.3", "1.2.3-beta.1"],
+    ["—", "1.2.3"],
+    ["1.0.0", "unknown"],
+  ]) {
+    it(`keeps the install instructions when plugin ${plugin} is not older than server ${server}`, () => {
+      setupDom();
+      renderUI({ kind: "mismatch", reason: "r", serverVersion: server, pluginVersion: plugin });
+      expect(document.getElementById("mismatch-reopen")!.textContent).toBe(RUN_INSTALL_NOTE);
+      expect(document.getElementById("mismatch-step1-label")!.textContent).toBe(
+        "Update the bridge files"
+      );
+      expect(document.getElementById("mismatch-step2-label")!.textContent).toBe(
+        "Re-import the plugin in Figma"
+      );
+    });
+  }
 
   it("step 1 is the install command; doctor is a secondary hint", () => {
     expect(html).toMatch(/id="mismatch-cmd">npx pluginos install</);

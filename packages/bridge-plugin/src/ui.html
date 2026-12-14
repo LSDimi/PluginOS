@@ -263,7 +263,7 @@
       </div>
 
       <div class="lead-sub" id="mismatch-reopen">
-        Close and reopen PluginOS Bridge: its files update automatically.
+        Run the install command below, then run PluginOS Bridge again.
       </div>
 
       <div class="divider"></div>
@@ -271,7 +271,7 @@
       <div class="step">
         <div class="step-header">
           <span class="step-num">1</span>
-          <span class="step-label">Still showing this? Update the bridge files</span>
+          <span class="step-label" id="mismatch-step1-label">Update the bridge files</span>
         </div>
         <div class="step-body">
           <code class="step-code" id="mismatch-cmd">npx pluginos install</code>
@@ -288,7 +288,7 @@
       <div class="step">
         <div class="step-header">
           <span class="step-num">2</span>
-          <span class="step-label">Not imported from this folder? Import it in Figma</span>
+          <span class="step-label" id="mismatch-step2-label">Re-import the plugin in Figma</span>
         </div>
         <div class="step-body">
           <code class="step-code" id="mismatch-path">~/.pluginos/bridge/manifest.json</code>

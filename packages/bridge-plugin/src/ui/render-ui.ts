@@ -3,7 +3,10 @@ import {
   MAC_FINDER_TIP,
   ALREADY_IMPORTED_NOTE,
   REOPEN_PLUGIN_NOTE,
+  RUN_INSTALL_NOTE,
   agentUpgradePrompt,
+  isSemver,
+  olderThan,
 } from "@pluginos/shared";
 
 export type RunningOp = {
@@ -137,8 +140,27 @@ export function renderUI(state: AppState): void {
   if (state.kind === "mismatch") {
     el("mismatch-text").textContent =
       `Server ${state.serverVersion} doesn't match plugin ${state.pluginVersion}. ${state.reason}`;
-    const reopen = document.getElementById("mismatch-reopen");
-    if (reopen) reopen.textContent = REOPEN_PLUGIN_NOTE;
+    // The server refreshes imported bridge files only upward, so reopening
+    // helps only when this plugin is older than the server.
+    const autoUpdates =
+      isSemver(state.pluginVersion) &&
+      isSemver(state.serverVersion) &&
+      olderThan(state.pluginVersion, state.serverVersion);
+    const setText = (id: string, text: string): void => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = text;
+    };
+    setText("mismatch-reopen", autoUpdates ? REOPEN_PLUGIN_NOTE : RUN_INSTALL_NOTE);
+    setText(
+      "mismatch-step1-label",
+      autoUpdates ? "Still showing this? Update the bridge files" : "Update the bridge files"
+    );
+    setText(
+      "mismatch-step2-label",
+      autoUpdates
+        ? "Not imported from this folder? Import it in Figma"
+        : "Re-import the plugin in Figma"
+    );
     if (state.command !== undefined) {
       const cmdEl = document.getElementById("mismatch-cmd");
       if (cmdEl) cmdEl.textContent = state.command;
