@@ -283,7 +283,12 @@ function defaultEnv(): SetupEnv {
 }
 
 /** Add or update the pluginos entry in one agent's config. False when it failed. */
-async function configureAgent(agent: DetectedAgent, e: SetupEnv, yes: boolean): Promise<boolean> {
+async function configureAgent(
+  agent: DetectedAgent,
+  e: SetupEnv,
+  yes: boolean,
+  wrote: string[] = []
+): Promise<boolean> {
   const version = getPackageVersion();
   const configPath = agent.configPath as string;
   const fresh = newEntry(version, e.execPath, e.platform);
@@ -368,32 +373,62 @@ async function configureAgent(agent: DetectedAgent, e: SetupEnv, yes: boolean): 
     return false;
   }
   e.log(`  ✓ ${updating ? "Updated" : "Added"} PluginOS in ${agent.name} (${configPath}).`);
-  e.log(`    Restart ${agent.name} to load it.`);
+  wrote.push(agent.name);
   return true;
 }
 
-function figmaSteps(
+/**
+ * The closing block: everything left to do, in order. An app whose config was
+ * just written only loads PluginOS after a full restart, so that comes first.
+ */
+export function nextSteps(
   manifestPath: string,
   platform: NodeJS.Platform,
-  done: { revealed: boolean; copied: boolean }
+  done: { revealed: boolean; copied: boolean },
+  restart: string[]
 ): string[] {
-  const lines = ["In Figma desktop:", "  1. Plugins → Development → Import plugin from manifest…"];
+  const lines = ["Next steps"];
+  let n = 0;
+  const step = (text: string, ...more: string[]) => {
+    lines.push(`  ${++n}. ${text}`);
+    for (const m of more) lines.push(`     ${m}`);
+  };
+  if (restart.length > 0) {
+    const names = restart.join(" and ");
+    step(
+      `Quit ${names} completely and open ${restart.length > 1 ? "them" : "it"} again${platform === "darwin" ? " (⌘Q)" : ""}, so PluginOS loads.`
+    );
+  }
+  const pick: string[] = [];
   if (platform === "darwin") {
-    lines.push(
+    if (done.revealed) {
+      pick.push(
+        "Finder is open on it: drag manifest.json from the Finder window into Figma's file window, then Open."
+      );
+    }
+    pick.push(
       done.copied
-        ? "  2. Press ⌘⇧G, paste (already copied), Open."
-        : `  2. Press ⌘⇧G, paste this path, Open: ${manifestPath}`
+        ? "Or press ⌘⇧G in that window, paste (the path is already copied), Open."
+        : `Or press ⌘⇧G in that window, paste this path, Open: ${manifestPath}`
     );
   } else if (platform === "win32") {
-    lines.push(
+    pick.push(
       done.copied
-        ? "  2. Paste into the File name box (already copied), Open."
-        : `  2. Paste this path into the File name box, Open: ${manifestPath}`
+        ? "Paste into the File name box (the path is already copied), Open."
+        : `Paste this path into the File name box, Open: ${manifestPath}`
     );
   } else {
-    lines.push(`  2. Choose this file, Open: ${manifestPath}`);
+    pick.push(`Choose this file, Open: ${manifestPath}`);
   }
-  lines.push("  3. Then run PluginOS Bridge.");
+  step(
+    "In Figma desktop, open a file you can edit and choose Plugins → Development → Import plugin from manifest…",
+    ...pick
+  );
+  step('Run Plugins → Development → PluginOS Bridge and wait for "Connected".');
+  step(
+    'Ask your AI app about the file, e.g. "Give me an overview of this Figma file."',
+    'When it asks to use PluginOS, choose "Always allow" so it doesn\'t ask again at every step.'
+  );
   lines.push("You only import once; updates arrive on their own.");
   return lines;
 }
@@ -419,6 +454,7 @@ export async function runSetup(args: string[], overrides: Partial<SetupEnv> = {}
   e.log("");
 
   const agents = detectAgents(e);
+  const restart: string[] = [];
   if (agents.length === 0) {
     e.log("No supported agent found (Cursor, Claude Desktop, Claude Code).");
     e.log("For another MCP agent, run: npx pluginos install --with-agent generic");
@@ -430,7 +466,7 @@ export async function runSetup(args: string[], overrides: Partial<SetupEnv> = {}
         for (const c of CLAUDE_CODE_COMMANDS) e.log(`    ${c}`);
         continue;
       }
-      if (!(await configureAgent(agent, e, yes))) ok = false;
+      if (!(await configureAgent(agent, e, yes, restart))) ok = false;
     }
   }
   e.log("");
@@ -442,7 +478,7 @@ export async function runSetup(args: string[], overrides: Partial<SetupEnv> = {}
     e.log(e.platform === "win32" ? "(Opened the folder in Explorer.)" : "(Shown in Finder.)");
   }
   e.log("");
-  for (const line of figmaSteps(manifestPath, e.platform, done)) e.log(line);
+  for (const line of nextSteps(manifestPath, e.platform, done, restart)) e.log(line);
   e.log("");
   e.log("Check it: npx pluginos doctor");
   return ok ? 0 : 1;

@@ -4,6 +4,8 @@
     <meta charset="utf-8" />
     <title>PluginOS Bridge</title>
     <style><%= TOKENS_CSS %></style>
+    <style><%= INSTALL_CSS %>
+      .install-lead { margin: 16px 0 8px; }</style>
     <style>
       .ph { padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--po-border); background: var(--po-surface); }
       .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: -0.01em; }
@@ -14,12 +16,6 @@
       .pb { padding: 16px; }
       .lead { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin: 4px 0 6px; }
       .lead-sub { font-size: 12.5px; line-height: 1.5; margin: 0 0 16px; color: var(--po-text-sub); }
-      .agents { display: flex; gap: 6px; margin-bottom: 12px; }
-      .agent { flex: 1; border: 1px solid var(--po-border); background: var(--po-surface); border-radius: var(--po-radius); padding: 10px 6px; text-align: center; cursor: pointer; position: relative; }
-      .agent.on { border-color: var(--po-accent); background: var(--po-accent-soft); }
-      .agent-icon { width: 28px; height: 28px; margin: 0 auto 6px; border-radius: 7px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
-      .agent-icon svg { width: 28px; height: 28px; display: block; }
-      .agent-name { font-size: 10.5px; font-weight: 500; line-height: 1.2; }
       .step { border: 1px solid var(--po-border); background: var(--po-step-bg); border-radius: var(--po-radius); padding: 12px; margin-bottom: 10px; }
       .step-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
       .step-num { flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; font-family: var(--po-font-mono); background: var(--po-btn-primary-bg); color: var(--po-btn-primary-fg); }
@@ -44,56 +40,18 @@
     </div>
 
     <section class="pb">
-      <div class="lead">Connect your AI tool</div>
-      <div class="lead-sub">Pick where you're running agents from.</div>
+      <div class="lead">Waiting for your AI app</div>
+      <div class="lead-sub">PluginOS runs inside your AI app. Open it (or quit and reopen it if you just installed PluginOS) and this connects by itself.</div>
 
-      <div class="agents">
-        <div class="agent on" data-agent="claude-desktop"><div class="agent-icon"><svg width="28" height="28" viewBox="0 0 512 509.64"><use href="#claude-icon"/></svg></div><div class="agent-name">Claude<br>Desktop</div></div>
-        <div class="agent" data-agent="claude-code"><div class="agent-icon"><svg width="28" height="28" viewBox="0 0 512 509.64"><use href="#claude-icon"/></svg></div><div class="agent-name">Claude<br>Code</div></div>
-        <div class="agent" data-agent="other"><div class="agent-icon"><svg width="28" height="28" viewBox="0 0 24 24"><use href="#other-icon"/></svg></div><div class="agent-name">Cursor<br>/ Other</div></div>
-      </div>
+      <button id="btn-retry" class="btn-secondary">Check again</button>
 
-      <div class="agent-action" data-action-for="claude-desktop">
-        <div class="step">
-          <div class="step-header"><span class="step-num">1</span><span class="step-label">Download installer</span></div>
-          <button id="btn-dxt" class="btn-primary" type="button" data-url="<%= DXT_URL %>">Download pluginos.dxt</button>
-        </div>
-      </div>
-
-      <div class="agent-action" data-action-for="claude-code" hidden>
-        <div class="step"><div class="step-header"><span class="step-num">1</span><span class="step-label">Add marketplace</span></div><div class="step-action"><div class="code">/plugin marketplace add LSDimi/pluginos</div><button class="btn-icon" data-copy-text="/plugin marketplace add LSDimi/pluginos">Copy</button></div></div>
-        <div class="step"><div class="step-header"><span class="step-num">2</span><span class="step-label">Install</span></div><div class="step-action"><div class="code">/plugin install pluginos</div><button class="btn-icon" data-copy-text="/plugin install pluginos">Copy</button></div></div>
-      </div>
-
-      <div class="agent-action" data-action-for="other" hidden>
-        <div class="step"><div class="step-header"><span class="step-num">1</span><span class="step-label">Run in terminal</span></div><div class="step-action"><div class="code">npx pluginos@<%= MCP_VERSION %></div><button class="btn-icon" data-copy-text="npx pluginos@<%= MCP_VERSION %>">Copy</button></div></div>
-        <div class="step"><div class="step-header"><span class="step-num">2</span><span class="step-label">Or paste this MCP config</span></div><div class="step-action"><div class="code">{"mcpServers":{"pluginos":{"command":"npx","args":["-y","pluginos@<%= MCP_VERSION %>"]}}}</div><button class="btn-icon" data-copy-text='{"mcpServers":{"pluginos":{"command":"npx","args":["-y","pluginos@<%= MCP_VERSION %>"]}}}'>Copy</button></div></div>
-      </div>
-
-      <button id="btn-retry" class="btn-secondary">Check for server</button>
-
-      <div class="why">This plugin can't start the MCP server on its own — Figma plugins are sandboxed. Your agent tool runs it. After this one-time setup, it's automatic.</div>
+      <div class="lead-sub install-lead">Not installed yet? Pick the app you use:</div>
+      <%= INSTALL_HTML %>
     </section>
 
     <script>
       (function () {
         var PORT_MIN = 9500, PORT_MAX = 9510;
-        var agents = document.querySelectorAll('[data-agent]');
-        var actions = document.querySelectorAll('[data-action-for]');
-        var VALID = { 'claude-desktop': 1, 'claude-code': 1, 'other': 1 };
-        function select(name) {
-          agents.forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-agent') === name); });
-          actions.forEach(function (a) { a.hidden = a.getAttribute('data-action-for') !== name; });
-          try { localStorage.setItem('pluginos.preferredAgent', name); } catch (e) {}
-        }
-        // Restore previously selected agent so it matches what ui.html will show on swap.
-        try {
-          var stored = localStorage.getItem('pluginos.preferredAgent');
-          if (stored && VALID[stored]) select(stored);
-        } catch (e) {}
-        agents.forEach(function (a) {
-          a.addEventListener('click', function () { select(a.getAttribute('data-agent')); });
-        });
         // navigator.clipboard is permission-denied on Figma's null-origin
         // iframe; the textarea + execCommand path still works there.
         function copyTextCompat(t) {
@@ -109,6 +67,14 @@
           document.body.removeChild(ta);
           return ok;
         }
+        // Download buttons open via figma.openExternal (handled in code.ts):
+        // a plain <a href> would navigate the iframe and blank the plugin.
+        document.querySelectorAll('[data-open-url]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var url = btn.getAttribute('data-open-url');
+            if (url) parent.postMessage({ pluginMessage: { type: 'open-external', url: url } }, '*');
+          });
+        });
         document.querySelectorAll('[data-copy-text]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             var t = btn.getAttribute('data-copy-text');
@@ -169,7 +135,10 @@
             parent.postMessage({ pluginMessage: { type: 'UI_THEME', theme: theme || null, source: 'bootloader:' + source, htmlClass: root.className || '', figmaStyles: css.length } }, '*');
           } catch (e) {}
         }
+        var poll = null, swapped = false, scanning = false;
         function tryFetchUI() {
+          if (swapped || scanning) return;
+          scanning = true;
           var attempts = [];
           for (var p = PORT_MIN; p <= PORT_MAX; p++) attempts.push(p);
           // If no 1.x daemon answers, keep this bootloader setup screen (it
@@ -183,6 +152,7 @@
               .catch(function () { return null; })
               .then(function (found) { if (timer) clearTimeout(timer); return found; });
           })).then(function (probed) {
+            scanning = false;
             var found = [];
             for (var i = 0; i < probed.length; i++) if (probed[i] !== null) found.push(probed[i]);
             found.sort(function (a, b) {
@@ -197,6 +167,9 @@
               fetch('http://localhost:' + port + '/ui.html?protocol=1', { mode: 'cors' })
                 .then(function (r) { return r.ok ? r.text() : Promise.reject(); })
                 .then(function (html) {
+                  if (swapped) return;
+                  swapped = true;
+                  if (poll) clearInterval(poll);
                   captureFigmaTheme();
                   document.open(); document.write(html); document.close();
                 })
@@ -207,15 +180,11 @@
 
         document.getElementById('btn-retry').addEventListener('click', tryFetchUI);
 
-        // Open DXT download via figma.openExternal (handled in code.ts).
-        // A plain <a href> would navigate the iframe and blank the plugin.
-        var dxtBtn = document.getElementById('btn-dxt');
-        if (dxtBtn) {
-          dxtBtn.addEventListener('click', function () {
-            var url = dxtBtn.getAttribute('data-url');
-            if (url) parent.postMessage({ pluginMessage: { type: 'open-external', url: url } }, '*');
-          });
-        }
+        // Keep looking: the server starts when the AI app does, so the screen
+        // swaps to the full UI on its own once the user opens or restarts it.
+        // document.open() keeps this window's timers, so stop before swapping.
+        var POLL_MS = 3000;
+        poll = setInterval(tryFetchUI, POLL_MS);
 
         tryFetchUI();
       })();

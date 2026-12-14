@@ -4,6 +4,8 @@
     <meta charset="utf-8" />
     <title>PluginOS Bridge</title>
     <style><%= TOKENS_CSS %></style>
+    <style><%= INSTALL_CSS %>
+      .install-lead { margin: 16px 0 8px; }</style>
     <style>
       .ph { padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--po-border); background: var(--po-surface); }
       .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: -0.01em; }
@@ -30,13 +32,6 @@
       .meta strong { font-weight: 500; opacity: .85; color: var(--po-text); }
       .mono { font-family: var(--po-font-mono); }
 
-      .agents { display: flex; gap: 6px; margin-bottom: 12px; }
-      .agent { flex: 1; border: 1px solid var(--po-border); background: var(--po-surface); border-radius: var(--po-radius); padding: 10px 6px; text-align: center; cursor: pointer; position: relative; transition: all .12s ease; }
-      .agent.on { border-color: var(--po-accent); background: var(--po-accent-soft); }
-      .agent.on::after { content: ''; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--po-accent); }
-      .agent-icon { width: 28px; height: 28px; margin: 0 auto 6px; border-radius: 7px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
-      .agent-icon svg { width: 28px; height: 28px; display: block; }
-      .agent-name { font-size: 10.5px; font-weight: 500; line-height: 1.2; }
 
       .step { border: 1px solid var(--po-border); background: var(--po-step-bg); border-radius: var(--po-radius); padding: 12px; margin-bottom: 10px; }
       .step-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -49,10 +44,6 @@
       .btn-primary { border: none; border-radius: 6px; padding: 8px 12px; font-size: 12px; font-weight: 500; cursor: pointer; width: 100%; background: var(--po-btn-primary-bg); color: var(--po-btn-primary-fg); }
       .btn-secondary { border-radius: 6px; padding: 8px 12px; font-size: 12px; font-weight: 500; cursor: pointer; width: 100%; background: var(--po-btn-secondary-bg); color: var(--po-btn-secondary-fg); border: 1px solid var(--po-border); }
       .divider { height: 1px; margin: 14px 0; background: var(--po-border); }
-      .why { background: var(--po-step-bg); border: 1px solid var(--po-border); border-radius: var(--po-radius); padding: 10px 12px; margin-top: 8px; }
-      .why-title { font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--po-text); user-select: none; }
-      .why-text { font-size: 11px; line-height: 1.55; margin-top: 6px; color: var(--po-text-sub); }
-      .why[aria-expanded="false"] .why-text { display: none; }
 
       .activity-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; color: var(--po-text-muted); margin-bottom: 10px; }
       .activity-row { display: flex; align-items: center; justify-content: space-between; padding: 4px 0; font-size: 12px; cursor: pointer; }
@@ -83,6 +74,11 @@
       .pat-status { font-size: 11px; color: var(--po-text-sub); }
       .pat-hint { font-size: 10.5px; line-height: 1.5; margin-top: 8px; color: var(--po-text-sub); }
       .pat-hint a { color: inherit; }
+      .pat-steps { margin: 6px 0 10px; padding-left: 18px; font-size: 11px; line-height: 1.55; color: var(--po-text); }
+      .pat-steps li { margin-bottom: 3px; }
+      .pat-lead { font-size: 11.5px; line-height: 1.5; color: var(--po-text); margin: 0 0 6px; }
+      .settings-h { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--po-text-sub); margin: 16px 0 8px; }
+      .settings-more summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--po-text); margin: 16px 0 10px; }
     </style>
   </head>
   <body data-theme="light">
@@ -97,106 +93,32 @@
         <span class="dot"></span>
         <span id="status-text">Not connected</span>
       </span>
-      <button id="btn-setup" class="btn-icon" type="button" hidden>⚙ Setup</button>
+      <button id="btn-setup" class="btn-icon" type="button" hidden>⚙ Settings</button>
     </div>
 
     <section id="view-disconnected" class="pb">
-      <div class="lead">Connect your AI tool</div>
-      <div class="lead-sub">Pick where you're running agents from.</div>
+      <div class="lead">Waiting for your AI app</div>
+      <div class="lead-sub">PluginOS runs inside your AI app. Open it (or quit and reopen it if you just installed PluginOS) and this connects by itself.</div>
+      <button id="btn-check" class="btn-secondary">Check again</button>
+      <div class="lead-sub install-lead">Not installed yet? Pick the app you use:</div>
+      <%= INSTALL_HTML %>
+    </section>
 
-      <div class="agents" id="agent-picker" role="radiogroup" aria-label="Agent tool">
-        <div class="agent" data-agent="claude-desktop" role="radio" tabindex="0" aria-checked="false">
-          <div class="agent-icon"><svg width="28" height="28" viewBox="0 0 512 509.64"><use href="#claude-icon"/></svg></div>
-          <div class="agent-name">Claude<br>Desktop</div>
-        </div>
-        <div class="agent" data-agent="claude-code" role="radio" tabindex="0" aria-checked="false">
-          <div class="agent-icon"><svg width="28" height="28" viewBox="0 0 512 509.64"><use href="#claude-icon"/></svg></div>
-          <div class="agent-name">Claude<br>Code</div>
-        </div>
-        <div class="agent" data-agent="other" role="radio" tabindex="0" aria-checked="false">
-          <div class="agent-icon"><svg width="28" height="28" viewBox="0 0 24 24"><use href="#other-icon"/></svg></div>
-          <div class="agent-name">Cursor<br>/ Other</div>
-        </div>
-      </div>
-
-      <div class="agent-action" data-action-for="claude-desktop">
-        <div class="step">
-          <div class="step-header">
-            <span class="step-num">1</span>
-            <span class="step-label">Download installer</span>
-          </div>
-          <button id="btn-dxt" class="btn-primary" type="button">Download pluginos.dxt</button>
-          <div style="font-size: 10.5px; opacity: .55; margin-top: 8px; color: var(--po-text-sub);">Double-click to install. Claude Desktop will auto-start the server.</div>
-        </div>
-      </div>
-
-      <div class="agent-action" data-action-for="claude-code" hidden>
-        <div class="step">
-          <div class="step-header">
-            <span class="step-num">1</span>
-            <span class="step-label">Add the marketplace</span>
-          </div>
-          <div class="step-action">
-            <div class="code" id="cc-cmd-1"></div>
-            <button class="btn-icon" data-copy="cc-1">Copy</button>
-          </div>
-        </div>
-        <div class="step">
-          <div class="step-header">
-            <span class="step-num">2</span>
-            <span class="step-label">Install pluginos</span>
-          </div>
-          <div class="step-action">
-            <div class="code" id="cc-cmd-2"></div>
-            <button class="btn-icon" data-copy="cc-2">Copy</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="agent-action" data-action-for="other" hidden>
-        <div class="step">
-          <div class="step-header">
-            <span class="step-num">1</span>
-            <span class="step-label">Run in terminal</span>
-          </div>
-          <div class="step-action">
-            <div class="code" id="other-cmd"></div>
-            <button class="btn-icon" data-copy="other-1">Copy</button>
-          </div>
-        </div>
-        <div class="step">
-          <div class="step-header">
-            <span class="step-num">2</span>
-            <span class="step-label">Or paste this MCP config</span>
-          </div>
-          <div class="step-action">
-            <div class="code" id="other-config"></div>
-            <button class="btn-icon" data-copy="other-2">Copy</button>
-          </div>
-        </div>
-        <div class="step">
-          <div class="step-header">
-            <span class="step-num">3</span>
-            <span class="step-label">Paste rules into .cursorrules</span>
-          </div>
-          <div class="step-action">
-            <div class="code">Rules snippet: route Figma work through PluginOS</div>
-            <button class="btn-icon" data-copy="other-3">Copy</button>
-          </div>
-          <div style="font-size: 10.5px; opacity: .55; margin-top: 8px; color: var(--po-text-sub);">Ensures your agent prefers PluginOS over generic Figma MCP tools.</div>
-        </div>
-      </div>
-
-      <button id="btn-check" class="btn-secondary">Check for server</button>
-
-      <div class="why" aria-expanded="false">
-        <div class="why-title" id="why-toggle">ⓘ Why this setup?</div>
-        <div class="why-text" id="why-text"></div>
-      </div>
-
+    <section id="view-settings" class="pb" hidden>
       <div class="pat-section">
-        <div class="pat-title">Figma REST access (optional)</div>
-        <div class="pat-row">
+        <div class="pat-title">Comments access <span class="pat-status">· <span id="pat-status">Not set up</span></span></div>
+        <div class="pat-lead">Let your AI read the comments in your files and reply to them. Leave feedback as comments, then ask it to work through them.</div>
+        <div class="pat-hint">Figma only shares comments through its web API, which needs a personal access token from your Figma account. Plugins can't read comments on their own.</div>
+        <div class="pat-lead" style="margin-top: 10px;"><strong>Get a token (about a minute)</strong></div>
+        <ol class="pat-steps">
+          <li>In Figma's file browser, open the account menu at the top left and choose <strong>Settings</strong>. (Or use the button below to do it in your browser.)</li>
+          <li>Open the <strong>Security</strong> tab and find <strong>Personal access tokens</strong>. Click <strong>Generate new token</strong>.</li>
+          <li>Name it <strong>PluginOS</strong> and pick the longest expiry offered.</li>
+          <li>Allow <strong>comments: read and write</strong> and <strong>file metadata: read</strong>. Leave the rest off.</li>
+          <li>Create it, copy the token (it starts with <code>figd_</code> and is shown only once) and paste it here.</li>
+        </ol>
+        <button id="btn-pat-open" class="btn-secondary" type="button">Open Figma settings in your browser</button>
+        <div class="pat-row" style="margin-top: 10px;">
           <input
             type="password"
             id="pat-input"
@@ -208,17 +130,20 @@
         </div>
         <div class="pat-actions">
           <button id="btn-pat-save" class="btn-icon" type="button">Save</button>
-          <button id="btn-pat-clear" class="btn-icon" type="button">Clear</button>
+          <button id="btn-pat-clear" class="btn-icon" type="button">Remove</button>
         </div>
-        <div class="pat-status">Status: <span id="pat-status">Not configured</span></div>
-        <div class="pat-hint">
-          Needed for comment operations. Create a token with
-          <code>file_comments:read</code>, <code>file_comments:write</code>, and
-          <code>file_metadata:read</code> scopes, then paste it above:
-          <a href="#" id="pat-docs-link">figma.com/developers/api#access-tokens</a>.
-          The token is stored only on this device and never leaves the plugin.
-        </div>
+        <div class="pat-hint">Saved only in Figma on this computer and sent only to Figma's API, never to your AI app. Figma tokens expire (90 days at most): if comments stop working, make a new one.</div>
       </div>
+
+      <div class="settings-h">This connection</div>
+      <div class="meta">
+        <div><strong>Plugin</strong> &nbsp; <span class="mono" id="settings-version">—</span></div>
+      </div>
+
+      <details class="settings-more">
+        <summary>Connect another AI app</summary>
+        <%= INSTALL_HTML %>
+      </details>
     </section>
 
     <section id="view-connected" class="pb" hidden>

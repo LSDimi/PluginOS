@@ -7,7 +7,14 @@ import {
   handleRunOperationMessage,
 } from "./handle-execute";
 import { handleOpenExternal } from "./handlers/open-external";
-import { getPat, setPat, clearPat } from "./utils/pat";
+import { getPat, setPat, clearPat, getPatSavedAt } from "./utils/pat";
+
+/** Tell the UI whether a comments token is set, and since when. */
+async function postPatStatus(): Promise<void> {
+  const configured = (await getPat(figma)) !== null;
+  const savedAt = configured ? await getPatSavedAt(figma) : null;
+  figma.ui.postMessage({ type: "PAT_STATUS", configured, savedAt });
+}
 import { createStatusReporter } from "./status";
 
 declare const __MCP_VERSION__: string;
@@ -76,7 +83,7 @@ figma.ui.onmessage = async (msg: any) => {
 
   if (msg.type === "SET_PAT") {
     await setPat(figma, String(msg.token ?? ""));
-    figma.ui.postMessage({ type: "PAT_STATUS", configured: (await getPat(figma)) !== null });
+    await postPatStatus();
     await sendFileStatus();
     return;
   }
@@ -87,7 +94,7 @@ figma.ui.onmessage = async (msg: any) => {
     return;
   }
   if (msg.type === "GET_PAT_STATUS") {
-    figma.ui.postMessage({ type: "PAT_STATUS", configured: (await getPat(figma)) !== null });
+    await postPatStatus();
     return;
   }
 

@@ -12,14 +12,14 @@ Built by [Dimitrios Arapis](https://arapis.de) - the full story of this toolchai
 
 ## Get PluginOS
 
-| Listing        | How                                                                                                                                                              | Status                                                                               |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Claude Code    | `/plugin marketplace add LSDimi/pluginos` then `/plugin install pluginos` ([steps](INSTALL.md#claude-code))                                                      | Available                                                                            |
-| Claude Desktop | Anthropic directory, or [download `pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt) ([steps](INSTALL.md#claude-desktop)) | Directory: Coming with 1.0 <!-- LAUNCH: replace with the live link -->. `.dxt`: live |
-| Cursor         | Cursor marketplace ([steps](INSTALL.md#cursor))                                                                                                                  | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                          |
-| Figma plugin   | Figma Community ([steps](INSTALL.md#figma-plugin))                                                                                                               | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                          |
-| npm            | `npx pluginos` ([package](https://www.npmjs.com/package/pluginos))                                                                                               | Live                                                                                 |
-| MCP Registry   | Search for `pluginos` in the registry                                                                                                                            | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                          |
+| Listing        | How                                                                                                                                                                | Status                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Claude Code    | `/plugin marketplace add LSDimi/pluginos` then `/plugin install pluginos` ([steps](INSTALL.md#claude-code))                                                        | Available                                                                             |
+| Claude Desktop | Anthropic directory, or [download `pluginos.mcpb`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.mcpb) ([steps](INSTALL.md#claude-desktop)) | Directory: Coming with 1.0 <!-- LAUNCH: replace with the live link -->. `.mcpb`: live |
+| Cursor         | Cursor marketplace ([steps](INSTALL.md#cursor))                                                                                                                    | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                           |
+| Figma plugin   | Figma Community ([steps](INSTALL.md#figma-plugin))                                                                                                                 | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                           |
+| npm            | `npx pluginos` ([package](https://www.npmjs.com/package/pluginos))                                                                                                 | Live                                                                                  |
+| MCP Registry   | Search for `pluginos` in the registry                                                                                                                              | Coming with 1.0 <!-- LAUNCH: replace with the live link -->                           |
 
 Until a listing is live, use the manual path in [INSTALL.md](INSTALL.md).
 
@@ -46,7 +46,7 @@ PluginOS takes a fundamentally different approach:
 
 Full steps for every client, with troubleshooting: [INSTALL.md](INSTALL.md). The options below stay pinned to this version.
 
-**Claude Desktop:** download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt), double-click it and confirm ([steps](INSTALL.md#claude-desktop)). Claude.ai web is not supported: it cannot reach local MCP servers.
+**Claude Desktop:** download [`pluginos.mcpb`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.mcpb), double-click it and choose Install. It needs no terminal or Node.js, and it opens Finder on the Figma plugin file to import ([steps](INSTALL.md#claude-desktop)). ChatGPT, Grok and claude.ai on the web are not supported: they cannot reach servers on your computer.
 
 **Cursor (`.cursor/mcp.json`):**
 
@@ -242,7 +242,7 @@ An op that produces a file (`export_motion`) returns it through the daemon, whic
 
 `list_comments` and `reply_comment` read and reply to Figma file comments by calling the Figma REST API directly from the bridge plugin's sandbox (`api.figma.com` is allowlisted in the plugin manifest) — no MCP server round-trip involved.
 
-**One-time setup:** paste a Figma Personal Access Token into the Bridge plugin's ⚙ Setup panel, "Figma REST access" section. Required scopes: `file_comments:read`, `file_comments:write`, `file_metadata:read`. The token is stored only in `figma.clientStorage`, never sent to the MCP server.
+**One-time setup:** Figma only shares comments through its web API, so the comment operations need a personal access token from your Figma account. In the Bridge plugin, click ⚙ Settings: the Comments access card explains how to make one (Figma > account menu > Settings > Security > Personal access tokens > Generate new token) and where to paste it. Required scopes: `file_comments:read`, `file_comments:write`, `file_metadata:read`. Figma tokens expire after 90 days at most. The token is stored only in `figma.clientStorage`, never sent to the MCP server or your AI app.
 
 - `list_comments` returns threaded, unresolved-by-default comments joined to live node names/paths. The first call needs the file URL or key; it's then verified and remembered in the file for later calls.
 - `reply_comment` posts publicly as the user and requires `confirm: true` — the agent shows a preview first.

@@ -3,10 +3,10 @@ const webpack = require("webpack");
 const HtmlWebpackPlugin = require("html-webpack-plugin");
 const HtmlInlineScriptPlugin = require("html-inline-script-webpack-plugin");
 
-const { DXT_URL } = require("./src/constants.json");
 const { version: MCP_VERSION } = require("../mcp-server/package.json");
 const TOKENS_CSS = require("./src/ui/tokens.cjs");
 const ICONS_SVG = require("./src/ui/icons.cjs");
+const { installCardsHtml, INSTALL_CSS } = require("./src/ui/install-cards.cjs");
 
 const noModernSyntax = {
   arrowFunction: true,
@@ -16,7 +16,8 @@ const noModernSyntax = {
   optionalChaining: false,
 };
 
-const templateParams = { DXT_URL, MCP_VERSION, TOKENS_CSS, ICONS_SVG };
+const INSTALL_HTML = installCardsHtml(MCP_VERSION);
+const templateParams = { MCP_VERSION, TOKENS_CSS, ICONS_SVG, INSTALL_HTML, INSTALL_CSS };
 
 module.exports = (env, argv) => [
   // Plugin code (sandbox)
