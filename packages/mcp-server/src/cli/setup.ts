@@ -1,11 +1,19 @@
 /* eslint-disable no-console -- CLI module emits user-facing stdout messages */
 import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { installBridge, npmInstallHint, type InstallResult } from "./install.js";
-import { inspectPluginosEntry, writeCursorMcpConfig } from "./agents/cursor.js";
+import {
+  classifyEntry,
+  entrySnippet,
+  newEntry,
+  readMcpConfig,
+  withSpec,
+  writeMcpConfig,
+} from "./agents/mcp-config.js";
 import { bridgeManifestPath, bridgeTargetDir } from "../bridge-paths.js";
 import { getPackageVersion } from "../version.js";
 
@@ -14,11 +22,18 @@ export interface SetupEnv {
   platform: NodeJS.Platform;
   home: string;
   env: NodeJS.ProcessEnv;
+  /** The running node; decides the npx command written for GUI agents. */
+  execPath: string;
+  /** System applications folder (macOS `/Applications`). */
+  applicationsDir: string;
   isTTY: boolean;
   /** Ask a yes/no question; Enter means yes. */
   ask(question: string): Promise<boolean>;
-  /** Run a helper program (Finder reveal, clipboard). Rejects on failure. */
-  run(cmd: string, args: string[], input?: string): Promise<void>;
+  /**
+   * Run a helper program (Finder reveal, clipboard). Rejects when it cannot
+   * start or fails. `verbatim` passes args unquoted (Windows explorer.exe).
+   */
+  run(cmd: string, args: string[], input?: string, opts?: { verbatim: boolean }): Promise<void>;
   log(line: string): void;
   installBridge(): Promise<InstallResult>;
 }
@@ -67,6 +82,68 @@ export function claudeDesktopConfigPath(
   return null;
 }
 
+/** Where the Claude Desktop app itself lives (it may run before writing its config). */
+export function claudeDesktopAppPaths(
+  platform: NodeJS.Platform,
+  home: string,
+  env: NodeJS.ProcessEnv,
+  applicationsDir: string
+): string[] {
+  if (platform === "darwin") {
+    return [
+      posix.join(applicationsDir, "Claude.app"),
+      posix.join(home, "Applications", "Claude.app"),
+    ];
+  }
+  if (platform === "win32") {
+    const local = env.LOCALAPPDATA ?? win32.join(home, "AppData", "Local");
+    return [win32.join(local, "AnthropicClaude")];
+  }
+  return [];
+}
+
+/**
+ * Whether Claude Desktop has a PluginOS extension (.dxt/.mcpb) installed:
+ * a folder under `Claude Extensions` named like pluginos, or whose
+ * manifest.json is named pluginos. Only `isEnabled` of its settings is read.
+ */
+export async function findClaudeExtension(
+  desktopDir: string,
+  platform: NodeJS.Platform
+): Promise<{ enabled: boolean } | null> {
+  const p = pathFor(platform);
+  const extDir = p.join(desktopDir, "Claude Extensions");
+  let names: string[];
+  try {
+    names = await readdir(extDir);
+  } catch {
+    return null;
+  }
+  const readJson = async (file: string): Promise<Record<string, unknown> | null> => {
+    try {
+      const v: unknown = JSON.parse(await readFile(file, "utf-8"));
+      return typeof v === "object" && v !== null && !Array.isArray(v)
+        ? (v as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  for (const name of names) {
+    let match = /pluginos/i.test(name);
+    if (!match) {
+      const manifest = await readJson(p.join(extDir, name, "manifest.json"));
+      match = typeof manifest?.name === "string" && /^pluginos$/i.test(manifest.name);
+    }
+    if (!match) continue;
+    const settings = await readJson(
+      p.join(desktopDir, "Claude Extensions Settings", `${name}.json`)
+    );
+    return { enabled: settings?.isEnabled !== false };
+  }
+  return null;
+}
+
 /** True when `name` is an executable file on PATH (no process is spawned). */
 export function hasCommand(
   name: string,
@@ -91,14 +168,19 @@ export function hasCommand(
   return false;
 }
 
-export function detectAgents(e: Pick<SetupEnv, "platform" | "home" | "env">): DetectedAgent[] {
+export function detectAgents(
+  e: Pick<SetupEnv, "platform" | "home" | "env" | "applicationsDir">
+): DetectedAgent[] {
   const found: DetectedAgent[] = [];
   const p = pathFor(e.platform);
   if (existsSync(p.join(e.home, ".cursor"))) {
     found.push({ id: "cursor", name: "Cursor", configPath: cursorConfigPath(e.platform, e.home) });
   }
   const desktop = claudeDesktopConfigPath(e.platform, e.home, e.env);
-  if (desktop && existsSync(desktop)) {
+  const desktopApp = claudeDesktopAppPaths(e.platform, e.home, e.env, e.applicationsDir).some((a) =>
+    existsSync(a)
+  );
+  if (desktop && (existsSync(desktop) || desktopApp)) {
     found.push({ id: "claude-desktop", name: "Claude Desktop", configPath: desktop });
   }
   if (hasCommand("claude", e.env, e.platform)) {
@@ -116,13 +198,15 @@ export async function revealAndCopy(
   platform: NodeJS.Platform,
   run: SetupEnv["run"]
 ): Promise<{ revealed: boolean; copied: boolean }> {
-  let reveal: [string, string[]] | null = null;
+  let reveal: [string, string[], { verbatim: boolean } | undefined] | null = null;
   let copy: string | null = null;
   if (platform === "darwin") {
-    reveal = ["open", ["-R", manifestPath]];
+    reveal = ["open", ["-R", manifestPath], undefined];
     copy = "pbcopy";
   } else if (platform === "win32") {
-    reveal = ["explorer", [`/select,${manifestPath}`]];
+    // explorer.exe parses its own command line: `/select,"C:\a b\manifest.json"`
+    // must reach it as is, so it is passed verbatim instead of Node-quoted.
+    reveal = ["explorer.exe", [`/select,"${manifestPath}"`], { verbatim: true }];
     copy = "clip";
   }
   const attempt = async (fn: () => Promise<void>): Promise<boolean> => {
@@ -133,16 +217,24 @@ export async function revealAndCopy(
       return false;
     }
   };
-  const revealed = reveal ? await attempt(() => run(reveal[0], reveal[1], undefined)) : false;
+  const revealed = reveal
+    ? await attempt(() => run(reveal[0], reveal[1], undefined, reveal[2]))
+    : false;
   const copied = copy ? await attempt(() => run(copy, [], manifestPath)) : false;
   return { revealed, copied };
 }
 
-function defaultRun(cmd: string, args: string[], input?: string): Promise<void> {
+function defaultRun(
+  cmd: string,
+  args: string[],
+  input?: string,
+  opts?: { verbatim: boolean }
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
       stdio: [input === undefined ? "ignore" : "pipe", "ignore", "ignore"],
       windowsHide: true,
+      windowsVerbatimArguments: opts?.verbatim === true,
     });
     const timer = setTimeout(() => {
       child.kill();
@@ -155,7 +247,7 @@ function defaultRun(cmd: string, args: string[], input?: string): Promise<void> 
     child.on("close", (code) => {
       clearTimeout(timer);
       // explorer.exe exits 1 even when it opened the window.
-      if (code === 0 || cmd === "explorer") resolve();
+      if (code === 0 || cmd === "explorer.exe") resolve();
       else reject(new Error(`${cmd} exited with ${code}`));
     });
     if (input !== undefined && child.stdin) {
@@ -180,6 +272,8 @@ function defaultEnv(): SetupEnv {
     platform: process.platform,
     home: homedir(),
     env: process.env,
+    execPath: process.execPath,
+    applicationsDir: "/Applications",
     isTTY: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     ask: defaultAsk,
     run: defaultRun,
@@ -192,22 +286,62 @@ function defaultEnv(): SetupEnv {
 async function configureAgent(agent: DetectedAgent, e: SetupEnv, yes: boolean): Promise<boolean> {
   const version = getPackageVersion();
   const configPath = agent.configPath as string;
-  const state = await inspectPluginosEntry(configPath);
-  if (state.kind === "invalid") {
-    e.log(`  ✗ ${agent.name}: ${state.error}`);
-    return false;
-  }
-  if (state.kind === "same") {
-    e.log(`  ✓ ${agent.name} already has PluginOS ${version}.`);
-    return true;
-  }
-  if (state.kind === "custom") {
-    e.log(`  ✓ ${agent.name} already has a custom PluginOS entry; left as it is.`);
-    return true;
+  const fresh = newEntry(version, e.execPath, e.platform);
+
+  if (agent.id === "claude-desktop") {
+    const ext = await findClaudeExtension(pathFor(e.platform).dirname(configPath), e.platform);
+    if (ext) {
+      e.log(
+        ext.enabled
+          ? `  ✓ Claude Desktop already runs PluginOS through its extension; not adding a second server.`
+          : `  Claude Desktop has the PluginOS extension installed but turned off: turn it on in Settings > Extensions (not adding a second server).`
+      );
+      return true;
+    }
   }
 
-  const updating = state.kind === "differs";
-  if (updating) e.log(`  ${agent.name} runs ${state.spec}; this is ${version}.`);
+  const config = await readMcpConfig(configPath);
+  if (config.kind === "invalid") {
+    e.log(`  ✗ ${agent.name}: ${config.message}`);
+    if (config.comments) {
+      e.log(`    ${configPath}`);
+      for (const line of entrySnippet(fresh).split("\n")) e.log(`    ${line}`);
+    }
+    return false;
+  }
+  const data = config.kind === "ok" ? config.data : {};
+  const servers = config.kind === "ok" ? config.servers : {};
+  const existing = servers.pluginos;
+  const state = classifyEntry(existing, version);
+
+  switch (state.kind) {
+    case "same":
+      e.log(`  ✓ ${agent.name} already has PluginOS ${version}.`);
+      return true;
+    case "newer":
+      e.log(`  ✓ ${agent.name} runs ${state.spec}, newer than this ${version}; left as it is.`);
+      return true;
+    case "channel":
+      e.log(`  ✓ ${agent.name} runs ${state.spec} (not pinned to a version); left as it is.`);
+      return true;
+    case "custom":
+      e.log(`  ✓ ${agent.name} already has a custom PluginOS entry; left as it is.`);
+      return true;
+    case "unrecognised":
+      e.log(
+        `  ${agent.name} runs ${state.spec} in a form setup can't edit safely. To update it, change ${state.spec} to pluginos@${version} in ${configPath}.`
+      );
+      return true;
+    default:
+      break;
+  }
+
+  const updating = state.kind === "older";
+  const entry =
+    state.kind === "older"
+      ? withSpec(existing as Record<string, unknown>, state.argIndex, version)
+      : fresh;
+  if (state.kind === "older") e.log(`  ${agent.name} runs ${state.spec}; this is ${version}.`);
   const question = updating
     ? `Update PluginOS in ${agent.name} to ${version}? [Y/n]`
     : `Add PluginOS to ${agent.name}? [Y/n]`;
@@ -227,11 +361,10 @@ async function configureAgent(agent: DetectedAgent, e: SetupEnv, yes: boolean): 
     return true;
   }
 
-  const result = await writeCursorMcpConfig({ configPath }).catch(
-    (err: Error) => ({ ok: false, error: err.message }) as const
-  );
-  if (!result.ok) {
-    e.log(`  ✗ ${agent.name}: ${result.error}`);
+  try {
+    await writeMcpConfig(configPath, { ...data, mcpServers: { ...servers, pluginos: entry } });
+  } catch (err) {
+    e.log(`  ✗ ${agent.name}: could not write ${configPath}: ${(err as Error).message}`);
     return false;
   }
   e.log(`  ✓ ${updating ? "Updated" : "Added"} PluginOS in ${agent.name} (${configPath}).`);
@@ -306,7 +439,7 @@ export async function runSetup(args: string[], overrides: Partial<SetupEnv> = {}
   const done = await revealAndCopy(manifestPath, e.platform, e.run);
   e.log(`Plugin manifest: ${manifestPath}`);
   if (done.revealed) {
-    e.log(e.platform === "win32" ? "(Selected in Explorer.)" : "(Shown in Finder.)");
+    e.log(e.platform === "win32" ? "(Opened the folder in Explorer.)" : "(Shown in Finder.)");
   }
   e.log("");
   for (const line of figmaSteps(manifestPath, e.platform, done)) e.log(line);
