@@ -20,14 +20,25 @@ describe("install block (bootloader + full UI)", () => {
 
   it("offers two paths by the app people use, with ordered next steps", () => {
     expect(html).toContain("Claude Desktop");
-    expect(html).toContain("Cursor, Claude Code, Codex, VS Code (Copilot) or another app");
+    expect(html).toContain("Another app on your computer");
+    expect(html).toContain("ChatGPT desktop");
     expect(html).toContain("npx -y pluginos@1.0.0-beta.12 setup");
-    expect(html).toContain("Quit your AI app completely and open it again.");
+    expect(html).toContain("Quit the app completely and open it again.");
     expect(html.match(/This connects by itself\./g)).toHaveLength(2);
   });
 
-  it("says plainly which popular apps cannot use it", () => {
-    expect(html).toContain("ChatGPT and Grok can't use PluginOS yet");
+  it("names as done for you only the apps setup really configures", () => {
+    expect(html).toContain("It adds PluginOS to Cursor and Claude Code for you.");
+  });
+
+  it("gives hand setup for ChatGPT desktop and Codex, pinned to the version", () => {
+    expect(html).toContain("Settings → MCP servers → Add server → STDIO");
+    expect(html).toContain("codex mcp add pluginos -- npx -y pluginos@1.0.0-beta.12");
+  });
+
+  it("says web apps cannot use it, without ruling out desktop apps", () => {
+    expect(html).toContain("Web apps (ChatGPT or Claude in a browser tab) can't use PluginOS");
+    expect(html).not.toContain("Grok");
   });
 
   it("has no element ids (it appears twice in ui.html)", () => {

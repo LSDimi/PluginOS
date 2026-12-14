@@ -6,7 +6,9 @@
  *
  * Two paths, chosen by the app you talk to the AI in, not by vendor:
  *   - Claude Desktop: download one file (the self-contained .mcpb), no Terminal.
- *   - Any other app that runs local MCP servers: one command, then restart it.
+ *   - Any other app that runs local MCP servers: one command (configures
+ *     Cursor and Claude Code), or the app's own MCP settings, then restart it.
+ * Only apps `pluginos setup` really configures are named as done for you.
  *
  * No element ids (the block appears twice in ui.html). Buttons carry
  * data-open-url / data-copy-text, wired by both screens' scripts.
@@ -21,6 +23,10 @@ function mcpbUrl(version) {
 
 function setupCommand(version) {
   return `npx -y pluginos@${version} setup`;
+}
+
+function serverCommand(version) {
+  return `npx -y pluginos@${version}`;
 }
 
 function mcpConfig(version) {
@@ -48,21 +54,23 @@ function installCardsHtml(version) {
     </ol>
   </div>
   <div class="install-card">
-    <div class="install-title">Cursor, Claude Code, Codex, VS Code (Copilot) or another app</div>
-    <div class="install-sub">Run one command in Terminal.</div>
+    <div class="install-title">Another app on your computer</div>
+    <div class="install-sub">Cursor, Claude Code, Codex, ChatGPT desktop, VS Code (Copilot), Windsurf and others.</div>
     <ol class="install-steps">
-      <li><div class="step-action"><div class="code">${cmd}</div><button class="btn-icon" type="button" data-copy-text="${escapeAttr(cmd)}">Copy</button></div></li>
-      <li>Quit your AI app completely and open it again.</li>
-      <li>Come back here. This connects by itself.</li>
+      <li>Run this in Terminal. It adds PluginOS to Cursor and Claude Code for you.<div class="step-action"><div class="code">${cmd}</div><button class="btn-icon" type="button" data-copy-text="${escapeAttr(cmd)}">Copy</button></div></li>
+      <li>Using another app? Add PluginOS in its MCP settings (see "Set it up by hand" below).</li>
+      <li>Quit the app completely and open it again. This connects by itself.</li>
     </ol>
     <details class="install-more">
-      <summary>Set it up by hand instead</summary>
-      <div class="install-sub">Add this to your app's MCP settings:</div>
+      <summary>Set it up by hand</summary>
+      <div class="install-sub"><b>ChatGPT desktop:</b> Settings → MCP servers → Add server → STDIO, with the command <code>${escapeAttr(serverCommand(version))}</code>.</div>
+      <div class="install-sub"><b>Codex:</b> run <code>codex mcp add pluginos -- ${escapeAttr(serverCommand(version))}</code>.</div>
+      <div class="install-sub"><b>Claude Code:</b> run <code>/plugin marketplace add LSDimi/pluginos</code>, then <code>/plugin install pluginos</code>.</div>
+      <div class="install-sub"><b>Other apps</b> (VS Code, Windsurf…): add this to the app's MCP settings:</div>
       <div class="step-action"><div class="code">${escapeAttr(cfg)}</div><button class="btn-icon" type="button" data-copy-text="${escapeAttr(cfg)}">Copy</button></div>
-      <div class="install-sub">In Claude Code, run <code>/plugin marketplace add LSDimi/pluginos</code>, then <code>/plugin install pluginos</code>.</div>
     </details>
   </div>
-  <div class="install-note">ChatGPT and Grok can't use PluginOS yet: they can't connect to apps on your computer.</div>
+  <div class="install-note">Web apps (ChatGPT or Claude in a browser tab) can't use PluginOS: they can't reach your computer. Use the desktop app.</div>
 </div>`;
 }
 

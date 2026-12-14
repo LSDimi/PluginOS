@@ -46,7 +46,7 @@ PluginOS takes a fundamentally different approach:
 
 Full steps for every client, with troubleshooting: [INSTALL.md](INSTALL.md). The options below stay pinned to this version.
 
-**Claude Desktop:** download [`pluginos.mcpb`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.mcpb), double-click it and choose Install. It needs no terminal or Node.js, and it opens Finder on the Figma plugin file to import ([steps](INSTALL.md#claude-desktop)). ChatGPT, Grok and claude.ai on the web are not supported: they cannot reach servers on your computer.
+**Claude Desktop:** download [`pluginos.mcpb`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.mcpb), double-click it and choose Install. It needs no terminal or Node.js, and it opens Finder on the Figma plugin file to import ([steps](INSTALL.md#claude-desktop)). Web apps (ChatGPT or Claude in a browser tab) are not supported: they cannot reach servers on your computer. The ChatGPT desktop app can: add PluginOS under Settings → MCP servers → Add server → STDIO, with the command `npx -y pluginos@latest`.
 
 **Cursor (`.cursor/mcp.json`):**
 

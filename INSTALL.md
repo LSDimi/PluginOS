@@ -207,7 +207,9 @@ This installs the bridge plugin files and prints the MCP config JSON for you to 
 
 For Claude Desktop without a terminal, use the `pluginos.mcpb` file from the [latest release](https://github.com/LSDimi/pluginos/releases/latest) ([steps](#claude-desktop)).
 
-ChatGPT, Grok and claude.ai on the web can't use PluginOS: they only connect to servers on the internet, and PluginOS runs on your computer next to Figma.
+Web apps (ChatGPT or Claude in a browser tab) can't use PluginOS: they only connect to servers on the internet, and PluginOS runs on your computer next to Figma.
+
+**ChatGPT desktop and Codex** share one MCP list. In the ChatGPT desktop app: **Settings > MCP servers > Add server**, choose STDIO, command `npx -y pluginos@latest`. In a terminal: `codex mcp add pluginos -- npx -y pluginos@latest`. Then restart the app.
 
 ---
 
