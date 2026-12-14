@@ -21,7 +21,7 @@ One-line description (all platforms, 96 characters):
 
 Long description (reuse; every claim is in the README):
 
-> PluginOS connects an AI agent to your Figma files through a local MCP server and a companion Figma plugin. The agent uses 6 tools and discovers Figma operations on demand, so a call costs about 230 tokens instead of about 28,000. It can run audits such as contrast checks, edit frames, text and fills, and work across several open Figma files in one session. Everything runs on your computer. There is no account and no telemetry. Requires the PluginOS Bridge plugin to be open in Figma.
+> PluginOS connects an AI agent to your Figma files through a local MCP server and a companion Figma plugin. The agent uses 6 tools and runs any of 62 tested operations by name, getting back a short summary instead of raw design data: a whole-page audit is one call, with 94% fewer tokens than reading the page through Figma's own MCP server. It audits (design-system compliance, contrast, spacing, motion), edits frames, text and fills in bulk, and works in Figma Design, FigJam, Slides and Buzz. Big edits show a plan first, a version-history checkpoint is saved, and every change can be reverted. Everything runs on your computer. There is no account and no telemetry. Requires the PluginOS Bridge plugin to be open in Figma.
 
 Screenshots to capture (reuse across listings; 1920 x 1080 unless a platform says otherwise):
 
@@ -140,7 +140,7 @@ Source: `docs/superpowers/research/2026-12-09-openai-plugin-eligibility.md` (rea
 
 - **Not a directory listing.** Anthropic's directory no longer accepts desktop extensions (`.mcpb`), per https://claude.com/docs/directory/publish.md (2026-12-09). The file is a manual download from GitHub Releases for Claude Desktop.
 - **Files:** `pluginos.mcpb` and `pluginos.dxt`, built by `npm run build:dxt -w packages/mcp-server` and attached by the release workflow.
-- **Manifest:** `packages/mcp-server/dxt/manifest.json`. Short description in it: "Agent-native Figma operations. Run 62 Figma operations from Claude Desktop at ~230 tokens per call." The 62 matches the real operation count (checked 2026-12-12, Plan 4 integration); recheck if operations are added before 1.0.0.
+- **Manifest:** `packages/mcp-server/dxt/manifest.json`. Short description in it: "Let your AI agent audit, fix and build in Figma through 62 tested operations, with short answers instead of raw design data." The 62 matches the real operation count (checked 2026-12-12, Plan 4 integration); recheck if operations are added before 1.0.0.
 - **Support:** https://github.com/LSDimi/pluginos/issues (the manifest uses the lowercase repo name; GitHub redirects it).
 - **Icon:** `packages/mcp-server/dxt/icon.png` (176 x 176). No platform requirement to check.
 - **Source:** GitHub Release assets of the `v1.0.0` tag.

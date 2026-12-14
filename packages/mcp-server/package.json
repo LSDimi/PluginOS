@@ -2,7 +2,7 @@
   "name": "pluginos",
   "version": "1.0.0-beta.6",
   "mcpName": "io.github.LSDimi/pluginos",
-  "description": "Agent-native Figma operations platform. Run 62 Figma operations from any LLM agent at ~230 tokens per call.",
+  "description": "Let your AI agent audit, fix and build in Figma through 62 tested operations, with short answers instead of raw design data.",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
