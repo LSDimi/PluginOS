@@ -21,25 +21,54 @@ function renamedName(name: string, params: Record<string, unknown>): string {
   return newName;
 }
 
-/** Whether any of `props` on `node` holds a fractional number. */
-function hasFractional(
-  node: any,
-  props: readonly string[] = ["x", "y", "width", "height"]
-): boolean {
-  for (const prop of props) {
-    const v = node[prop];
-    if (typeof v === "number" && v !== Math.round(v)) return true;
-  }
-  return false;
+/** A fractional number. */
+function fractionalNumber(v: unknown): v is number {
+  return typeof v === "number" && v !== Math.round(v);
+}
+
+/** True when auto-layout positions `node` (a non-absolute child of an auto-layout frame). */
+function layoutPositioned(node: any): boolean {
+  const p = node.parent;
+  return !!p && !!p.layoutMode && p.layoutMode !== "NONE" && node.layoutPositioning !== "ABSOLUTE";
 }
 
 /**
- * What round_values changes on a node. Inside an instance Figma refuses x/y
- * (relative-transform is not overridable) but allows resize(), so only
- * width/height count there.
+ * Whether `node`'s size on one axis is set by hand. Hug and fill sizes come
+ * from auto-layout, auto-resizing text sizes itself; resize() would pin them.
  */
-function roundable(node: any): boolean {
-  return insideInstance(node) ? hasFractional(node, ["width", "height"]) : hasFractional(node);
+function fixedSize(node: any, axis: "width" | "height"): boolean {
+  const sizing = axis === "width" ? node.layoutSizingHorizontal : node.layoutSizingVertical;
+  if (sizing !== undefined && sizing !== "FIXED") return false;
+  const auto = node.textAutoResize;
+  if (auto === "WIDTH_AND_HEIGHT") return false;
+  if (auto === "HEIGHT" && axis === "height") return false;
+  return true;
+}
+
+/**
+ * What round_values does with a node's fractional values: `round` lists the
+ * props it rounds, `layout` counts those auto-layout or auto-size sets (left
+ * alone), `instanceXY` marks fractional x/y inside an instance, which Figma
+ * refuses to move (resize() is allowed there).
+ */
+function roundPlan(node: any): { round: string[]; layout: number; instanceXY: boolean } {
+  const round: string[] = [];
+  let layout = 0;
+  const inInstance = insideInstance(node);
+  const xy = ["x", "y"].filter((p) => p in node && fractionalNumber(node[p]));
+  const instanceXY = inInstance && xy.length > 0;
+  if (!inInstance) {
+    if (layoutPositioned(node)) layout += xy.length;
+    else round.push(...xy);
+  }
+  if ("width" in node && "height" in node) {
+    for (const axis of ["width", "height"] as const) {
+      if (!fractionalNumber(node[axis])) continue;
+      if (fixedSize(node, axis)) round.push(axis);
+      else layout++;
+    }
+  }
+  return { round, layout, instanceXY };
 }
 
 // --- rename_layers ---
@@ -199,7 +228,7 @@ registerOperation({
     kind: "write" as const,
     touches: ["x", "y", "width", "height"] as const,
     description:
-      "Round all fractional x, y, width, height values to whole pixels for pixel-perfect designs. Given a selection or node_ids it rounds the targets and every layer inside them; inside an instance only width and height are rounded (Figma does not allow moving those layers), and layers with a fractional x or y there are listed in skipped.",
+      "Round all fractional x, y, width, height values to whole pixels for pixel-perfect designs. Given a selection or node_ids it rounds the targets and every layer inside them; inside an instance only width and height are rounded (Figma does not allow moving those layers), and layers with a fractional x or y there are listed in skipped. Values auto-layout sets (x/y of its children, hug or fill sizes, auto-resizing text) are left alone and counted in left_to_layout.",
     category: "cleanup" as const,
     params: {
       scope: {
@@ -219,12 +248,12 @@ registerOperation({
       },
     },
     returns:
-      "{ fractional: Array<{nodeId, nodeName, property, before, after}>, count, skipped?: Array<{nodeId, nodeName, reason}>, summary }",
+      "{ fractional: Array<{nodeId, nodeName, property, before, after}>, count, skipped?: Array<{nodeId, nodeName, reason}>, left_to_layout?, summary }",
   },
   // Only reached with dry_run: false (dry runs are reads, never planned).
   async plan(ctx: OperationContext) {
     await loadPagesOf(ctx.figma, ctx.nodes);
-    const fractional = ctx.nodes.filter(roundable);
+    const fractional = ctx.nodes.filter((n) => roundPlan(n).round.length > 0);
     return planOver(ctx, fractional, "Round values on", "layers");
   },
   async execute(ctx: OperationContext) {
@@ -240,56 +269,42 @@ registerOperation({
     }> = [];
     const skipped: SkippedLayer[] = [];
 
-    for (const node of nodes) {
-      const inInstance = insideInstance(node);
-      if (inInstance && hasFractional(node, ["x", "y"])) skipped.push(skippedInInstance(node));
-      for (const prop of inInstance ? [] : (["x", "y"] as const)) {
-        if (prop in node) {
-          const val = (node as any)[prop];
-          if (typeof val === "number" && val !== Math.round(val)) {
-            fractional.push({
-              nodeId: node.id,
-              nodeName: node.name,
-              property: prop,
-              before: val,
-              after: Math.round(val),
-            });
-            if (!dryRun) {
-              if (ctx.journal) ctx.journal.before(node, prop);
-              (node as any)[prop] = Math.round(val);
-            }
-          }
-        }
-      }
+    let leftToLayout = 0;
 
-      if ("width" in node && "height" in node) {
-        const w = (node as any).width;
-        const h = (node as any).height;
-        if (typeof w === "number" && w !== Math.round(w)) {
-          fractional.push({
-            nodeId: node.id,
-            nodeName: node.name,
-            property: "width",
-            before: w,
-            after: Math.round(w),
-          });
+    for (const node of nodes) {
+      const { round, layout, instanceXY } = roundPlan(node);
+      leftToLayout += layout;
+      if (instanceXY) skipped.push(skippedInInstance(node));
+      const n = node as any;
+      for (const prop of round) {
+        fractional.push({
+          nodeId: node.id,
+          nodeName: node.name,
+          property: prop,
+          before: n[prop],
+          after: Math.round(n[prop]),
+        });
+      }
+      if (dryRun) continue;
+      for (const prop of round.filter((p) => p === "x" || p === "y")) {
+        if (ctx.journal) ctx.journal.before(node, prop as "x" | "y");
+        n[prop] = Math.round(n[prop]);
+      }
+      const rw = round.includes("width");
+      const rh = round.includes("height");
+      if (rw || rh) {
+        // resize() pins both axes to FIXED: put back the axis left alone.
+        const sizingH = n.layoutSizingHorizontal;
+        const sizingV = n.layoutSizingVertical;
+        if (ctx.journal) {
+          ctx.journal.before(node, "width");
+          ctx.journal.before(node, "height");
         }
-        if (typeof h === "number" && h !== Math.round(h)) {
-          fractional.push({
-            nodeId: node.id,
-            nodeName: node.name,
-            property: "height",
-            before: h,
-            after: Math.round(h),
-          });
-        }
-        if (!dryRun && (w !== Math.round(w) || h !== Math.round(h))) {
-          if (ctx.journal) {
-            ctx.journal.before(node, "width");
-            ctx.journal.before(node, "height");
-          }
-          (node as any).resize(Math.round(w), Math.round(h));
-        }
+        n.resize(rw ? Math.round(n.width) : n.width, rh ? Math.round(n.height) : n.height);
+        if (!rw && sizingH !== undefined && n.layoutSizingHorizontal !== sizingH)
+          n.layoutSizingHorizontal = sizingH;
+        if (!rh && sizingV !== undefined && n.layoutSizingVertical !== sizingV)
+          n.layoutSizingVertical = sizingV;
       }
     }
 
@@ -299,12 +314,16 @@ registerOperation({
       fractional: fractional.slice(0, MAX_RESULTS),
       count: fractional.length,
       ...(skipped.length > 0 ? { skipped: skipped.slice(0, MAX_RESULTS) } : {}),
+      ...(leftToLayout > 0 ? { left_to_layout: leftToLayout } : {}),
       summary:
         (dryRun
           ? `Found ${fractional.length} fractional values (dry run).`
           : `Rounded ${fractional.length} values to whole pixels.`) +
         (skipped.length > 0
           ? ` Left x/y of ${skipped.length} layers inside instances unrounded.`
+          : "") +
+        (leftToLayout > 0
+          ? ` Left ${leftToLayout} values set by auto-layout or auto-size alone.`
           : ""),
     };
   },

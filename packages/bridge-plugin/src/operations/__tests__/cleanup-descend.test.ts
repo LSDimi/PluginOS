@@ -158,6 +158,118 @@ describe("remove_hidden acts inside the targets", () => {
   });
 });
 
+// Auto-layout sets the x/y of its children and the size of anything that
+// hugs or fills; Figma's resize() turns hug and fill into fixed. round_values
+// leaves those values alone and keeps the sizing of an axis it does not round.
+describe("round_values leaves auto-layout values alone", () => {
+  /** resize() as live Figma does it: both axes become FIXED. */
+  function liveResize(n: MockNode): MockNode {
+    n.resize = (w: number, h: number) => {
+      n.width = w;
+      n.height = h;
+      if ("layoutSizingHorizontal" in n) n.layoutSizingHorizontal = "FIXED";
+      if ("layoutSizingVertical" in n) n.layoutSizingVertical = "FIXED";
+    };
+    return n;
+  }
+  function child(name: string, props: Record<string, unknown> = {}) {
+    return liveResize(
+      m.addNode("RECTANGLE", {
+        name,
+        x: 1.5,
+        y: 2.5,
+        width: 10.5,
+        height: 20.25,
+        layoutPositioning: "AUTO",
+        layoutSizingHorizontal: "FIXED",
+        layoutSizingVertical: "FIXED",
+        ...props,
+      })
+    );
+  }
+  const row = (kids: MockNode[]) => container("FRAME", kids, { layoutMode: "HORIZONTAL" });
+
+  it("child of an auto-layout frame: x/y left to the layout, fixed size rounded", async () => {
+    const a = child("a");
+    const f = row([a]);
+    const dry = await dispatch("round_values", { node_ids: [f.id] });
+    expect(dry.count).toBe(2);
+    expect(dry.fractional.map((x: any) => x.property)).toEqual(["width", "height"]);
+    const out = await dispatch("round_values", { node_ids: [f.id], dry_run: false });
+    expect([a.x, a.y, a.width, a.height]).toEqual([1.5, 2.5, 11, 20]);
+    expect(out.left_to_layout).toBe(2);
+    expect(out.summary).toContain("Left 2 values set by auto-layout or auto-size alone.");
+  });
+
+  it("absolute-positioned child: x/y are rounded", async () => {
+    const a = child("a", { layoutPositioning: "ABSOLUTE" });
+    const f = row([a]);
+    await dispatch("round_values", { node_ids: [f.id], dry_run: false });
+    expect([a.x, a.y]).toEqual([2, 3]);
+  });
+
+  it("FILL width: not reported, stays FILL while the fixed height is rounded", async () => {
+    const a = child("a", { layoutSizingHorizontal: "FILL" });
+    const f = row([a]);
+    const out = await dispatch("round_values", { node_ids: [f.id], dry_run: false });
+    expect(out.fractional.map((x: any) => x.property)).toEqual(["height"]);
+    expect(a.layoutSizingHorizontal).toBe("FILL");
+    expect(a.width).toBe(10.5);
+    expect(a.height).toBe(20);
+  });
+
+  it("HUG frame: its size is not reported or resized", async () => {
+    const a = child("hug", {
+      x: 0,
+      y: 0,
+      layoutMode: "VERTICAL",
+      layoutSizingHorizontal: "HUG",
+      layoutSizingVertical: "HUG",
+    });
+    const f = row([a]);
+    const out = await dispatch("round_values", { node_ids: [f.id], dry_run: false });
+    expect(out.count).toBe(0);
+    expect([a.layoutSizingHorizontal, a.layoutSizingVertical]).toEqual(["HUG", "HUG"]);
+  });
+
+  it("auto-width text outside auto-layout: x/y rounded, size left to the text", async () => {
+    const t = liveResize(
+      m.addNode("TEXT", {
+        name: "t",
+        x: 1.5,
+        y: 2.5,
+        width: 64.3,
+        height: 15.5,
+        textAutoResize: "WIDTH_AND_HEIGHT",
+      })
+    );
+    const h = liveResize(
+      m.addNode("TEXT", {
+        name: "h",
+        x: 0,
+        y: 0,
+        width: 100.5,
+        height: 15.5,
+        textAutoResize: "HEIGHT",
+      })
+    );
+    const f = container("FRAME", [t, h]);
+    const out = await dispatch("round_values", { node_ids: [f.id], dry_run: false });
+    expect([t.x, t.y, t.width, t.height]).toEqual([2, 3, 64.3, 15.5]);
+    expect([h.width, h.height]).toEqual([101, 15.5]);
+    expect(out.left_to_layout).toBe(3);
+  });
+
+  it("30 auto-layout children with only layout-set fractions: no plan, nothing to round", async () => {
+    const kids = Array.from({ length: 30 }, (_, i) => child(`k${i}`, { width: 10, height: 20 }));
+    const f = row(kids);
+    const out = await dispatch("round_values", { node_ids: [f.id], dry_run: false });
+    expect(out._plan).toBeUndefined();
+    expect(out.count).toBe(0);
+    expect(kids.every((k) => k.x === 1.5)).toBe(true);
+  });
+});
+
 describe("round_values acts inside the targets", () => {
   function fractional(name: string) {
     return m.addNode("RECTANGLE", { name, x: 1.5, y: 2.5, width: 10.5, height: 20.25 });
