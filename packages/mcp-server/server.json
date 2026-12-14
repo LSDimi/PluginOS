@@ -6,12 +6,12 @@
     "url": "https://github.com/LSDimi/PluginOS",
     "source": "github"
   },
-  "version": "1.0.0-beta.11",
+  "version": "1.0.0-beta.12",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "pluginos",
-      "version": "1.0.0-beta.11",
+      "version": "1.0.0-beta.12",
       "transport": {
         "type": "stdio"
       }
