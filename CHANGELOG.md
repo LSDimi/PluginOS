@@ -4,6 +4,32 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
+## 1.0.0 — 2026-12-14
+
+The first stable 1.x release. It rolls up 1.0.0-beta.1 to beta.10, listed below in detail.
+
+- **One shared server for every agent.** Claude Code, Claude Desktop, Cursor and any other MCP client share one server per machine, and each session picks its own Figma file by name. A session never writes to a file it did not choose. A newer 1.x takes over at an idle moment without dropping sessions. `npx pluginos doctor` finds stale pins, old extensions and 0.x servers, and `--fix` repairs them.
+- **Install in one command.** `npx pluginos setup` installs the Figma plugin files and offers to add PluginOS to Cursor, Claude Desktop and Claude Code. The imported plugin updates itself when the server is newer, and the panel says when to reopen it.
+- **Safe writes.** Writes over 25 nodes or more than 1 page return a plan first. A named version-history checkpoint is saved before the first write in each session and before every bulk apply. Writes are journaled, and `revert` restores only values nobody changed since. Agents never move your page, selection or viewport; `execute_figma` has a `readOnly` mode.
+- **62 operations (29 in 0.8).** Draw, Motion, shaders, theme overrides, library variable coverage, grid layouts, slots, annotations and spacing specs, plus `overview` and `screenshot`. An op whose Figma API is missing or not enabled for you returns `unsupported` and changes nothing.
+- **FigJam, Slides and Buzz.** The plugin runs in all four editors, each with the operations that work there, including `board_to_table`, `audit_deck` and `buzz_bulk_fill`.
+- **Selections work as expected.** Audits and the cleanup ops act on everything inside a selected frame, not only on the frame itself. `round_values` leaves alone what auto-layout sets.
+- **Large files and long calls.** Six MCP tools with output schemas; results are capped at 48 KB with a hint when trimmed. Page scans stop at a 22 s budget and can resume. Progress and cancel reach the plugin, and `execute_figma` runs for up to 120 s.
+- **Saved recipes and exported files.** `save_recipe` keeps a script you reuse as an operation, behind the same checks as `execute_figma`. Exported files, such as a motion export, are saved and returned as a path.
+
+### Upgrading from 0.8
+
+- Old 0.x servers and Claude Desktop extensions keep running until you remove them: update the extension and any `pluginos@0.x` pins, then run `npx pluginos doctor`.
+- Update the Figma plugin once (`npx pluginos setup`, or `npx pluginos install` and import the manifest). A plugin imported from `~/.pluginos/bridge` updates itself from then on.
+- The prelude's `PluginOS` is per script: a script that declares its own top-level `const` or `let PluginOS` now errors. Rename it.
+
+### Known issues
+
+- `analyze_overrides` counts a plain rename as an override, and its `overrideCount` can be lower than the number of fields it lists. Fix planned for 1.0.1.
+- The first `execute_figma` call in a file can time out while Figma loads fonts for the first time. The script still finishes: check the file before running it again.
+- `board_to_table` on stickies in nested sections (one per column) puts the table on the page and reads the stickies row by row across the columns.
+- `audit_deck` always checks the whole deck; it cannot be limited to one row of slides.
+
 ## 1.0.0-beta.10 — 2026-12-14
 
 - **`round_values` leaves auto-layout alone.** It used to round every fractional x, y, width and height, including values auto-layout sets: the x/y of an auto-layout child (setting them does nothing) and the size of anything that hugs or fills, where `resize()` pins the axis to fixed. On a live page, three stat cards that filled their row became fixed 272 px cards; widening the row then stretched only the fourth. Now it rounds x/y only outside auto-layout (or on absolute-positioned children), width and height only where the size is fixed, and never the size of auto-resizing text. Rounding one axis puts the other axis's hug or fill back. `skipped` no longer lists auto-layout children inside instances, whose x/y it would leave anyway (17 of them on the demo page). Values left to auto-layout are counted in `left_to_layout` and named in the summary, and the bulk-write plan counts only layers it will change.

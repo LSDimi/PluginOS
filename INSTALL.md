@@ -15,7 +15,7 @@ Listings that are not live yet say `Coming with 1.0`. Until then use the manual 
 | Claude Desktop | [Anthropic directory](#claude-desktop)                   | Coming with 1.0 |
 | Claude Desktop | [Download `pluginos.dxt`](#claude-desktop) (no terminal) | Available       |
 | Cursor         | [Cursor marketplace](#cursor)                            | Coming with 1.0 |
-| Figma          | [Figma Community plugin](#figma-plugin)                  | Coming with 1.0 |
+| Figma          | [Figma Community plugin](#figma-plugin)                  | In review       |
 
 ---
 
@@ -64,7 +64,7 @@ Then [install the Figma plugin](#figma-plugin).
 
 ## Figma plugin
 
-**Figma Community:** Coming with 1.0. <!-- LAUNCH: replace with the live link -->
+**Figma Community:** In review. Until then, import it once with the steps below. <!-- LAUNCH: replace with the live link -->
 
 When it is live, install it from its Community page, then run it from **Plugins > PluginOS Bridge**.
 
@@ -121,7 +121,7 @@ Old 0.x servers and Claude Desktop extensions keep running until you remove them
 **Update the Figma plugin.** Install the plugin that matches the version your Claude Code or Cursor install runs:
 
 ```bash
-npx -y pluginos@1.0.0-beta.10 install
+npx -y pluginos@1.0.0 install
 ```
 
 Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
