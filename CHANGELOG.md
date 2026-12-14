@@ -5,6 +5,8 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 ## Unreleased
 
 - **Status pill contrast.** The panel's Connected, Connecting, Running and Mismatch pills use their own colour pairs, which pass WCAG AA (4.5:1) in light and dark. Since beta.6 restored Figma's theme colours, the Connected pill showed green text on a green fill.
+- **`npx pluginos setup`.** One command installs the bridge plugin files, finds Cursor, Claude Desktop and Claude Code and offers to add PluginOS to each (asks on a terminal, `--yes` writes without asking, otherwise only says what it would do; other servers in the config are kept; Claude Code gets the two `/plugin` commands), then reveals the manifest in Finder or Explorer and copies its path for the one-time Figma import. `pluginos --help` lists it first; `install` is unchanged.
+- **The imported bridge plugin updates itself.** When the daemon starts and `~/.pluginos/bridge/` holds files from an older release, it refreshes them (never creates the folder, never downgrades, logs one line). Figma loads the new files the next time the plugin runs, so the update screen now says to close and reopen the plugin, with the install command as the fallback. `installBridge` records the release in `pluginos-version.json`.
 
 ## 1.0.0-beta.6 — 2026-12-13
 
