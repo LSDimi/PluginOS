@@ -98,7 +98,13 @@ for (const task of tasks) {
       imageTokensEst: s.imageTokens,
       imageSizes: s.sizes,
       isError: Boolean(res?.isError) || Boolean(error) || Boolean(parsed?.error),
-      error: error ?? (parsed?.error ? String(parsed.error) : null),
+      error:
+        error ??
+        (parsed?.error
+          ? String(parsed.error)
+          : res?.isError
+            ? (res.content?.find((c) => c.type === "text")?.text ?? "").slice(0, 200)
+            : null),
     });
   }
   const sum = (k) => calls.reduce((a, c) => a + (c[k] ?? 0), 0);

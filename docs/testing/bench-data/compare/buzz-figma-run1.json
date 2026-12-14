@@ -1,0 +1,114 @@
+{
+  "at": "2026-12-14T05:58:11.326Z",
+  "command": "http://127.0.0.1:3845/mcp",
+  "connectMs": 37,
+  "fixedCost": {
+    "instructionsChars": 0,
+    "toolsChars": 11924,
+    "tokensEst": 2981,
+    "tools": 6
+  },
+  "results": [
+    {
+      "id": "map_file",
+      "title": "Map the Buzz file",
+      "file": "Smoke - Buzz",
+      "calls": [
+        {
+          "tool": "get_metadata",
+          "op": null,
+          "wallMs": 4,
+          "pluginMs": null,
+          "chars": 75,
+          "tokensEst": 19,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": true,
+          "error": "The MCP server tools are only available for design, FigJam, and Make files."
+        },
+        {
+          "tool": "get_metadata",
+          "op": null,
+          "wallMs": 1,
+          "pluginMs": null,
+          "chars": 75,
+          "tokensEst": 19,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": true,
+          "error": "The MCP server tools are only available for design, FigJam, and Make files."
+        }
+      ],
+      "totals": {
+        "calls": 2,
+        "wallMs": 5,
+        "chars": 150,
+        "tokensEst": 38,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "read_text",
+      "title": "Read every text in the assets",
+      "file": "Smoke - Buzz",
+      "calls": [
+        {
+          "tool": "get_design_context",
+          "op": null,
+          "wallMs": 1,
+          "pluginMs": null,
+          "chars": 75,
+          "tokensEst": 19,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": true,
+          "error": "The MCP server tools are only available for design, FigJam, and Make files."
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 1,
+        "chars": 75,
+        "tokensEst": 19,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "screenshot",
+      "title": "Look at one asset (5:13)",
+      "file": "Smoke - Buzz",
+      "calls": [
+        {
+          "tool": "get_screenshot",
+          "op": null,
+          "wallMs": 1,
+          "pluginMs": null,
+          "chars": 75,
+          "tokensEst": 19,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": true,
+          "error": "The MCP server tools are only available for design, FigJam, and Make files."
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 1,
+        "chars": 75,
+        "tokensEst": 19,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    }
+  ]
+}

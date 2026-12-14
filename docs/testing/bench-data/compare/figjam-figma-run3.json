@@ -1,0 +1,106 @@
+{
+  "at": "2026-12-14T05:57:43.508Z",
+  "command": "http://127.0.0.1:3845/mcp",
+  "connectMs": 33,
+  "fixedCost": {
+    "instructionsChars": 0,
+    "toolsChars": 11924,
+    "tokensEst": 2981,
+    "tools": 6
+  },
+  "results": [
+    {
+      "id": "map_file",
+      "title": "Map the board",
+      "file": "Smoke - Figjam",
+      "calls": [
+        {
+          "tool": "get_figjam",
+          "op": null,
+          "wallMs": 299,
+          "pluginMs": null,
+          "chars": 10553,
+          "tokensEst": 2638,
+          "images": 1,
+          "imageBytes": 76584,
+          "imageTokensEst": 1095,
+          "imageSizes": [
+            "1024x802"
+          ],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 299,
+        "chars": 10553,
+        "tokensEst": 2638,
+        "images": 1,
+        "imageTokensEst": 1095
+      }
+    },
+    {
+      "id": "read_board",
+      "title": "Read every sticky on the board",
+      "file": "Smoke - Figjam",
+      "calls": [
+        {
+          "tool": "get_figjam",
+          "op": null,
+          "wallMs": 298,
+          "pluginMs": null,
+          "chars": 10308,
+          "tokensEst": 2577,
+          "images": 1,
+          "imageBytes": 74508,
+          "imageTokensEst": 1103,
+          "imageSizes": [
+            "1024x808"
+          ],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 298,
+        "chars": 10308,
+        "tokensEst": 2577,
+        "images": 1,
+        "imageTokensEst": 1103
+      }
+    },
+    {
+      "id": "screenshot",
+      "title": "Look at the board section (3:2)",
+      "file": "Smoke - Figjam",
+      "calls": [
+        {
+          "tool": "get_screenshot",
+          "op": null,
+          "wallMs": 302,
+          "pluginMs": null,
+          "chars": 194,
+          "tokensEst": 49,
+          "images": 1,
+          "imageBytes": 74508,
+          "imageTokensEst": 1103,
+          "imageSizes": [
+            "1024x808"
+          ],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 302,
+        "chars": 194,
+        "tokensEst": 49,
+        "images": 1,
+        "imageTokensEst": 1103
+      }
+    }
+  ]
+}

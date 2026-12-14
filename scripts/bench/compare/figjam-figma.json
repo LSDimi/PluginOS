@@ -5,11 +5,7 @@
     "file": "Smoke - Figjam",
     "calls": [
       {
-        "tool": "get_metadata",
-        "args": {}
-      },
-      {
-        "tool": "get_metadata",
+        "tool": "get_figjam",
         "args": {
           "nodeId": "0:1"
         }
