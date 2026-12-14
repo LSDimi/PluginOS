@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { FileInfo } from "@pluginos/shared";
-import { resolveTarget, NO_PLUGIN_TEXT } from "../targeting.js";
+import { resolveTarget } from "../targeting.js";
+import { GENERIC_NO_PLUGIN_TEXT } from "../first-run.js";
 import type { Session } from "../sessions/session-registry.js";
 
 function file(fileId: string, fileName: string, lastUserActivityAt: number): FileInfo {
@@ -90,9 +91,9 @@ describe("resolveTarget (spec 6.3)", () => {
   });
 
   it("no-plugin text names the exact next step", () => {
-    expect(NO_PLUGIN_TEXT).toContain("Plugins > PluginOS Bridge > Run");
-    expect(NO_PLUGIN_TEXT).toContain("Figma Community");
-    expect(NO_PLUGIN_TEXT).toContain("npx pluginos install");
+    expect(GENERIC_NO_PLUGIN_TEXT).toContain("Plugins → Development → PluginOS Bridge");
+    expect(GENERIC_NO_PLUGIN_TEXT).toContain("npx pluginos setup");
+    expect(GENERIC_NO_PLUGIN_TEXT).toContain("Import plugin from manifest");
   });
 
   it("target file gone: says reconnecting, never offers another file", () => {

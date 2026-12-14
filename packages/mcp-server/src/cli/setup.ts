@@ -224,7 +224,7 @@ export async function revealAndCopy(
   return { revealed, copied };
 }
 
-function defaultRun(
+export function defaultRun(
   cmd: string,
   args: string[],
   input?: string,
