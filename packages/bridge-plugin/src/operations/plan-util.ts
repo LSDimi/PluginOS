@@ -11,6 +11,31 @@ export function pageOf(node: any): any {
 }
 
 /**
+ * True when `node` sits inside an instance (an instance itself is not).
+ * Figma forbids removing, moving, resizing or renaming such a layer.
+ */
+export function insideInstance(node: any): boolean {
+  let n = node ? node.parent : null;
+  while (n && n.type !== "PAGE") {
+    if (n.type === "INSTANCE") return true;
+    n = n.parent;
+  }
+  return false;
+}
+
+/** A layer a write skipped, and why. */
+export interface SkippedLayer {
+  nodeId: string;
+  nodeName: string;
+  reason: string;
+}
+
+/** The skipped entry for a layer inside an instance. */
+export function skippedInInstance(node: any): SkippedLayer {
+  return { nodeId: node.id, nodeName: node.name, reason: "inside an instance" };
+}
+
+/**
  * Load the pages `nodes` live on (other than the current page) so their
  * properties can be read; returns their ids in first-seen order.
  */

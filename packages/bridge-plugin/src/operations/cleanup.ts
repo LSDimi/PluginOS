@@ -1,7 +1,13 @@
 import { registerOperation } from "./registry";
 import { ALL_EDITORS } from "./support";
 import type { OperationContext } from "./context";
-import { loadPagesOf, planOver } from "./plan-util";
+import {
+  insideInstance,
+  loadPagesOf,
+  planOver,
+  skippedInInstance,
+  type SkippedLayer,
+} from "./plan-util";
 
 /** The name rename_layers gives a node (find/replace, then prefix, then suffix). */
 function renamedName(name: string, params: Record<string, unknown>): string {
@@ -31,7 +37,8 @@ registerOperation({
     editors: ALL_EDITORS,
     kind: "write" as const,
     touches: ["name"] as const,
-    description: "Batch rename layers using find/replace, prefix, suffix, or sequential numbering.",
+    description:
+      "Batch rename layers using find/replace, prefix, suffix, or sequential numbering. Given a selection or node_ids it renames the targets and every layer inside them; layers inside an instance are skipped (Figma does not allow renaming them).",
     category: "cleanup" as const,
     params: {
       find: {
@@ -65,11 +72,13 @@ registerOperation({
         description: "Explicit node ids to act on; takes precedence over scope.",
       },
     },
-    returns: "{ renamed, summary }",
+    returns: "{ renamed, skipped?: Array<{nodeId, nodeName, reason}>, summary }",
   },
   async plan(ctx: OperationContext) {
     await loadPagesOf(ctx.figma, ctx.nodes);
-    const changing = ctx.nodes.filter((n) => renamedName(n.name, ctx.params) !== n.name);
+    const changing = ctx.nodes.filter(
+      (n) => renamedName(n.name, ctx.params) !== n.name && !insideInstance(n)
+    );
     return planOver(ctx, changing, "Rename", "layers", (n) => ({
       id: n.id,
       from: n.name,
@@ -80,11 +89,16 @@ registerOperation({
     const { nodes, params } = ctx;
 
     let renamed = 0;
+    const skipped: SkippedLayer[] = [];
 
     for (const node of nodes) {
       const newName = renamedName(node.name, params);
 
       if (newName !== node.name) {
+        if (insideInstance(node)) {
+          skipped.push(skippedInInstance(node));
+          continue;
+        }
         if (ctx.journal) ctx.journal.before(node, "name");
         node.name = newName;
         renamed++;
@@ -94,7 +108,10 @@ registerOperation({
     ctx.figma.commitUndo();
     return {
       renamed,
-      summary: `Renamed ${renamed} layers.`,
+      ...(skipped.length > 0 ? { skipped: skipped.slice(0, ctx.MAX_RESULTS) } : {}),
+      summary:
+        `Renamed ${renamed} layers.` +
+        (skipped.length > 0 ? ` Skipped ${skipped.length} inside instances.` : ""),
     };
   },
 });
@@ -105,7 +122,8 @@ registerOperation({
     name: "remove_hidden",
     kind: "write" as const,
     touches: ["remove"] as const,
-    description: "Find and optionally remove all hidden (invisible) layers on the current page.",
+    description:
+      "Find and optionally remove hidden (invisible) layers: on the current page, or inside a selection or node_ids (a target is removed only if it is itself hidden). Hidden layers inside an instance are reported as skipped (Figma does not allow removing them).",
     category: "cleanup" as const,
     params: {
       dry_run: {
@@ -124,12 +142,13 @@ registerOperation({
         description: "Explicit node ids to act on; takes precedence over scope.",
       },
     },
-    returns: "{ hidden: Array<{nodeId, nodeName}>, count, removed, summary }",
+    returns:
+      "{ hidden: Array<{nodeId, nodeName}>, count, removed, skipped?: Array<{nodeId, nodeName, reason}>, summary }",
   },
   // Only reached with dry_run: false (dry runs are reads, never planned).
   async plan(ctx: OperationContext) {
     await loadPagesOf(ctx.figma, ctx.nodes);
-    const hidden = ctx.nodes.filter((n) => !n.visible);
+    const hidden = ctx.nodes.filter((n) => !n.visible && !insideInstance(n));
     return planOver(ctx, hidden, "Remove", "hidden layers");
   },
   async execute(ctx: OperationContext) {
@@ -137,10 +156,12 @@ registerOperation({
     const dryRun = params.dry_run !== false;
 
     const hidden: Array<{ nodeId: string; nodeName: string }> = [];
+    const skipped: SkippedLayer[] = [];
 
     for (const node of nodes) {
       if (!node.visible) {
-        hidden.push({ nodeId: node.id, nodeName: node.name });
+        if (insideInstance(node)) skipped.push(skippedInInstance(node));
+        else hidden.push({ nodeId: node.id, nodeName: node.name });
       }
     }
 
@@ -159,9 +180,12 @@ registerOperation({
       hidden: hidden.slice(0, MAX_RESULTS),
       count: hidden.length,
       removed: !dryRun,
-      summary: dryRun
-        ? `Found ${hidden.length} hidden layers (dry run — not removed).`
-        : `Removed ${hidden.length} hidden layers.`,
+      ...(skipped.length > 0 ? { skipped: skipped.slice(0, MAX_RESULTS) } : {}),
+      summary:
+        (dryRun
+          ? `Found ${hidden.length} hidden layers (dry run — not removed).`
+          : `Removed ${hidden.length} hidden layers.`) +
+        (skipped.length > 0 ? ` Skipped ${skipped.length} inside instances.` : ""),
     };
   },
 });
@@ -173,7 +197,7 @@ registerOperation({
     kind: "write" as const,
     touches: ["x", "y", "width", "height"] as const,
     description:
-      "Round all fractional x, y, width, height values to whole pixels for pixel-perfect designs.",
+      "Round all fractional x, y, width, height values to whole pixels for pixel-perfect designs. Given a selection or node_ids it rounds the targets and every layer inside them; layers inside an instance are skipped (Figma does not allow moving or resizing them).",
     category: "cleanup" as const,
     params: {
       scope: {
@@ -192,12 +216,13 @@ registerOperation({
         description: "If true, only report (default: true)",
       },
     },
-    returns: "{ fractional: Array<{nodeId, nodeName, property, before, after}>, count, summary }",
+    returns:
+      "{ fractional: Array<{nodeId, nodeName, property, before, after}>, count, skipped?: Array<{nodeId, nodeName, reason}>, summary }",
   },
   // Only reached with dry_run: false (dry runs are reads, never planned).
   async plan(ctx: OperationContext) {
     await loadPagesOf(ctx.figma, ctx.nodes);
-    const fractional = ctx.nodes.filter(hasFractional);
+    const fractional = ctx.nodes.filter((n) => hasFractional(n) && !insideInstance(n));
     return planOver(ctx, fractional, "Round values on", "layers");
   },
   async execute(ctx: OperationContext) {
@@ -211,8 +236,13 @@ registerOperation({
       before: number;
       after: number;
     }> = [];
+    const skipped: SkippedLayer[] = [];
 
     for (const node of nodes) {
+      if (insideInstance(node)) {
+        if (hasFractional(node)) skipped.push(skippedInInstance(node));
+        continue;
+      }
       for (const prop of ["x", "y"] as const) {
         if (prop in node) {
           const val = (node as any)[prop];
@@ -268,9 +298,12 @@ registerOperation({
     return {
       fractional: fractional.slice(0, MAX_RESULTS),
       count: fractional.length,
-      summary: dryRun
-        ? `Found ${fractional.length} fractional values (dry run).`
-        : `Rounded ${fractional.length} values to whole pixels.`,
+      ...(skipped.length > 0 ? { skipped: skipped.slice(0, MAX_RESULTS) } : {}),
+      summary:
+        (dryRun
+          ? `Found ${fractional.length} fractional values (dry run).`
+          : `Rounded ${fractional.length} values to whole pixels.`) +
+        (skipped.length > 0 ? ` Skipped ${skipped.length} layers inside instances.` : ""),
     };
   },
 });
