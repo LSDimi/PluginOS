@@ -136,7 +136,7 @@ describe("WebSocketPluginBridge edge cases", () => {
     const msg = createRunOperationMessage("test_op", {});
 
     await expect(server.sendAndWait(msg)).rejects.toThrow(
-      /No plugin connected.*Open PluginOS Bridge/
+      /No plugin connected.*run PluginOS Bridge/
     );
   });
 
