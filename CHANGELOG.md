@@ -4,6 +4,8 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
+## 1.0.0-beta.10 — 2026-12-14
+
 - **`round_values` leaves auto-layout alone.** It used to round every fractional x, y, width and height, including values auto-layout sets: the x/y of an auto-layout child (setting them does nothing) and the size of anything that hugs or fills, where `resize()` pins the axis to fixed. On a live page, three stat cards that filled their row became fixed 272 px cards; widening the row then stretched only the fourth. Now it rounds x/y only outside auto-layout (or on absolute-positioned children), width and height only where the size is fixed, and never the size of auto-resizing text. Rounding one axis puts the other axis's hug or fill back. `skipped` no longer lists auto-layout children inside instances, whose x/y it would leave anyway (17 of them on the demo page). Values left to auto-layout are counted in `left_to_layout` and named in the summary, and the bulk-write plan counts only layers it will change.
 
 ## 1.0.0-beta.9 — 2026-12-14
