@@ -1,0 +1,216 @@
+{
+  "at": "2026-12-14T10:00:50.058Z",
+  "command": "npx -y pluginos@next",
+  "connectMs": 370,
+  "fixedCost": {
+    "instructionsChars": 2499,
+    "toolsChars": 7387,
+    "tokensEst": 2472,
+    "tools": 6
+  },
+  "results": [
+    {
+      "id": "smoke_overview",
+      "title": "Map the smoke file",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "overview",
+          "wallMs": 93,
+          "pluginMs": 1,
+          "chars": 455,
+          "tokensEst": 114,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 93,
+        "chars": 455,
+        "tokensEst": 114,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "motion_audit",
+      "title": "Audit animations on the page",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_motion",
+          "wallMs": 41,
+          "pluginMs": 36,
+          "chars": 2033,
+          "tokensEst": 508,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 41,
+        "chars": 2033,
+        "tokensEst": 508,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "stroke_audit",
+      "title": "Audit strokes and brushes on the page",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_strokes",
+          "wallMs": 15,
+          "pluginMs": 12,
+          "chars": 1360,
+          "tokensEst": 340,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 15,
+        "chars": 1360,
+        "tokensEst": 340,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "grid_audit",
+      "title": "Find grid layouts and grid candidates",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_grid_layouts",
+          "wallMs": 18,
+          "pluginMs": 12,
+          "chars": 525,
+          "tokensEst": 131,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 18,
+        "chars": 525,
+        "tokensEst": 131,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "slot_audit",
+      "title": "List component slots",
+      "file": "PluginOS smoke",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_slots",
+          "wallMs": 8,
+          "pluginMs": 5,
+          "chars": 623,
+          "tokensEst": 156,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 8,
+        "chars": 623,
+        "tokensEst": 156,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "figjam_overview",
+      "title": "Map a FigJam board",
+      "file": "Smoke - Figjam",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "overview",
+          "wallMs": 2,
+          "pluginMs": 0,
+          "chars": 289,
+          "tokensEst": 72,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 2,
+        "chars": 289,
+        "tokensEst": 72,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "deck_audit",
+      "title": "Audit a Slides deck",
+      "file": "Smoke - Slides",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_deck",
+          "wallMs": 4,
+          "pluginMs": 2,
+          "chars": 1045,
+          "tokensEst": 261,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 4,
+        "chars": 1045,
+        "tokensEst": 261,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    }
+  ]
+}
