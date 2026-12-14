@@ -1,0 +1,48 @@
+[
+  {
+    "id": "map_file",
+    "title": "Map the board",
+    "file": "Smoke - Figjam",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "overview",
+          "file": "Smoke - Figjam"
+        }
+      }
+    ]
+  },
+  {
+    "id": "read_board",
+    "title": "Read every sticky on the board",
+    "file": "Smoke - Figjam",
+    "calls": [
+      {
+        "tool": "execute_figma",
+        "args": {
+          "code": "return figma.currentPage.findAll(n => n.type === 'STICKY').map(s => ({ id: s.id, text: s.text.characters }));",
+          "file": "Smoke - Figjam",
+          "readOnly": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "screenshot",
+    "title": "Look at the board section (3:2)",
+    "file": "Smoke - Figjam",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "screenshot",
+          "file": "Smoke - Figjam",
+          "params": {
+            "node_id": "3:2"
+          }
+        }
+      }
+    ]
+  }
+]

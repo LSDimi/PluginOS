@@ -1,0 +1,47 @@
+[
+  {
+    "id": "map_file",
+    "title": "Map the deck",
+    "file": "Smoke - Slides",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "overview",
+          "file": "Smoke - Slides"
+        }
+      }
+    ]
+  },
+  {
+    "id": "audit_deck",
+    "title": "Audit the deck (14 slides)",
+    "file": "Smoke - Slides",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "audit_deck",
+          "file": "Smoke - Slides"
+        }
+      }
+    ]
+  },
+  {
+    "id": "screenshot",
+    "title": "Look at slide 1 (1:42)",
+    "file": "Smoke - Slides",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "screenshot",
+          "file": "Smoke - Slides",
+          "params": {
+            "node_id": "1:42"
+          }
+        }
+      }
+    ]
+  }
+]

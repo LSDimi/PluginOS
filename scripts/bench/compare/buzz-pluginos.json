@@ -1,0 +1,48 @@
+[
+  {
+    "id": "map_file",
+    "title": "Map the Buzz file",
+    "file": "Smoke - Buzz",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "overview",
+          "file": "Smoke - Buzz"
+        }
+      }
+    ]
+  },
+  {
+    "id": "read_text",
+    "title": "Read every text in the assets",
+    "file": "Smoke - Buzz",
+    "calls": [
+      {
+        "tool": "execute_figma",
+        "args": {
+          "code": "return figma.currentPage.findAll(n => n.type === 'TEXT').map(t => ({ id: t.id, text: t.characters }));",
+          "file": "Smoke - Buzz",
+          "readOnly": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "screenshot",
+    "title": "Look at one asset (5:13)",
+    "file": "Smoke - Buzz",
+    "calls": [
+      {
+        "tool": "run_operation",
+        "args": {
+          "name": "screenshot",
+          "file": "Smoke - Buzz",
+          "params": {
+            "node_id": "5:13"
+          }
+        }
+      }
+    ]
+  }
+]

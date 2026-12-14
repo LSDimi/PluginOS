@@ -1,0 +1,149 @@
+[
+  {
+    "id": "map_file",
+    "title": "Map the file",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_metadata",
+        "args": {}
+      },
+      {
+        "tool": "get_metadata",
+        "args": {
+          "nodeId": "0:1"
+        }
+      }
+    ]
+  },
+  {
+    "id": "code_frame",
+    "title": "Get the CSS / code for one frame (36:404)",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_design_context",
+        "args": {
+          "nodeId": "36:404"
+        }
+      }
+    ]
+  },
+  {
+    "id": "lint_frame",
+    "title": "Find hard-coded styles in one frame (36:404)",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_design_context",
+        "args": {
+          "nodeId": "36:404"
+        }
+      },
+      {
+        "tool": "get_variable_defs",
+        "args": {
+          "nodeId": "36:404"
+        }
+      }
+    ]
+  },
+  {
+    "id": "lint_page",
+    "title": "Find hard-coded styles on the page (622 nodes)",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_design_context",
+        "args": {
+          "nodeId": "0:1"
+        }
+      },
+      {
+        "tool": "get_variable_defs",
+        "args": {
+          "nodeId": "0:1"
+        }
+      }
+    ]
+  },
+  {
+    "id": "contrast_page",
+    "title": "Check text contrast on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_design_context",
+        "args": {
+          "nodeId": "0:1"
+        }
+      }
+    ]
+  },
+  {
+    "id": "variables",
+    "title": "List the variables in use",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_variable_defs",
+        "args": {
+          "nodeId": "0:1"
+        }
+      }
+    ]
+  },
+  {
+    "id": "screenshot",
+    "title": "Look at one section (36:403)",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_screenshot",
+        "args": {
+          "nodeId": "36:403"
+        }
+      }
+    ]
+  },
+  {
+    "id": "motion_page",
+    "title": "Audit animations on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_motion_context",
+        "args": {
+          "nodeId": "0:1",
+          "recursive": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "strokes_page",
+    "title": "Audit strokes on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_design_context",
+        "args": {
+          "nodeId": "0:1"
+        }
+      }
+    ]
+  },
+  {
+    "id": "slots_page",
+    "title": "List component slots on the page",
+    "file": "PluginOS smoke",
+    "calls": [
+      {
+        "tool": "get_design_context",
+        "args": {
+          "nodeId": "0:1"
+        }
+      }
+    ]
+  }
+]

@@ -1,0 +1,940 @@
+{
+  "at": "2026-12-14T05:58:53.500Z",
+  "command": "http://127.0.0.1:3845/mcp",
+  "results": [
+    {
+      "id": "page_walk_motion",
+      "title": "get_motion_context over every node of page 0:1",
+      "calls": [
+        {
+          "tool": "get_metadata",
+          "nodeId": "0:1",
+          "wallMs": 260,
+          "chars": 59495,
+          "tokensEst": 14874,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "3:2",
+          "wallMs": 237,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "3:7",
+          "wallMs": 268,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "3:41",
+          "wallMs": 255,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "3:42",
+          "wallMs": 229,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "3:44",
+          "wallMs": 454,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "3:46",
+          "wallMs": 294,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "3:47",
+          "wallMs": 242,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "23:323",
+          "wallMs": 239,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "36:340",
+          "wallMs": 244,
+          "chars": 9611,
+          "tokensEst": 2403,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "36:377",
+          "wallMs": 239,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "36:403",
+          "wallMs": 228,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "36:448",
+          "wallMs": 329,
+          "chars": 1796,
+          "tokensEst": 449,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:687",
+          "wallMs": 233,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:689",
+          "wallMs": 268,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:690",
+          "wallMs": 375,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:692",
+          "wallMs": 224,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:693",
+          "wallMs": 231,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:695",
+          "wallMs": 239,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:696",
+          "wallMs": 248,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:698",
+          "wallMs": 242,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:699",
+          "wallMs": 264,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:701",
+          "wallMs": 542,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:702",
+          "wallMs": 267,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:704",
+          "wallMs": 250,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:705",
+          "wallMs": 231,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:707",
+          "wallMs": 579,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:708",
+          "wallMs": 230,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:710",
+          "wallMs": 263,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:711",
+          "wallMs": 267,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:713",
+          "wallMs": 259,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:714",
+          "wallMs": 233,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:716",
+          "wallMs": 253,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:717",
+          "wallMs": 254,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:719",
+          "wallMs": 305,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:780",
+          "wallMs": 243,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:782",
+          "wallMs": 243,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:783",
+          "wallMs": 245,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:786",
+          "wallMs": 243,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:788",
+          "wallMs": 245,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:789",
+          "wallMs": 248,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:791",
+          "wallMs": 279,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:792",
+          "wallMs": 222,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:794",
+          "wallMs": 504,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:795",
+          "wallMs": 335,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:797",
+          "wallMs": 240,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:798",
+          "wallMs": 227,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:800",
+          "wallMs": 261,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:801",
+          "wallMs": 262,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:803",
+          "wallMs": 229,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:804",
+          "wallMs": 259,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:806",
+          "wallMs": 222,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:807",
+          "wallMs": 234,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:809",
+          "wallMs": 239,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:810",
+          "wallMs": 247,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:812",
+          "wallMs": 268,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:813",
+          "wallMs": 528,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:815",
+          "wallMs": 241,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:816",
+          "wallMs": 235,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:818",
+          "wallMs": 519,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:819",
+          "wallMs": 227,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:821",
+          "wallMs": 238,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:822",
+          "wallMs": 242,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:824",
+          "wallMs": 408,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:825",
+          "wallMs": 514,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:827",
+          "wallMs": 271,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:828",
+          "wallMs": 242,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:830",
+          "wallMs": 221,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:831",
+          "wallMs": 253,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:833",
+          "wallMs": 507,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:834",
+          "wallMs": 239,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:836",
+          "wallMs": 378,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:837",
+          "wallMs": 256,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:839",
+          "wallMs": 246,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:840",
+          "wallMs": 230,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:842",
+          "wallMs": 240,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:843",
+          "wallMs": 250,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:845",
+          "wallMs": 250,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:846",
+          "wallMs": 230,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:848",
+          "wallMs": 517,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:854",
+          "wallMs": 238,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:856",
+          "wallMs": 229,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:859",
+          "wallMs": 243,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:861",
+          "wallMs": 242,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:862",
+          "wallMs": 517,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:864",
+          "wallMs": 285,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:865",
+          "wallMs": 248,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:867",
+          "wallMs": 228,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:868",
+          "wallMs": 242,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:870",
+          "wallMs": 237,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:940",
+          "wallMs": 240,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        },
+        {
+          "tool": "get_motion_context",
+          "nodeId": "39:942",
+          "wallMs": 216,
+          "chars": 207,
+          "tokensEst": 52,
+          "images": 0,
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 92,
+        "wallMs": 25919,
+        "chars": 89325,
+        "tokensEst": 22354,
+        "images": 0,
+        "errors": 0
+      }
+    }
+  ]
+}
