@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect, beforeEach } from "vitest";
 import { pillStateFor, pillTextFor, formatElapsed, type AppState } from "../ui/render-ui.js";
-import { renderUI } from "../ui/render-ui.js";
+import { renderUI, stalestVersion } from "../ui/render-ui.js";
 import { REOPEN_PLUGIN_NOTE, RUN_INSTALL_NOTE } from "@pluginos/shared";
 
 describe("pillStateFor", () => {
@@ -104,6 +104,7 @@ function setupDom(): void {
       <button id="btn-check">Check for server</button>
     </section>
     <section id="view-connected" hidden>
+      <div id="update-note" hidden></div>
       <span id="file-name">—</span>
       <span id="port-url">—</span>
       <details><summary><span id="ops-count">—</span></summary><div id="ops-list"></div></details>
@@ -462,5 +463,104 @@ describe("ui.html mismatch view", () => {
     expect(document.getElementById("mismatch-cmd")!.textContent).toBe(
       "npx -y pluginos@1.2.3 install"
     );
+  });
+});
+
+describe("renderUI update-ready note", () => {
+  beforeEach(() => setupDom());
+  const connected = (pluginVersion: string, serverVersion: string): AppState => ({
+    kind: "connected",
+    file: { name: "F", key: "k" },
+    port: 9500,
+    running: null,
+    pluginVersion,
+    serverVersion,
+  });
+  const note = () => document.getElementById("update-note")!;
+
+  it("shows both versions when the plugin is older than the server", () => {
+    renderUI(connected("1.0.0-beta.8", "1.0.0-beta.9"));
+    expect(note().hidden).toBe(false);
+    expect(note().textContent).toBe(
+      "Update ready: close and reopen PluginOS Bridge to use 1.0.0-beta.9 (this is 1.0.0-beta.8)."
+    );
+    expect(document.getElementById("view-connected")!.hidden).toBe(false);
+    expect(document.getElementById("view-mismatch")!.hidden).toBe(true);
+    expect(document.getElementById("status-pill")!.dataset.state).toBe("connected");
+  });
+
+  it("stays hidden when the versions are equal", () => {
+    renderUI(connected("1.0.0-beta.9", "1.0.0-beta.9"));
+    expect(note().hidden).toBe(true);
+  });
+
+  it("stays hidden when the plugin is newer than the server", () => {
+    renderUI(connected("1.0.0", "1.0.0-beta.9"));
+    expect(note().hidden).toBe(true);
+  });
+
+  for (const [plugin, server] of [
+    ["1.0.0", ""],
+    ["1.0.0", "unknown"],
+    ["—", "1.2.3"],
+  ]) {
+    it(`stays hidden for non-semver versions (plugin ${plugin || "''"}, server ${server || "''"})`, () => {
+      renderUI(connected(plugin, server));
+      expect(note().hidden).toBe(true);
+    });
+  }
+
+  it("stays hidden when the versions are not known", () => {
+    renderUI({ kind: "connected", file: { name: "F", key: "k" }, port: 9500, running: null });
+    expect(note().hidden).toBe(true);
+  });
+
+  it("disappears on disconnect and on reconnect to a matching server", () => {
+    renderUI(connected("1.0.0-beta.8", "1.0.0-beta.9"));
+    expect(note().hidden).toBe(false);
+    renderUI({ kind: "connecting", lastKnownPort: 9500 });
+    expect(note().hidden).toBe(true);
+    renderUI(connected("1.0.0-beta.8", "1.0.0-beta.9"));
+    renderUI({ kind: "disconnected" });
+    expect(note().hidden).toBe(true);
+    renderUI(connected("1.0.0-beta.9", "1.0.0-beta.9"));
+    expect(note().hidden).toBe(true);
+  });
+
+  it("a protocol mismatch still shows the mismatch screen, not the note", () => {
+    renderUI(connected("1.0.0-beta.8", "1.0.0-beta.9"));
+    renderUI({ kind: "mismatch", reason: "r", serverVersion: "2.0.0", pluginVersion: "1.0.0" });
+    expect(document.getElementById("view-mismatch")!.hidden).toBe(false);
+    expect(document.getElementById("view-connected")!.hidden).toBe(true);
+    expect(document.getElementById("status-text")!.textContent).toBe("Update needed");
+    expect(document.getElementById("mismatch-text")!.textContent).toBe(
+      "Server 2.0.0 doesn't match plugin 1.0.0. r"
+    );
+    expect(note().hidden).toBe(true);
+  });
+});
+
+describe("ui.html update-ready note", () => {
+  const html = readFileSync(join(__dirname, "..", "ui.html"), "utf8");
+
+  it("sits hidden at the top of the connected view", () => {
+    const view = html.indexOf('id="view-connected"');
+    const noteAt = html.indexOf('id="update-note"');
+    expect(noteAt).toBeGreaterThan(view);
+    expect(noteAt).toBeLessThan(html.indexOf('id="file-name"'));
+    expect(html).toMatch(/<div id="update-note" class="update-note" role="status" hidden><\/div>/);
+  });
+});
+
+describe("stalestVersion", () => {
+  it("picks code.js's version when it is older than the panel's", () => {
+    expect(stalestVersion("1.0.0-beta.9", "1.0.0-beta.8")).toBe("1.0.0-beta.8");
+  });
+  it("keeps the panel's version when code.js is the same, newer or unknown", () => {
+    expect(stalestVersion("1.0.0-beta.8", "1.0.0-beta.8")).toBe("1.0.0-beta.8");
+    expect(stalestVersion("1.0.0-beta.8", "1.0.0-beta.9")).toBe("1.0.0-beta.8");
+    expect(stalestVersion("1.0.0-beta.8", undefined)).toBe("1.0.0-beta.8");
+    expect(stalestVersion("1.0.0-beta.8", "")).toBe("1.0.0-beta.8");
+    expect(stalestVersion("1.0.0-beta.8", "garbage")).toBe("1.0.0-beta.8");
   });
 });

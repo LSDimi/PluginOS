@@ -29,6 +29,9 @@ export type AppState =
       opsCount?: number;
       /** Operation names for the expandable list under the count. */
       opsNames?: string[];
+      /** The older of the panel's and code.js's versions, and the server's from SERVER_HELLO. */
+      pluginVersion?: string;
+      serverVersion?: string;
     }
   | {
       kind: "mismatch";
@@ -41,6 +44,32 @@ export type AppState =
       /** The server's process.platform; the Finder tip shows on "darwin". */
       platform?: string;
     };
+
+/**
+ * The older of the panel's version and code.js's. The panel is served by the
+ * server it first connected to, so code.js (loaded from disk when the plugin
+ * started) can be older; a missing or non-semver code version is ignored.
+ */
+export function stalestVersion(uiVersion: string, codeVersion: string | undefined): string {
+  if (codeVersion && isSemver(codeVersion) && isSemver(uiVersion)) {
+    return olderThan(codeVersion, uiVersion) ? codeVersion : uiVersion;
+  }
+  return uiVersion;
+}
+
+/**
+ * One-line note while connected to a server newer than this plugin (same
+ * protocol): the daemon has refreshed the bridge files, but Figma keeps the
+ * loaded code until the plugin runs again. Null when the plugin is current,
+ * newer, or either version is not semver.
+ */
+export function updateNoteFor(state: AppState): string | null {
+  if (state.kind !== "connected") return null;
+  const { pluginVersion: plugin, serverVersion: server } = state;
+  if (!plugin || !server || !isSemver(plugin) || !isSemver(server)) return null;
+  if (!olderThan(plugin, server)) return null;
+  return `Update ready: close and reopen PluginOS Bridge to use ${server} (this is ${plugin}).`;
+}
 
 export function pillStateFor(state: AppState): string {
   if (state.kind === "connected" && state.running) return "running";
@@ -106,6 +135,14 @@ export function renderUI(state: AppState): void {
   if (setupBtn) {
     setupBtn.hidden = state.kind !== "connected";
     setupBtn.textContent = setupOpen ? "◀ Done" : "⚙ Setup";
+  }
+
+  // 2d. Update-ready note (connected view only; null-guarded like the rest).
+  const noteEl = document.getElementById("update-note");
+  if (noteEl) {
+    const note = updateNoteFor(state);
+    noteEl.hidden = note === null;
+    noteEl.textContent = note ?? "";
   }
 
   // 3. Connected sub-blocks

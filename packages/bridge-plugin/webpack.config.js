@@ -32,6 +32,11 @@ module.exports = (env, argv) => [
     },
     resolve: { extensions: [".ts", ".js"] },
     devtool: false,
+    plugins: [
+      new webpack.DefinePlugin({
+        __MCP_VERSION__: JSON.stringify(MCP_VERSION),
+      }),
+    ],
     mode: argv.mode || "production",
     target: "web",
   },

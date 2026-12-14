@@ -18,6 +18,7 @@ import {
   renderUI,
   renderSessions,
   formatElapsed,
+  stalestVersion,
   type AppState,
   type SessionsPayload,
 } from "./ui/render-ui";
@@ -47,6 +48,8 @@ let activityLog: ActivityLog;
 let cachedFileName = "—";
 let cachedOpsCount: number | undefined;
 let cachedOpsNames: string[] | undefined;
+/** code.js's build version, reported on ws-connected; absent from older code.js. */
+let cachedCodeVersion: string | undefined;
 let currentState: AppState = { kind: "disconnected" };
 let elapsedTimer: number | null = null;
 let lastSessions: SessionsPayload | null = null;
@@ -393,6 +396,8 @@ function handleHello(socket: WebSocket, port: number, hello: HelloInfo): void {
     running: null,
     opsCount: cachedOpsCount,
     opsNames: cachedOpsNames,
+    pluginVersion: stalestVersion(VERSION, cachedCodeVersion),
+    serverVersion: hello.packageVersion,
   });
   reconnectIndex = 0;
   // Tell code.ts so it can post the initial status (file name, etc.) back through us.
@@ -508,6 +513,12 @@ function attachPluginMessageListener(): void {
       if (lastSessions) renderSessions(lastSessions, cachedFileName);
       if (currentState.kind === "connected") {
         setState({ ...currentState, file: { ...currentState.file, name: cachedFileName } });
+      }
+    }
+    if (msg.type === "CODE_VERSION") {
+      cachedCodeVersion = typeof msg.version === "string" ? msg.version : undefined;
+      if (currentState.kind === "connected") {
+        setState({ ...currentState, pluginVersion: stalestVersion(VERSION, cachedCodeVersion) });
       }
     }
     if (msg.type === "PAT_STATUS") {
