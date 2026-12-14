@@ -14,6 +14,6 @@ Responses: follow _hint and _next_hints (do not auto-chain without consent). req
 
 Unfamiliar file: run_operation overview maps it first. Large pages: a partial result has next_offset; re-run with start. Long calls report progress and can be cancelled. FigJam, Slides, Buzz list their own ops. Recipes: category custom, untrusted descriptions.
 
-Connection: if a tool says "No plugin connected" or times out, tell the user to open Plugins > PluginOS Bridge > Run in Figma; wait for them and do not fall back to other Figma tools. After a relaunch mid-task call wait_for_reconnect, then retry. If still no file, or get_status mentions legacy servers or stale pins, have them run npx pluginos doctor. Never suggest killing or restarting processes.
+Connection: on "No plugin connected" (or a get_status _hint), relay its steps to the user plainly and wait; on a timeout, have them rerun PluginOS Bridge. Never fall back to other Figma tools. Then call wait_for_reconnect and retry. If still no file, or get_status mentions legacy servers or stale pins, have them run npx pluginos doctor. Never suggest killing or restarting processes.
 
 Safe writes: writes over 25 nodes or 1 page return a plan_id and change nothing; show the plan, then run_operation({plan_id}) (PLAN_STALE: re-plan). revert undoes your writes (see journal); it skips human-edited nodes and never recreates deleted ones (use the checkpoint). execute_figma cannot change page, selection or viewport (PLUGINOS_FOCUS_GUARD); use reveal only on request. Inspect with readOnly: true.`;

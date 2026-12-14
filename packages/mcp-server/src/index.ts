@@ -10,6 +10,7 @@ import { detectHostApp, sessionLabel } from "./sessions/host-app.js";
 import { controlPortFromEnv, stateDirV1 } from "./control/paths.js";
 import { getPackageVersion } from "./version.js";
 import { refreshBridgeIfOlder } from "./bridge-refresh.js";
+import { FirstRun, defaultFirstRunEnv, installFirstRun } from "./first-run.js";
 
 export { createPluginOSServer } from "./server.js";
 export {
@@ -31,6 +32,13 @@ async function main(): Promise<void> {
   const controlPort = controlPortFromEnv();
   const stateDir = stateDirV1();
   const portRange = parsePortRange(process.env.PLUGINOS_PORT_RANGE);
+
+  // First-run guidance for "No plugin connected". The spawning integration
+  // tests set PLUGINOS_NO_BRIDGE_REFRESH=1 to leave the real machine alone:
+  // there it never opens Finder or File Explorer.
+  const firstRunEnv = defaultFirstRunEnv(version);
+  if (process.env.PLUGINOS_NO_BRIDGE_REFRESH === "1") delete firstRunEnv.reveal;
+  installFirstRun(new FirstRun(firstRunEnv));
 
   let managerRef: LinkManager | null = null;
   const shimServer = createShimServer(
