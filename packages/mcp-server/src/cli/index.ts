@@ -24,6 +24,9 @@ export function printUsage(): void {
   console.log("pluginos — agent-native Figma operations platform");
   console.log("");
   console.log("Usage:");
+  console.log("  pluginos setup                    set everything up (recommended): bridge files,");
+  console.log("                                    your agents, then the one-time Figma import");
+  console.log("  pluginos setup --yes              same, writing agent configs without asking");
   console.log("  pluginos                          start the MCP server (default)");
   console.log("  pluginos install                  install the Figma bridge plugin");
   console.log("  pluginos install --with-agent N   also write MCP config for agent N");
@@ -42,6 +45,10 @@ export function printVersion(): void {
 export async function runCli(args: string[]): Promise<number> {
   const subcommand = args[0];
   switch (subcommand) {
+    case "setup": {
+      const { runSetup } = await import("./setup.js");
+      return runSetup(args.slice(1));
+    }
     case "install": {
       const { runInstall } = await import("./install.js");
       return runInstall(args.slice(1));

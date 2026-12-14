@@ -77,6 +77,47 @@ export async function writeCursorMcpConfig(opts: CursorOptions = {}): Promise<Cu
   return { ok: true, configPath };
 }
 
+/**
+ * What a config file already says about PluginOS:
+ * - absent:  no `mcpServers.pluginos` (or no file)
+ * - same:    pinned to the running version
+ * - differs: an npx `pluginos` spec pinned to another version, or unpinned
+ * - custom:  some other command (a local checkout, a wrapper): left alone
+ * - invalid: not a JSON object
+ */
+export type PluginosEntryState =
+  | { kind: "absent" | "same" | "custom" }
+  | { kind: "differs"; spec: string }
+  | { kind: "invalid"; error: string };
+
+export async function inspectPluginosEntry(configPath: string): Promise<PluginosEntryState> {
+  if (!(await pathExists(configPath))) return { kind: "absent" };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(configPath, "utf-8"));
+  } catch {
+    return {
+      kind: "invalid",
+      error: `${configPath} contains invalid JSON — fix it first, then re-run`,
+    };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return { kind: "invalid", error: `${configPath} must be a JSON object at the top level` };
+  }
+  const servers = (parsed as Record<string, unknown>).mcpServers;
+  const entry =
+    typeof servers === "object" && servers !== null
+      ? (servers as Record<string, unknown>).pluginos
+      : undefined;
+  if (typeof entry !== "object" || entry === null) return { kind: "absent" };
+  const args = (entry as { args?: unknown }).args;
+  const spec = Array.isArray(args)
+    ? args.find((a): a is string => typeof a === "string" && /^pluginos(@.*)?$/i.test(a))
+    : undefined;
+  if (spec === undefined) return { kind: "custom" };
+  return spec === `pluginos@${getPackageVersion()}` ? { kind: "same" } : { kind: "differs", spec };
+}
+
 export async function runCursorAgent(): Promise<number> {
   const result = await writeCursorMcpConfig();
   if (!result.ok) {
