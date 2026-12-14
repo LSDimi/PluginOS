@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, it, expect, beforeEach } from "vitest";
 import { pillStateFor, pillTextFor, formatElapsed, type AppState } from "../ui/render-ui.js";
 import { renderUI } from "../ui/render-ui.js";
+import { REOPEN_PLUGIN_NOTE } from "@pluginos/shared";
 
 describe("pillStateFor", () => {
   it("returns kind for non-connected variants", () => {
@@ -115,6 +116,7 @@ function setupDom(): void {
     </section>
     <section id="view-mismatch" hidden>
       <span id="mismatch-text">—</span>
+      <div id="mismatch-reopen"></div>
       <code id="mismatch-cmd">npx pluginos install</code>
       <code id="mismatch-path">~/.pluginos/bridge/manifest.json</code>
       <div id="mismatch-tip" hidden></div>
@@ -399,6 +401,21 @@ describe("renderUI mismatch upgrade details", () => {
 
 describe("ui.html mismatch view", () => {
   const html = readFileSync(join(__dirname, "..", "ui.html"), "utf8");
+
+  it("leads with reopening the plugin; the install command is the fallback", () => {
+    expect(html).toContain('id="mismatch-reopen"');
+    expect(html.indexOf('id="mismatch-reopen"')).toBeLessThan(html.indexOf('id="mismatch-cmd"'));
+    expect(html).toContain("Still showing this? Update the bridge files");
+    expect(html).not.toContain("Re-import the plugin in Figma");
+  });
+
+  it("renderUI fills the reopen note from the shared constant", () => {
+    setupDom();
+    renderUI({ kind: "mismatch", reason: "r", serverVersion: "1.2.3", pluginVersion: "1.0.0" });
+    expect(document.getElementById("mismatch-reopen")!.textContent).toBe(REOPEN_PLUGIN_NOTE);
+    expect(REOPEN_PLUGIN_NOTE).toMatch(/close and reopen/i);
+    expect(REOPEN_PLUGIN_NOTE).toMatch(/update automatically/i);
+  });
 
   it("step 1 is the install command; doctor is a secondary hint", () => {
     expect(html).toMatch(/id="mismatch-cmd">npx pluginos install</);

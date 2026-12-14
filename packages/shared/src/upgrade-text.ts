@@ -12,6 +12,14 @@ export const ALREADY_IMPORTED_NOTE =
 export const ALREADY_IMPORTED_NOTE_CLI =
   "Already imported PluginOS Bridge from this folder? Just run it again.";
 
+/**
+ * First thing the plugin's update screen says: the daemon refreshes the
+ * imported bridge files when it starts, so reopening the plugin is usually
+ * enough. The install command stays as the fallback.
+ */
+export const REOPEN_PLUGIN_NOTE =
+  "Close and reopen PluginOS Bridge: its files update automatically.";
+
 /** The install command, pinned to the server's own version (never @latest). */
 export function upgradeCommand(version: string): string {
   return `npx -y pluginos@${version} install`;

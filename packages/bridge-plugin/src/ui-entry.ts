@@ -312,8 +312,7 @@ function showMismatch(serverVersion: string, hello?: HelloInfo): void {
   // are running and which pin to change.
   setState({
     kind: "mismatch",
-    reason:
-      "It speaks a different PluginOS protocol. Run the install command below, then run PluginOS Bridge again.",
+    reason: "It speaks a different PluginOS protocol.",
     serverVersion: serverVersion || "unknown",
     pluginVersion: VERSION,
     command: updateCommand(serverVersion),

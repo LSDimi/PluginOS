@@ -1,5 +1,10 @@
 // packages/bridge-plugin/src/ui/render-ui.ts
-import { MAC_FINDER_TIP, ALREADY_IMPORTED_NOTE, agentUpgradePrompt } from "@pluginos/shared";
+import {
+  MAC_FINDER_TIP,
+  ALREADY_IMPORTED_NOTE,
+  REOPEN_PLUGIN_NOTE,
+  agentUpgradePrompt,
+} from "@pluginos/shared";
 
 export type RunningOp = {
   name: string;
@@ -132,6 +137,8 @@ export function renderUI(state: AppState): void {
   if (state.kind === "mismatch") {
     el("mismatch-text").textContent =
       `Server ${state.serverVersion} doesn't match plugin ${state.pluginVersion}. ${state.reason}`;
+    const reopen = document.getElementById("mismatch-reopen");
+    if (reopen) reopen.textContent = REOPEN_PLUGIN_NOTE;
     if (state.command !== undefined) {
       const cmdEl = document.getElementById("mismatch-cmd");
       if (cmdEl) cmdEl.textContent = state.command;

@@ -147,6 +147,7 @@ describe("two sessions, two files, host crash", () => {
       env: {
         ...process.env,
         PLUGINOS_STATE_DIR: dir,
+        PLUGINOS_NO_BRIDGE_REFRESH: "1",
         PLUGINOS_CONTROL_PORT: String(CONTROL),
         PLUGINOS_PORT_RANGE: `${RANGE[0]}-${RANGE[1]}`,
       },

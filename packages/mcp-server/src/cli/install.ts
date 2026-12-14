@@ -29,7 +29,15 @@ export interface RunInstallOptions {
 export interface InstallOptions {
   sourceDir?: string;
   targetDir?: string;
+  /** Recorded in the bridge folder's version file; defaults to the running package version. */
+  version?: string;
 }
+
+/**
+ * Written next to the bridge files so a later daemon can tell which release
+ * installed them (Figma manifests carry no version).
+ */
+export const BRIDGE_VERSION_FILE = "pluginos-version.json";
 
 export interface InstallResult {
   ok: boolean;
@@ -119,11 +127,14 @@ async function readBridgeVersion(_manifestPath: string): Promise<string | null> 
   return null;
 }
 
-async function copyAtomically(src: string, dest: string): Promise<void> {
+async function writeAtomically(dest: string, content: string | Buffer): Promise<void> {
   const tmp = `${dest}.tmp`;
-  const content = await readFile(src);
   await writeFile(tmp, content);
   await rename(tmp, dest);
+}
+
+async function copyAtomically(src: string, dest: string): Promise<void> {
+  await writeAtomically(dest, await readFile(src));
 }
 
 export async function installBridge(opts: InstallOptions = {}): Promise<InstallResult> {
@@ -152,6 +163,12 @@ export async function installBridge(opts: InstallOptions = {}): Promise<InstallR
     for (const name of BRIDGE_FILES) {
       await copyAtomically(join(sourceDir, name), join(targetDir, name));
     }
+    // Last, so an interrupted copy leaves the old version recorded and the
+    // next daemon start retries.
+    await writeAtomically(
+      join(targetDir, BRIDGE_VERSION_FILE),
+      JSON.stringify({ version: opts.version ?? getPackageVersion() }) + "\n"
+    );
   } catch (err) {
     return {
       ok: false,

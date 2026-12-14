@@ -9,6 +9,7 @@ import { createSessionLabelUpdate, type HandoverState } from "./agent/protocol.j
 import { detectHostApp, sessionLabel } from "./sessions/host-app.js";
 import { controlPortFromEnv, stateDirV1 } from "./control/paths.js";
 import { getPackageVersion } from "./version.js";
+import { refreshBridgeIfOlder } from "./bridge-refresh.js";
 
 export { createPluginOSServer } from "./server.js";
 export {
@@ -64,6 +65,11 @@ async function main(): Promise<void> {
       if (!("mode" in started)) {
         carriedSessions = [];
         carriedPlans = [];
+        // Keep an imported bridge plugin current (never creates the folder,
+        // never downgrades, never throws). PLUGINOS_NO_BRIDGE_REFRESH=1 turns
+        // it off (the spawning integration tests use it to keep their
+        // version overrides out of the real ~/.pluginos).
+        if (process.env.PLUGINOS_NO_BRIDGE_REFRESH !== "1") void refreshBridgeIfOlder();
       }
       return started;
     },
