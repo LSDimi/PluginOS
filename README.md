@@ -43,12 +43,12 @@ PluginOS has two parts: a server that runs next to your agent, and the **PluginO
 
 ### 1. Add PluginOS to your agent
 
-| You use            | Do this                                                                                                                                               |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Claude Code**    | Run `/plugin marketplace add LSDimi/pluginos`, then `/plugin install pluginos`                                                                        |
-| **Claude Desktop** | Download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt), double-click it and confirm. No terminal needed. |
-| **Cursor**         | Use the **Add to Cursor** button in the config block below, or run `npx pluginos install --with-agent cursor`                                         |
-| **Anything else**  | Run `npx pluginos install --with-agent generic` and paste the config it prints into your client                                                       |
+| You use            | Do this                                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Claude Code**    | Run `/plugin marketplace add LSDimi/pluginos`, then `/plugin install pluginos`                                                                          |
+| **Claude Desktop** | Download [`pluginos.mcpb`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.mcpb), double-click it and confirm. No terminal needed. |
+| **Cursor**         | Use the **Add to Cursor** button in the config block below, or run `npx pluginos install --with-agent cursor`                                           |
+| **Anything else**  | Run `npx pluginos install --with-agent generic` and paste the config it prints into your client                                                         |
 
 Marketplace listings (Anthropic directory, Cursor marketplace, MCP Registry) are coming with 1.0. <!-- LAUNCH: replace with the live links --> Claude.ai on the web is not supported, since it cannot reach a server on your computer.
 

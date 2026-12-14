@@ -1,5 +1,44 @@
 # LinkedIn post draft: PluginOS 1.0
 
+## Merged draft (2026-12-14): Dimi's draft + the benchmark points
+
+<!-- Numbers: 0.8.1 had 29 operations (README table and registerOperation count at the v0.8.1 tag). Benchmarks from docs/testing/benchmarks.md: whole-page lint 75 ms vs 55.7 s (~740x), ~6,262 vs ~106,232 tokens (94% fewer); Figma's side ran once. LinkedIn does not render **bold**, so there is none. Links go in the first comment. -->
+
+PluginOS reached v1.0 🚀
+
+I know I left it a bit stale for a few months, since we've been building some great things that I will share more about later on. But I found some time to focus on it again, and v1.0 comes with some great upgrades:
+
+• Jumped from 29 operations to 62 (audits, tokens, layout, drawing, motion and bulk edits)
+• Besides Figma Design, it now supports FigJam, Slides and Buzz 🎉
+• Hundreds of times faster than the official Figma MCP on a whole-page audit, one call in 75 ms against 157 calls and almost a minute
+• 94% fewer tokens for that same audit (about 6,300 against 106,000)
+• Safe to let loose, since bigger edits show you a plan first, a checkpoint lands in the version history and every change can be reverted
+• You add your Figma API token in the plugin settings, and it can also read and reply to comments on your behalf, directly from your LLM session 😎
+
+Figma's MCP is still better at turning a single frame into React code, so imo the two work well together (theirs for building from a design, PluginOS for checking and fixing the files).
+
+If you haven't tried it yet, do yourself a favor and check it out (link in the first comment), and your 5h limit will last a lot longer when designing. If you DID try it, just lmk how well (or bad) it did!
+
+#Figma #MCP #AgenticDesign
+
+## Dimi's original draft (2026-12-14)
+
+PluginOS reached v.1.0 🚀
+
+I know I left it stale for a few months, we've been building some great things that I will share more about later on. But since I found some time to focus on it, v.1.0 comes with some **great** upgrades:
+
+• Jumped from 27 operations to 62!
+• Besides Figma Design, now supporting Figjam, Slides and Buzz 🎉
+• X times faster than the official Figma MCP, benchmarked yesterday
+• Still XX% lower token consumption than the official Figma MCP
+• You add your Figma API token in the plugin settings, and it can also read & post comments on your behalf, directly from your LLM session 😎
+
+If you haven't tried it yet, do yourself a favor and go check XXX, and you may never hit the 5h limit for designing again. If you DID try it, just lmk how well (or bad) it did!
+
+#Figma #MCP #AgenticDesign
+
+## Earlier draft (Claude, 2026-12-13)
+
 <!-- DRAFT for Dimi. Post it yourself after the Figma Community listing is approved (spec 5.8). Written with the dimi-linkedin-voice skill, which has no section for profile posts yet (only comments), so expect to edit the rhythm. Every [CHECK] needs your confirmation before it goes out.  The comparison numbers come from docs/testing/benchmarks.md (Figma's side ran once, PluginOS medians of 3). -->
 
 PluginOS 1.0 is out, and it's open source!

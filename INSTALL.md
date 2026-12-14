@@ -9,13 +9,13 @@ Claude.ai on the web cannot reach local MCP servers, so it is not supported. Use
 
 Listings that are not live yet say `Coming with 1.0`. Until then use the manual path in that section.
 
-| You're using   | Install                                                  | Status          |
-| -------------- | -------------------------------------------------------- | --------------- |
-| Claude Code    | [Marketplace](#claude-code)                              | Available       |
-| Claude Desktop | [Anthropic directory](#claude-desktop)                   | Coming with 1.0 |
-| Claude Desktop | [Download `pluginos.dxt`](#claude-desktop) (no terminal) | Available       |
-| Cursor         | [Cursor marketplace](#cursor)                            | Coming with 1.0 |
-| Figma          | [Figma Community plugin](#figma-plugin)                  | Coming with 1.0 |
+| You're using   | Install                                                   | Status          |
+| -------------- | --------------------------------------------------------- | --------------- |
+| Claude Code    | [Marketplace](#claude-code)                               | Available       |
+| Claude Desktop | [Anthropic directory](#claude-desktop)                    | Coming with 1.0 |
+| Claude Desktop | [Download `pluginos.mcpb`](#claude-desktop) (no terminal) | Available       |
+| Cursor         | [Cursor marketplace](#cursor)                             | Coming with 1.0 |
+| Figma          | [Figma Community plugin](#figma-plugin)                   | Coming with 1.0 |
 
 ---
 
@@ -38,7 +38,7 @@ The MCP server and the `pluginos-figma` skill register automatically. Then [inst
 
 Until it is live, install the extension by hand. No terminal needed:
 
-1. Download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt) from the latest GitHub release.
+1. Download [`pluginos.mcpb`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.mcpb) from the latest GitHub release. (`pluginos.dxt` is the same file under the old extension name; it stays in every 1.x release so older links keep working.)
 2. Double-click the file. Claude Desktop opens an install dialog. Confirm.
 3. Restart Claude Desktop.
 
@@ -76,7 +76,7 @@ npx pluginos install
 
 In Figma desktop: **Plugins > Development > Import plugin from manifest...** and choose `~/.pluginos/bridge/manifest.json`. On a Mac the `.pluginos` folder is hidden in the file picker: press Cmd+Shift+G and paste the path (`npx pluginos install` prints it). On Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json`.
 
-No terminal? Download `pluginos-bridge-v<version>.zip` from the same GitHub release as your `.dxt`, unzip it, and import the `manifest.json` inside.
+No terminal? Download `pluginos-bridge-v<version>.zip` from the same GitHub release as your `.mcpb`, unzip it, and import the `manifest.json` inside.
 
 Open the plugin in each Figma file you want the agent to use. It reconnects on its own after that.
 
@@ -107,7 +107,7 @@ If a tool result says "No plugin connected", open the plugin in Figma and try ag
 
 Old 0.x servers and Claude Desktop extensions keep running until you remove them.
 
-1. Update the Claude Desktop extension (`pluginos.dxt`), the Claude Code plugin (run `claude plugin update pluginos`, or use `/plugin` in Claude Code and choose update) and any config that pins `pluginos@0.x` to 1.x.
+1. Update the Claude Desktop extension (`pluginos.dxt`, now `pluginos.mcpb`), the Claude Code plugin (run `claude plugin update pluginos`, or use `/plugin` in Claude Code and choose update) and any config that pins `pluginos@0.x` to 1.x.
 2. Update the Figma plugin to the 1.x version. A 0.x Figma plugin shows "PluginOS 1.0 needs the updated Figma plugin" against a 1.x server. Install the one that matches your server:
 
 <!-- bridge-install-install-md:start -->
@@ -186,7 +186,7 @@ This installs the bridge plugin files and prints the MCP config JSON for you to 
 
 `npx pluginos install` alone installs only the bridge plugin files into `~/.pluginos/bridge/`.
 
-For Claude Desktop without a terminal, use the `pluginos.mcpb` or `pluginos.dxt` file from the [latest release](https://github.com/LSDimi/pluginos/releases/latest). The Anthropic directory does not take these files, so this stays a manual download.
+For Claude Desktop without a terminal, use the `pluginos.mcpb` file (or the same file as `pluginos.dxt`) from the [latest release](https://github.com/LSDimi/pluginos/releases/latest). The Anthropic directory does not take these files, so this stays a manual download.
 
 ---
 
