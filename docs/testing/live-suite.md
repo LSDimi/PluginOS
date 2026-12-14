@@ -28,6 +28,21 @@ Per-group results: [`live-suite/`](live-suite/). Benchmarks: [`benchmarks.md`](b
 
 Delete the `Suite · …` sections (Design, FigJam) or slides/assets (Slides, Buzz), then follow the per-group files in order. Each row there gives the fixture, the call and the expected result.
 
+## Cleanup ops on 1.0.0-beta.8, 2026-12-14
+
+Re-check of the beta.7 fails after #98, in section `Suite b8 · cleanup descend` (`PluginOS smoke`), each op given only the fixture frame's id:
+
+| Op | Result |
+|---|---|
+| `remove_hidden` | removed the 2 hidden layers inside the frame; the hidden layer inside the instance listed in `skipped` |
+| `round_values` | rounded 11 values (x, y, width on 3 layers; width and height inside the instance); the instance layer's x/y listed in `skipped` |
+| `rename_layers` | renamed 4 (3 in the frame, 1 inside the instance) |
+| `populate_text` | populated 1 |
+| `normalize_effects` | dry run found 1 group of 3 identical shadows |
+| `remove_hidden` on a frame holding 30 hidden layers | returned a plan (30 nodes), nothing removed |
+
+All pass. `analyze_overrides` (issue 7) stays open for 1.0.1.
+
 ## Results — 1.0.0-beta.7, 2026-12-14
 
 Re-run beside the beta.5 suite (sections, slides and assets named `Suite b7 · …`). Details: [beta7-results.md](live-suite/beta7-results.md).
