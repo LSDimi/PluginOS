@@ -12,7 +12,8 @@ export function pageOf(node: any): any {
 
 /**
  * True when `node` sits inside an instance (an instance itself is not).
- * Figma forbids removing, moving, resizing or renaming such a layer.
+ * Figma refuses remove() and x/y on such a layer; renames, resize(), text
+ * and effects are allowed as overrides.
  */
 export function insideInstance(node: any): boolean {
   let n = node ? node.parent : null;
