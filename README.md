@@ -12,6 +12,7 @@
   <a href="https://www.npmjs.com/package/pluginos"><img src="https://img.shields.io/npm/v/pluginos.svg" alt="npm version"></a>
   <a href="https://github.com/LSDimi/pluginos/releases/latest"><img src="https://img.shields.io/github/v/release/LSDimi/pluginos?include_prereleases&label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+  <a href="https://glama.ai/mcp/servers/LSDimi/PluginOS"><img src="https://glama.ai/mcp/servers/LSDimi/PluginOS/badges/score.svg" alt="LSDimi/PluginOS MCP server on Glama" height="20"></a>
 </p>
 
 <p align="center">
