@@ -8,9 +8,9 @@ Everything Dimi needs to fill in each marketplace form. Nothing here has been su
 | -------------- | ------------------------------------------------------------------------------------- |
 | Name           | PluginOS                                                                              |
 | Support URL    | https://github.com/LSDimi/PluginOS/issues                                             |
-| Privacy URL    | https://github.com/LSDimi/PluginOS/blob/main/PRIVACY.md (live after merge to main)   |
+| Privacy URL    | https://github.com/LSDimi/PluginOS/blob/main/PRIVACY.md (live)   |
 | Repository     | https://github.com/LSDimi/PluginOS (public, MIT)                                      |
-| Tracked source | `release` branch (does not exist yet; create it at the beta that goes to review)      |
+| Tracked source | `release` branch (moved to each stable tag by `release.yml`)      |
 | Icon           | `packages/mcp-server/dxt/icon.png` (176 x 176 PNG, RGBA)                              |
 | Cover art      | `docs/launch/assets/cover-1920x960.png` (1920 x 960 PNG, v1.0 comparison card)         |
 | Contact        | GitHub Issues only. No personal email on any listing.                                 |
@@ -154,7 +154,7 @@ Source: `docs/superpowers/research/2026-12-09-openai-plugin-eligibility.md` (rea
 
 ## Pre-submission items
 
-1. Create the `release` branch at the beta that goes to review.
+1. ~~Create the `release` branch at the beta that goes to review.~~ Done: it exists and follows each release.
 2. Merge `PRIVACY.md` to main so the privacy URL resolves.
 3. Claude plugin icon (`ICON_MISSING` warning): optional, no documented size.
 4. Figma assets: 128 x 128 icon and 1920 x 1080 thumbnail done (`docs/launch/assets/`); screenshots still to capture.

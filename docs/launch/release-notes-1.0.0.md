@@ -55,9 +55,11 @@ Measured on the same test files ([method and raw data](https://github.com/LSDimi
 Marketplace links go here when each listing is live. <!-- LAUNCH: replace with the live links -->
 
 - Claude Code: `/plugin marketplace add LSDimi/pluginos`, then `/plugin install pluginos`
-- Claude Desktop: download `pluginos.mcpb` from this release and double-click it (`pluginos.dxt` is the same file under the old name)
-- Cursor: Cursor marketplace (Coming with 1.0), or `npx pluginos install --with-agent cursor`
-- Figma plugin: Figma Community (Coming with 1.0), or `npx pluginos install` and import the manifest
+- Claude Desktop: download `pluginos-claude-desktop.zip` from this release. It holds `pluginos.mcpb` (double-click it and choose Install), the Figma plugin and a `Start here.txt`. `pluginos.mcpb` and `pluginos.dxt` (the same file under the old name) are also attached on their own.
+- Cursor: Cursor marketplace (coming soon), or `npx pluginos setup`
+- ChatGPT desktop and Codex: add `npx -y pluginos@latest` as a STDIO server in their MCP settings
+- MCP Registry: `io.github.LSDimi/pluginos`
+- Figma plugin: Figma Community (in review), or import the `manifest.json` from the Claude Desktop zip or from `npx pluginos setup`
 
 Full steps: [INSTALL.md](https://github.com/LSDimi/pluginos/blob/main/INSTALL.md).
 
