@@ -1,5 +1,13 @@
 // packages/bridge-plugin/src/ui/render-ui.ts
-import { MAC_FINDER_TIP, ALREADY_IMPORTED_NOTE, agentUpgradePrompt } from "@pluginos/shared";
+import {
+  MAC_FINDER_TIP,
+  ALREADY_IMPORTED_NOTE,
+  REOPEN_PLUGIN_NOTE,
+  RUN_INSTALL_NOTE,
+  agentUpgradePrompt,
+  isSemver,
+  olderThan,
+} from "@pluginos/shared";
 
 export type RunningOp = {
   name: string;
@@ -15,12 +23,15 @@ export type AppState =
       file: { name: string; key: string };
       port: number;
       running: RunningOp | null;
-      /** When true, the setup/install panel is shown over the connected view. */
+      /** When true, Settings is shown over the connected view. */
       setupOpen?: boolean;
       /** Number of registered operations, reported by code.ts after connect. */
       opsCount?: number;
       /** Operation names for the expandable list under the count. */
       opsNames?: string[];
+      /** The older of the panel's and code.js's versions, and the server's from SERVER_HELLO. */
+      pluginVersion?: string;
+      serverVersion?: string;
     }
   | {
       kind: "mismatch";
@@ -33,6 +44,37 @@ export type AppState =
       /** The server's process.platform; the Finder tip shows on "darwin". */
       platform?: string;
     };
+
+/**
+ * The older of the panel's version and code.js's. The panel is served by the
+ * server it first connected to, so code.js (loaded from disk when the plugin
+ * started) can be older; a missing or non-semver code version is ignored.
+ */
+export function stalestVersion(uiVersion: string, codeVersion: string | undefined): string {
+  if (codeVersion && isSemver(codeVersion) && isSemver(uiVersion)) {
+    return olderThan(codeVersion, uiVersion) ? codeVersion : uiVersion;
+  }
+  return uiVersion;
+}
+
+/**
+ * One-line note while connected to a server newer than this plugin (same
+ * protocol): the daemon has refreshed the bridge files, but Figma keeps the
+ * loaded code until the plugin runs again. A plugin imported from a
+ * downloaded folder (not ~/.pluginos/bridge) is not refreshed, hence the
+ * second sentence. Null when the plugin is current,
+ * newer, or either version is not semver.
+ */
+export function updateNoteFor(state: AppState): string | null {
+  if (state.kind !== "connected") return null;
+  const { pluginVersion: plugin, serverVersion: server } = state;
+  if (!plugin || !server || !isSemver(plugin) || !isSemver(server)) return null;
+  if (!olderThan(plugin, server)) return null;
+  return (
+    `Update ready: close and reopen PluginOS Bridge to use ${server} (this is ${plugin}). ` +
+    "Still showing after that? Import manifest.json again from the newest PluginOS download."
+  );
+}
 
 export function pillStateFor(state: AppState): string {
   if (state.kind === "connected" && state.running) return "running";
@@ -73,12 +115,13 @@ export function renderUI(state: AppState): void {
   pill.dataset.state = pillStateFor(state);
   el("status-text").textContent = pillTextFor(state);
 
-  // 2. Top-level views. The disconnected view doubles as the setup/install
-  // panel, so a connected user can reopen it via the header toggle.
+  // 2. Top-level views. While connected, the header toggle opens Settings
+  // (comments token, version, "connect another AI app") over the main view.
   const setupOpen = state.kind === "connected" && state.setupOpen === true;
-  el("view-disconnected").hidden =
-    state.kind !== "disconnected" && state.kind !== "connecting" && !setupOpen;
+  el("view-disconnected").hidden = state.kind !== "disconnected" && state.kind !== "connecting";
   el("view-connected").hidden = state.kind !== "connected" || setupOpen;
+  const settings = document.getElementById("view-settings");
+  if (settings) settings.hidden = !setupOpen;
   el("view-mismatch").hidden = state.kind !== "mismatch";
 
   // 2b. Manual-retry button: a port scan can take several seconds, and a
@@ -89,7 +132,7 @@ export function renderUI(state: AppState): void {
   if (checkBtn) {
     const scanning = state.kind === "connecting";
     checkBtn.disabled = scanning;
-    checkBtn.textContent = scanning ? "Scanning…" : "Check for server";
+    checkBtn.textContent = scanning ? "Checking…" : "Check again";
     checkBtn.hidden = state.kind === "connected";
   }
 
@@ -97,7 +140,15 @@ export function renderUI(state: AppState): void {
   const setupBtn = document.getElementById("btn-setup") as HTMLButtonElement | null;
   if (setupBtn) {
     setupBtn.hidden = state.kind !== "connected";
-    setupBtn.textContent = setupOpen ? "◀ Done" : "⚙ Setup";
+    setupBtn.textContent = setupOpen ? "◀ Done" : "⚙ Settings";
+  }
+
+  // 2d. Update-ready note (connected view only; null-guarded like the rest).
+  const noteEl = document.getElementById("update-note");
+  if (noteEl) {
+    const note = updateNoteFor(state);
+    noteEl.hidden = note === null;
+    noteEl.textContent = note ?? "";
   }
 
   // 3. Connected sub-blocks
@@ -132,6 +183,27 @@ export function renderUI(state: AppState): void {
   if (state.kind === "mismatch") {
     el("mismatch-text").textContent =
       `Server ${state.serverVersion} doesn't match plugin ${state.pluginVersion}. ${state.reason}`;
+    // The server refreshes imported bridge files only upward, so reopening
+    // helps only when this plugin is older than the server.
+    const autoUpdates =
+      isSemver(state.pluginVersion) &&
+      isSemver(state.serverVersion) &&
+      olderThan(state.pluginVersion, state.serverVersion);
+    const setText = (id: string, text: string): void => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = text;
+    };
+    setText("mismatch-reopen", autoUpdates ? REOPEN_PLUGIN_NOTE : RUN_INSTALL_NOTE);
+    setText(
+      "mismatch-step1-label",
+      autoUpdates ? "Still showing this? Update the bridge files" : "Update the bridge files"
+    );
+    setText(
+      "mismatch-step2-label",
+      autoUpdates
+        ? "Not imported from this folder? Import it in Figma"
+        : "Re-import the plugin in Figma"
+    );
     if (state.command !== undefined) {
       const cmdEl = document.getElementById("mismatch-cmd");
       if (cmdEl) cmdEl.textContent = state.command;

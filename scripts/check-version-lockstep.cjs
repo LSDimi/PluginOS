@@ -49,13 +49,9 @@ const readings = targets.map((t) => {
   return { label: t.label, version: json[t.field] };
 });
 
-// Pinned specs: the DXT args and the plugin .mcp.json must pin pluginos@<version>.
+// Pinned specs: the plugin .mcp.json files must pin pluginos@<version>. (The
+// .mcpb carries its own bundled server, so its manifest pins nothing.)
 const pinSources = [
-  {
-    label: "packages/mcp-server/dxt/manifest.json (args)",
-    path: "packages/mcp-server/dxt/manifest.json",
-    args: (j) => j?.server?.mcp_config?.args,
-  },
   {
     label: "packages/claude-plugin/.mcp.json (args)",
     path: "packages/claude-plugin/.mcp.json",

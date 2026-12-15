@@ -136,6 +136,7 @@ describe("plans survive a daemon handover", () => {
       env: {
         ...process.env,
         PLUGINOS_STATE_DIR: dir,
+        PLUGINOS_NO_BRIDGE_REFRESH: "1",
         PLUGINOS_CONTROL_PORT: String(CONTROL),
         PLUGINOS_PORT_RANGE: `${RANGE[0]}-${RANGE[1]}`,
         PLUGINOS_PACKAGE_VERSION_OVERRIDE: version,

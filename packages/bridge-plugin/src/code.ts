@@ -7,8 +7,21 @@ import {
   handleRunOperationMessage,
 } from "./handle-execute";
 import { handleOpenExternal } from "./handlers/open-external";
-import { getPat, setPat, clearPat } from "./utils/pat";
+import { getPat, setPat, clearPat, getPatSavedAt } from "./utils/pat";
+
+/** Tell the UI whether a comments token is set, and since when. */
+async function postPatStatus(): Promise<void> {
+  const configured = (await getPat(figma)) !== null;
+  const savedAt = configured ? await getPatSavedAt(figma) : null;
+  figma.ui.postMessage({ type: "PAT_STATUS", configured, savedAt });
+}
 import { createStatusReporter } from "./status";
+
+declare const __MCP_VERSION__: string;
+
+// This build's version. The panel UI is fetched from the server, so only
+// code.js knows which release Figma actually loaded.
+const CODE_VERSION = typeof __MCP_VERSION__ === "string" ? __MCP_VERSION__ : "";
 
 // Show the UI (which handles WebSocket)
 figma.showUI(__html__, { width: 360, height: 600, themeColors: true });
@@ -70,7 +83,7 @@ figma.ui.onmessage = async (msg: any) => {
 
   if (msg.type === "SET_PAT") {
     await setPat(figma, String(msg.token ?? ""));
-    figma.ui.postMessage({ type: "PAT_STATUS", configured: (await getPat(figma)) !== null });
+    await postPatStatus();
     await sendFileStatus();
     return;
   }
@@ -81,7 +94,7 @@ figma.ui.onmessage = async (msg: any) => {
     return;
   }
   if (msg.type === "GET_PAT_STATUS") {
-    figma.ui.postMessage({ type: "PAT_STATUS", configured: (await getPat(figma)) !== null });
+    await postPatStatus();
     return;
   }
 
@@ -93,6 +106,7 @@ figma.ui.onmessage = async (msg: any) => {
     // OS theme, which sendTheme coerces to "light" and would clobber the
     // UI's own (correct) matchMedia detection from bootstrap.
     sendFileName();
+    figma.ui.postMessage({ type: "CODE_VERSION", version: CODE_VERSION });
     void sendFileStatus();
     return;
   }

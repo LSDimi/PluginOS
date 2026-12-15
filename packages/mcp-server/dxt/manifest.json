@@ -2,9 +2,9 @@
   "dxt_version": "0.1",
   "name": "pluginos",
   "display_name": "PluginOS",
-  "version": "1.0.0-beta.6",
+  "version": "1.0.0",
   "description": "Let your AI agent audit, fix and build in Figma through 62 tested operations, with short answers instead of raw design data.",
-  "long_description": "PluginOS bridges Claude Desktop with Figma through a local MCP server and a companion Figma plugin. After installing this extension, open the PluginOS Bridge plugin inside Figma and Claude Desktop will be able to read selections, run audits, apply variables, and execute design operations on your behalf.",
+  "long_description": "PluginOS bridges Claude Desktop with Figma through a local MCP server and a companion Figma plugin. This one file carries both: on first start it puts the Figma plugin files in place and shows manifest.json, which you import once in Figma (Plugins → Development → Import plugin from manifest…). Then run PluginOS Bridge in a Figma file and ask Claude about it.",
   "author": {
     "name": "Dimitrios Arapis",
     "url": "https://github.com/LSDimi/pluginos"
@@ -17,10 +17,13 @@
   "keywords": ["figma", "design", "mcp"],
   "server": {
     "type": "node",
-    "entry_point": "npx",
+    "entry_point": "server/index.js",
     "mcp_config": {
-      "command": "npx",
-      "args": ["-y", "pluginos@1.0.0-beta.6"]
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "PLUGINOS_INSTALL_SOURCE": "mcpb"
+      }
     }
   },
   "compatibility": {

@@ -17,7 +17,8 @@ import type {
   ProgressMessage,
 } from "@pluginos/shared";
 import { createCancelMessage, parseMessage, PLUGINOS_PROTOCOL } from "@pluginos/shared";
-import { describeFiles, NO_PLUGIN_TEXT, notConnectedText } from "./targeting.js";
+import { describeFiles, notConnectedText } from "./targeting.js";
+import { noPluginText, notePluginConnected } from "./first-run.js";
 import { UpgradeRouter } from "./agent/upgrade-router.js";
 import type { SessionRegistry } from "./sessions/session-registry.js";
 import { getPackageVersion } from "./version.js";
@@ -324,6 +325,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
             this.files.delete(previousKey);
           }
           fileKey = key;
+          notePluginConnected();
           this.files.set(key, {
             ws,
             connId,
@@ -585,7 +587,7 @@ export class WebSocketPluginBridge implements IPluginBridge {
         reject(
           new Error(
             this.files.size === 0
-              ? NO_PLUGIN_TEXT
+              ? noPluginText()
               : `Several files are connected; name one. Connected files: ${describeFiles(this.listFiles())}.`
           )
         );

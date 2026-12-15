@@ -63,10 +63,28 @@ export function withDescendants(nodes: readonly SceneNode[]): SceneNode[] {
 }
 
 /**
- * Read ops that look inside their targets: a selection or node_ids also
- * covers every node inside them. Other ops get exactly the targets.
+ * Cleanup writes that act inside their targets ("select a frame and clean it
+ * up"). Targeted edits (set_fills, move_node, delete_node...) do not.
  */
-export const DESCEND_OPS = new Set<string>([...GUARDED_OPS, "list_fonts", "extract_palette"]);
+export const DESCEND_WRITE_OPS = new Set<string>([
+  "remove_hidden",
+  "round_values",
+  "rename_layers",
+  "populate_text",
+  "normalize_effects",
+]);
+
+/**
+ * Ops that look inside their targets: a selection or node_ids also covers
+ * every node inside them (the scan reads, list_fonts, extract_palette and the
+ * cleanup writes). Other ops get exactly the targets.
+ */
+export const DESCEND_OPS = new Set<string>([
+  ...GUARDED_OPS,
+  "list_fonts",
+  "extract_palette",
+  ...DESCEND_WRITE_OPS,
+]);
 
 export interface OperationContext {
   /** Scope-resolved nodes — already computed by the dispatcher */

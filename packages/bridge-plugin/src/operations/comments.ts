@@ -10,7 +10,7 @@ const UNTRUSTED_HINT =
 const NO_PAT = {
   error: "No Figma personal access token configured.",
   _hint:
-    "Open the PluginOS Bridge plugin in Figma → Setup, and paste a PAT with file_comments read/write + file_metadata:read scopes.",
+    "Comments need a Figma personal access token. Tell the user to open PluginOS Bridge in Figma, click ⚙ Settings and follow Comments access: it explains why and how to make one (about a minute).",
 };
 
 function parseFileKey(raw: string): string {
@@ -34,7 +34,11 @@ async function resolveVerifiedKey(
   const key = parseFileKey(param);
   const meta = await figmaRest(`/v1/files/${key}/meta`, token);
   if (!meta.ok) {
-    return { error: meta.error, _hint: "See the PluginOS Setup tab if this is a token problem." };
+    return {
+      error: meta.error,
+      _hint:
+        "If this is a token problem (Figma tokens expire), the user can make a new one under ⚙ Settings → Comments access in PluginOS Bridge.",
+    };
   }
   const restName: string = meta.data?.file?.name ?? meta.data?.name ?? "";
   if (restName.trim().toLowerCase() !== ctx.figma.root.name.trim().toLowerCase()) {
@@ -83,7 +87,7 @@ registerOperation({
     editors: ALL_EDITORS,
     kind: "read" as const,
     description:
-      "List Figma file comments via REST, threaded and joined to live node names/paths. Requires a Figma personal access token configured in the plugin's Setup tab.",
+      "List Figma file comments via REST, threaded and joined to live node names/paths. Requires a Figma personal access token, set up in the plugin under ⚙ Settings → Comments access.",
     category: "collab" as const,
     params: {
       file_key: {
@@ -112,7 +116,11 @@ registerOperation({
 
     const res = await figmaRest(`/v1/files/${key}/comments`, token);
     if (!res.ok) {
-      return { error: res.error, _hint: "See the PluginOS Setup tab if this is a token problem." };
+      return {
+        error: res.error,
+        _hint:
+          "If this is a token problem (Figma tokens expire), the user can make a new one under ⚙ Settings → Comments access in PluginOS Bridge.",
+      };
     }
 
     const allComments: RestComment[] = res.data?.comments ?? [];
@@ -230,7 +238,11 @@ registerOperation({
       body: { message, comment_id: commentId },
     });
     if (!res.ok) {
-      return { error: res.error, _hint: "See the PluginOS Setup tab if this is a token problem." };
+      return {
+        error: res.error,
+        _hint:
+          "If this is a token problem (Figma tokens expire), the user can make a new one under ⚙ Settings → Comments access in PluginOS Bridge.",
+      };
     }
 
     return {
