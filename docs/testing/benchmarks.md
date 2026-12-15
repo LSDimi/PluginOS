@@ -1,10 +1,32 @@
-# PluginOS benchmarks (1.0.0-beta.5)
+# PluginOS benchmarks (1.0.0-beta.5, re-run on 1.0.0-beta.7)
 
 Measured 2026-12-13 on Dimi's Mac (Figma desktop), with `scripts/bench/run-bench.mjs`. The harness is a real MCP client over stdio (the same way Claude and Cursor connect), started as `npx -y pluginos@next`. Each task ran 3 times; wall time is the median. Raw runs: [`bench-data/`](bench-data/).
 
 - **Wall time:** from the tool call leaving the client to the answer arriving. It includes the MCP hop, the daemon and the plugin.
 - **Size:** the characters of text content the model receives. **Tokens** are an estimate (characters / 4). Images are counted separately: a PNG costs about width × height / 750 tokens in Claude.
 - Files: a real working file (name withheld, page with **1,062 nodes**, read-only) and the smoke files.
+
+## Re-run on 1.0.0-beta.7 (2026-12-14)
+
+The smoke-file tasks and the PluginOS side of the comparison ran again on 1.0.0-beta.7 (3 runs each, medians; raw runs in [`bench-data/beta7/`](bench-data/beta7/)). 0 errors in 45 runs. Results match beta.5/beta.6 within timing noise; token counts are identical.
+
+| Task | Calls | Wall ms | Tokens (est.) |
+|---|---|---|---|
+| Fixed cost: 6 tools + instructions | - | connect 351–632 | ~2,472 |
+| Map the smoke file (`overview`) | 1 | 11 | ~114 |
+| Lint the whole page (`lint_styles`) | 1 | 69 | ~6,262 |
+| Contrast on the whole page | 1 | 33 | ~6,288 |
+| Animations on the page (`audit_motion`) | 1 | 28 | ~508 |
+| Strokes / slots on the page | 1 | 13 / 5 | ~340 / ~156 |
+| Lint one frame | 1 | 6 | ~431 |
+| CSS for one frame | 1 | 4 | ~55 |
+| Variables | 1 | 5 | ~86 |
+| Screenshot (Design / FigJam / Slides / Buzz) | 1 | 42 / 48 / 33 / 48 | image ~609 / ~673 / ~480 / ~853 |
+| FigJam: map / read stickies | 1 | 6 / 7 | ~72 / ~91 |
+| Slides: `audit_deck` | 1 | 4 | ~261 |
+| Buzz: read text | 1 | 9 | ~696 |
+
+Not re-run: the tasks on the private 1,062-node file (it was not open) and the Figma MCP side (unchanged server, 200-call daily limit).
 
 ## Fixed cost per session
 

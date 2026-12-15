@@ -1,0 +1,102 @@
+{
+  "at": "2026-12-14T10:01:11.034Z",
+  "command": "npx -y pluginos@next",
+  "connectMs": 363,
+  "fixedCost": {
+    "instructionsChars": 2499,
+    "toolsChars": 7387,
+    "tokensEst": 2472,
+    "tools": 6
+  },
+  "results": [
+    {
+      "id": "map_file",
+      "title": "Map the deck",
+      "file": "Smoke - Slides",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "overview",
+          "wallMs": 104,
+          "pluginMs": 2,
+          "chars": 342,
+          "tokensEst": 86,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 104,
+        "chars": 342,
+        "tokensEst": 86,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "audit_deck",
+      "title": "Audit the deck (14 slides)",
+      "file": "Smoke - Slides",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "audit_deck",
+          "wallMs": 7,
+          "pluginMs": 3,
+          "chars": 1045,
+          "tokensEst": 261,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 7,
+        "chars": 1045,
+        "tokensEst": 261,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "screenshot",
+      "title": "Look at slide 1 (1:42)",
+      "file": "Smoke - Slides",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "screenshot",
+          "wallMs": 36,
+          "pluginMs": 32,
+          "chars": 87,
+          "tokensEst": 22,
+          "images": 1,
+          "imageBytes": 8196,
+          "imageTokensEst": 480,
+          "imageSizes": [
+            "800x450"
+          ],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 36,
+        "chars": 87,
+        "tokensEst": 22,
+        "images": 1,
+        "imageTokensEst": 480
+      }
+    }
+  ]
+}
