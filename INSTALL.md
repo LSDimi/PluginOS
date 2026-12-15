@@ -7,15 +7,16 @@ PluginOS has two parts. Install both:
 
 Claude.ai on the web cannot reach local MCP servers, so it is not supported. Use Claude Desktop, Claude Code or another local client.
 
-Listings that are not live yet say `Coming with 1.0`. Until then use the manual path in that section.
+PluginOS 1.0 is out. Listings that are not live yet say `Coming soon`; until then use the manual path in that section. PluginOS is in the MCP Registry as `io.github.LSDimi/pluginos`.
 
-| You're using   | Install                                                                          | Status          |
-| -------------- | -------------------------------------------------------------------------------- | --------------- |
-| Claude Code    | [Marketplace](#claude-code)                                                      | Available       |
-| Claude Desktop | [Anthropic directory](#claude-desktop)                                           | Coming with 1.0 |
-| Claude Desktop | [Download `pluginos-claude-desktop.zip`](#claude-desktop) (one zip, no terminal) | Available       |
-| Cursor         | [Cursor marketplace](#cursor)                                                    | Coming with 1.0 |
-| Figma          | [Figma Community plugin](#figma-plugin)                                          | In review       |
+| You're using           | Install                                                                          | Status      |
+| ---------------------- | -------------------------------------------------------------------------------- | ----------- |
+| Claude Code            | [Marketplace](#claude-code)                                                      | Available   |
+| Claude Desktop         | [Anthropic directory](#claude-desktop)                                           | Coming soon |
+| Claude Desktop         | [Download `pluginos-claude-desktop.zip`](#claude-desktop) (one zip, no terminal) | Available   |
+| Cursor                 | [Cursor marketplace](#cursor)                                                    | Coming soon |
+| ChatGPT desktop, Codex | [Add it in their MCP settings](#manual-setup)                                    | Available   |
+| Figma                  | [Figma Community plugin](#figma-plugin)                                          | In review   |
 
 ---
 
@@ -36,7 +37,7 @@ Updates: Claude Code leaves auto-update off for marketplaces outside Anthropic's
 
 ## Claude Desktop
 
-**Anthropic directory:** Coming with 1.0. <!-- LAUNCH: replace with the live link -->
+**Anthropic directory:** Coming soon. <!-- LAUNCH: replace with the live link -->
 
 Until it is live, install it by hand. No terminal and no Node.js needed.
 
@@ -57,7 +58,7 @@ Updates arrive as a new `.mcpb`: install it the same way. (`pluginos.dxt` is the
 
 ## Cursor
 
-**Cursor marketplace:** Coming with 1.0. <!-- LAUNCH: replace with the live link -->
+**Cursor marketplace:** Coming soon. <!-- LAUNCH: replace with the live link -->
 
 Until it is live:
 
