@@ -60,7 +60,9 @@ export function stalestVersion(uiVersion: string, codeVersion: string | undefine
 /**
  * One-line note while connected to a server newer than this plugin (same
  * protocol): the daemon has refreshed the bridge files, but Figma keeps the
- * loaded code until the plugin runs again. Null when the plugin is current,
+ * loaded code until the plugin runs again. A plugin imported from a
+ * downloaded folder (not ~/.pluginos/bridge) is not refreshed, hence the
+ * second sentence. Null when the plugin is current,
  * newer, or either version is not semver.
  */
 export function updateNoteFor(state: AppState): string | null {
@@ -68,7 +70,10 @@ export function updateNoteFor(state: AppState): string | null {
   const { pluginVersion: plugin, serverVersion: server } = state;
   if (!plugin || !server || !isSemver(plugin) || !isSemver(server)) return null;
   if (!olderThan(plugin, server)) return null;
-  return `Update ready: close and reopen PluginOS Bridge to use ${server} (this is ${plugin}).`;
+  return (
+    `Update ready: close and reopen PluginOS Bridge to use ${server} (this is ${plugin}). ` +
+    "Still showing after that? Import manifest.json again from the newest PluginOS download."
+  );
 }
 
 export function pillStateFor(state: AppState): string {
