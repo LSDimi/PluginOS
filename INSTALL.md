@@ -15,7 +15,7 @@ Listings that are not live yet say `Coming with 1.0`. Until then use the manual 
 | Claude Desktop | [Anthropic directory](#claude-desktop)                                           | Coming with 1.0 |
 | Claude Desktop | [Download `pluginos-claude-desktop.zip`](#claude-desktop) (one zip, no terminal) | Available       |
 | Cursor         | [Cursor marketplace](#cursor)                                                    | Coming with 1.0 |
-| Figma          | [Figma Community plugin](#figma-plugin)                                          | Coming with 1.0 |
+| Figma          | [Figma Community plugin](#figma-plugin)                                          | In review       |
 
 ---
 
@@ -73,7 +73,7 @@ Then [install the Figma plugin](#figma-plugin).
 
 ## Figma plugin
 
-**Figma Community:** Coming with 1.0. <!-- LAUNCH: replace with the live link -->
+**Figma Community:** In review. Until then, import it once with the steps below. <!-- LAUNCH: replace with the live link -->
 
 When it is live, install it from its Community page, then run it from **Plugins > PluginOS Bridge**.
 
@@ -87,7 +87,7 @@ npx pluginos setup
 
 It ends with the next steps, in order: quit and reopen the AI app it just configured (it only loads PluginOS after a full restart), import the plugin in Figma, run it, then ask your AI app something.
 
-In Figma desktop: **Plugins > Development > Import plugin from manifest...**. Drag `manifest.json` from the Finder window setup opened into Figma's file window and click Open, or press Cmd+Shift+G there, paste the path (already copied) and click Open. Run **PluginOS Bridge**. The path is `~/.pluginos/bridge/manifest.json`; on Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json` (paste it into the File name box). On a Mac the `.pluginos` folder is hidden in the file picker, which is why you drag the file in or paste the path.
+In Figma desktop: **Plugins > Development > Import plugin from manifest...**. (The same window opens from the toolbar at the bottom of a file: **Actions > Plugins & widgets > Import from manifest...**. Newer Figma versions may call the menu item **Import new plugin from manifest...**.) Drag `manifest.json` from the Finder window setup opened into Figma's file window and click Open, or press Cmd+Shift+G there, paste the path (already copied) and click Open. Run **PluginOS Bridge**. The path is `~/.pluginos/bridge/manifest.json`; on Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json` (paste it into the File name box). On a Mac the `.pluginos` folder is hidden in the file picker, which is why you drag the file in or paste the path.
 
 You only import once. After that the files update automatically: when a newer PluginOS server starts, it refreshes `~/.pluginos/bridge/`, and Figma loads the new files the next time you run the plugin. Check everything with `npx pluginos doctor`.
 
@@ -132,7 +132,7 @@ Old 0.x servers and Claude Desktop extensions keep running until you remove them
 **Update the Figma plugin.** Install the plugin that matches the version your Claude Code or Cursor install runs:
 
 ```bash
-npx -y pluginos@1.0.0-beta.12 install
+npx -y pluginos@1.0.0 install
 ```
 
 Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
