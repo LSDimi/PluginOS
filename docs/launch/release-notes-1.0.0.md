@@ -1,6 +1,6 @@
 # PluginOS 1.0.0
 
-<!-- Skeleton for the GitHub release. Fill the Plan 4 items from CHANGELOG once Plan 4 merges. Check every claim against CHANGELOG.md. -->
+<!-- Draft for the GitHub release. Re-check every claim against CHANGELOG.md at the 1.0.0 tag. -->
 
 PluginOS lets an AI agent work in your Figma files through one local MCP server and the PluginOS Bridge plugin. No account, no telemetry.
 
@@ -31,19 +31,31 @@ PluginOS lets an AI agent work in your Figma files through one local MCP server 
 
 <!-- Filled from CHANGELOG ## Unreleased (Plan 4). Re-check against CHANGELOG at the 1.0.0 tag. -->
 
-- 62 operations (27 new). Draw: stroke and effect audits, stroke presets and brushes, effect clean-up, repeats, patterns, text on a path. Motion: audit and lint animations, apply animation styles, staggers, keyframes, export a top-level frame to MP4, WEBM or GIF. Shaders, theme overrides and library variable coverage. Grid layouts and slots. Annotation export and spacing specs.
+- 62 operations, up from 29 in 0.8.1 (27 of them new in this part). Draw: stroke and effect audits, stroke presets and brushes, effect clean-up, repeats, patterns, text on a path. Motion: audit and lint animations, apply animation styles, staggers, keyframes, export a top-level frame to MP4, WEBM or GIF. Shaders, theme overrides and library variable coverage. Grid layouts and slots. Annotation export and spacing specs.
 - An operation whose Figma API is missing or not enabled for you (Motion, shaders, Enterprise collections) returns `unsupported` with a hint, and changes nothing.
 - FigJam, Slides and Buzz: the plugin runs in all four editors. Each editor lists only the operations that work there, and adds its own: `board_to_table` (FigJam), `audit_deck` (Slides), `buzz_bulk_fill` (Buzz).
 - Saved recipes: `save_recipe` keeps a script you reuse in the server's state folder; run it like an operation. Recipes go through the same safety checks as `execute_figma`.
 - Exported files (such as a motion export) are saved in the server's exports folder and returned as a file path.
 - `revert` changes nothing when one of the last N writes is too large to undo, and names the checkpoint to restore instead.
 
+### Compared with Figma's MCP server
+
+Measured on the same test files ([method and raw data](https://github.com/LSDimi/pluginos/blob/main/docs/testing/benchmarks.md#comparing-with-the-official-figma-mcp-server)):
+
+- Whole-page check for hard-coded styles: 1 call, 75 ms, ~6,300 tokens with PluginOS; 157 calls, 56 s, ~106,000 tokens with Figma's MCP server.
+- Animations on a page: 1 call, 30 ms, ~500 tokens; against 92 calls, 26 s, ~22,000 tokens.
+- Slides and Buzz work with PluginOS; Figma's MCP server does not support them. Figma's server is better at turning one frame into React code.
+
+### Fixes from the live test suite (beta.6 and later)
+
+- Audits check everything inside a selection, `lint_detached` uses Figma's `detachedInfo`, new nodes stay next to their source, and the panel follows Figma's light or dark theme with readable status pills.
+
 ## Install
 
 Marketplace links go here when each listing is live. <!-- LAUNCH: replace with the live links -->
 
 - Claude Code: `/plugin marketplace add LSDimi/pluginos`, then `/plugin install pluginos`
-- Claude Desktop: Anthropic directory (Coming with 1.0), or download `pluginos.dxt` from this release
+- Claude Desktop: download `pluginos.mcpb` from this release and double-click it (`pluginos.dxt` is the same file under the old name)
 - Cursor: Cursor marketplace (Coming with 1.0), or `npx pluginos install --with-agent cursor`
 - Figma plugin: Figma Community (Coming with 1.0), or `npx pluginos install` and import the manifest
 

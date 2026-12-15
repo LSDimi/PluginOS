@@ -1,7 +1,7 @@
 {
   "name": "pluginos",
   "metadata": {
-    "description": "Run any Figma operation from any LLM agent at ~230 tokens per call instead of ~28,000 — a 15× cost reduction on real design workflows.\nPluginOS bridges your Figma files to Claude, Cursor, Windsurf, or any MCP-compatible agent through 6 focused tools that discover operations on demand. No giant tool schemas bloating context. No raw node dumps confusing your agent.\n⚠️ Requires the PluginOS Bridge plugin in Figma: see https://github.com/LSDimi/PluginOS#readme\nOpen it once before your first agent call — it auto-reconnects after that."
+    "description": "Let your AI agent audit, fix and build in Figma through 62 tested operations, with short answers instead of raw design data. A whole-page audit is one call, with 94% fewer tokens than reading the page through Figma's own MCP server.\nWorks in Figma Design, FigJam, Slides and Buzz, with Claude, Cursor or any MCP client. Big edits show a plan first, a version-history checkpoint is saved, and every change can be reverted.\n⚠️ Requires the PluginOS Bridge plugin in Figma: see https://github.com/LSDimi/PluginOS#readme\nOpen it once before your first agent call — it auto-reconnects after that."
   },
   "owner": {
     "name": "LSDimi",

@@ -3,7 +3,7 @@
   "name": "pluginos",
   "display_name": "PluginOS",
   "version": "1.0.0",
-  "description": "Agent-native Figma operations. Run 62 Figma operations from Claude Desktop at ~230 tokens per call.",
+  "description": "Let your AI agent audit, fix and build in Figma through 62 tested operations, with short answers instead of raw design data.",
   "long_description": "PluginOS bridges Claude Desktop with Figma through a local MCP server and a companion Figma plugin. This one file carries both: on first start it puts the Figma plugin files in place and shows manifest.json, which you import once in Figma (Plugins → Development → Import plugin from manifest…). Then run PluginOS Bridge in a Figma file and ask Claude about it.",
   "author": {
     "name": "Dimitrios Arapis",
