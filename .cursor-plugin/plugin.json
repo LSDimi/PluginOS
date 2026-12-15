@@ -2,7 +2,7 @@
   "name": "pluginos",
   "displayName": "PluginOS",
   "version": "1.0.0",
-  "description": "Token-efficient Figma automation via MCP. Bridges your agent to Figma without burning tokens on raw node dumps.",
+  "description": "Let your AI agent audit, fix and build in Figma through 62 tested operations, with short answers instead of raw design data.",
   "author": {
     "name": "LSDimi"
   },
