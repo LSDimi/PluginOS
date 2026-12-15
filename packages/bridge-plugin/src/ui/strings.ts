@@ -1,27 +1,13 @@
-import { DXT_URL } from "../constants.json";
-
 declare const __MCP_VERSION__: string;
 
 export const VERSION = __MCP_VERSION__;
-export const DXT_DOWNLOAD_URL = DXT_URL;
 
-export const CLAUDE_CODE_STEP_1 = "/plugin marketplace add LSDimi/pluginos";
-export const CLAUDE_CODE_STEP_2 = "/plugin install pluginos";
-
-export const CURSOR_NPX_COMMAND = `npx pluginos@${__MCP_VERSION__}`;
-
-export const CURSOR_MCP_CONFIG = JSON.stringify(
-  {
-    mcpServers: {
-      pluginos: { command: "npx", args: ["-y", `pluginos@${__MCP_VERSION__}`] },
-    },
-  },
-  null,
-  2
-);
-
-export const WHY_THIS_SETUP =
-  "This plugin can't start the MCP server on its own — Figma plugins are sandboxed. Your agent tool runs it. After this one-time setup, it's automatic.";
+/**
+ * Where a personal access token is made. Opens in the browser for web and
+ * desktop users alike (figma.openExternal); the token is created on figma.com
+ * either way, so there is no separate desktop path.
+ */
+export const FIGMA_SETTINGS_URL = "https://www.figma.com/settings";
 
 // Tier-1 agent rules. Pasted into Cursor's .cursorrules (and similar) so that
 // agents prefer PluginOS over the generic Figma MCP. Token budget enforced by

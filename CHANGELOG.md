@@ -4,12 +4,13 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
-## 1.0.0 — 2026-12-14
+## 1.0.0 — 2026-12-15
 
-The first stable 1.x release. It rolls up 1.0.0-beta.1 to beta.11, listed below in detail.
+The first stable 1.x release. It rolls up 1.0.0-beta.1 to beta.12, listed below in detail.
 
 - **One shared server for every agent.** Claude Code, Claude Desktop, Cursor and any other MCP client share one server per machine, and each session picks its own Figma file by name. A session never writes to a file it did not choose. A newer 1.x takes over at an idle moment without dropping sessions. `npx pluginos doctor` finds stale pins, old extensions and 0.x servers, and `--fix` repairs them.
 - **Install in one command.** `npx pluginos setup` installs the Figma plugin files and offers to add PluginOS to Cursor, Claude Desktop and Claude Code. Until the plugin connects, the agent tells the user exactly what is left (run setup, import the plugin in Figma, or just run it), and the first time it shows the plugin file in Finder or File Explorer. The imported plugin updates itself when the server is newer, and the panel says when to reopen it.
+- **Claude Desktop installs from one file.** `pluginos.mcpb` carries the server and the Figma plugin files and runs on Claude Desktop's own Node.js, so it needs no terminal. On its first start it puts the plugin files in place and shows `manifest.json` in Finder, to drag into Figma's import window. The plugin's first screen waits for your AI app and connects by itself, and ⚙ Settings explains the Figma token that comments need.
 - **Safe writes.** Writes over 25 nodes or more than 1 page return a plan first. A named version-history checkpoint is saved before the first write in each session and before every bulk apply. Writes are journaled, and `revert` restores only values nobody changed since. Agents never move your page, selection or viewport; `execute_figma` has a `readOnly` mode.
 - **62 operations (29 in 0.8).** Draw, Motion, shaders, theme overrides, library variable coverage, grid layouts, slots, annotations and spacing specs, plus `overview` and `screenshot`. An op whose Figma API is missing or not enabled for you returns `unsupported` and changes nothing.
 - **FigJam, Slides and Buzz.** The plugin runs in all four editors, each with the operations that work there, including `board_to_table`, `audit_deck` and `buzz_bulk_fill`.
@@ -29,6 +30,13 @@ The first stable 1.x release. It rolls up 1.0.0-beta.1 to beta.11, listed below 
 - The first `execute_figma` call in a file can time out while Figma loads fonts for the first time. The script still finishes: check the file before running it again.
 - `board_to_table` on stickies in nested sections (one per column) puts the table on the page and reads the stickies row by row across the columns.
 - `audit_deck` always checks the whole deck; it cannot be limited to one row of slides.
+
+## 1.0.0-beta.12 — 2026-12-15
+
+- **Claude Desktop installs from one file, with nothing else needed.** `pluginos.mcpb` now carries the server (one bundled file, run by Claude Desktop's own Node.js) and the Figma plugin files. Before, it ran `npx` (so it needed Node.js on the computer) and never installed the plugin files, so a new user was sent to Terminal anyway. On its first start it installs the plugin files into `~/.pluginos/bridge/` and opens Finder or File Explorer on `manifest.json`, once.
+- **The plugin's first screen says what to do.** Before PluginOS runs, the plugin shows "Waiting for your AI app" and checks for it every 3 seconds, so it connects by itself after you open or restart the app. Below that are two ways to install, chosen by the app you use: Claude Desktop (download one file; the link matches the plugin's own version, where it used to point at the latest stable release) or another app on your computer: one command that sets up Cursor and Claude Code, or the app's own MCP settings (with steps for ChatGPT desktop and Codex), then restart the app. It also says web apps (ChatGPT or Claude in a browser tab) can't use PluginOS. The Claude / Claude Code / Cursor picker and the `.cursorrules` step are gone.
+- **⚙ Settings replaces ⚙ Setup.** While connected it shows the comments token card first, then the plugin version, then "Connect another AI app" folded. The card explains why comments need a Figma token (Figma only shares comments through its web API), what it gives you, the click path to make one, which scopes to allow, where it is stored, and that Figma tokens expire. It shows when the token was saved. Comment operations without a token, or with an expired one, point to this card.
+- **Setup ends with the steps that are left, in order.** `npx pluginos setup` now ends with "Next steps": quit and reopen the app it just configured, import the plugin in Figma (drag `manifest.json` from the Finder window into Figma's file window, or ⌘⇧G and paste), run it, then ask your AI app, choosing "Always allow" when it asks to use PluginOS. The agent's "No plugin connected" guidance gives the same drag tip.
 
 ## 1.0.0-beta.11 — 2026-12-14
 

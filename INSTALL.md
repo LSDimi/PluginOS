@@ -9,13 +9,13 @@ Claude.ai on the web cannot reach local MCP servers, so it is not supported. Use
 
 Listings that are not live yet say `Coming with 1.0`. Until then use the manual path in that section.
 
-| You're using   | Install                                                  | Status          |
-| -------------- | -------------------------------------------------------- | --------------- |
-| Claude Code    | [Marketplace](#claude-code)                              | Available       |
-| Claude Desktop | [Anthropic directory](#claude-desktop)                   | Coming with 1.0 |
-| Claude Desktop | [Download `pluginos.dxt`](#claude-desktop) (no terminal) | Available       |
-| Cursor         | [Cursor marketplace](#cursor)                            | Coming with 1.0 |
-| Figma          | [Figma Community plugin](#figma-plugin)                  | In review       |
+| You're using   | Install                                                             | Status          |
+| -------------- | ------------------------------------------------------------------- | --------------- |
+| Claude Code    | [Marketplace](#claude-code)                                         | Available       |
+| Claude Desktop | [Anthropic directory](#claude-desktop)                              | Coming with 1.0 |
+| Claude Desktop | [Download `pluginos.mcpb`](#claude-desktop) (one file, no terminal) | Available       |
+| Cursor         | [Cursor marketplace](#cursor)                                       | Coming with 1.0 |
+| Figma          | [Figma Community plugin](#figma-plugin)                             | In review       |
 
 ---
 
@@ -36,13 +36,16 @@ The MCP server and the `pluginos-figma` skill register automatically. Then [inst
 
 **Anthropic directory:** Coming with 1.0. <!-- LAUNCH: replace with the live link -->
 
-Until it is live, install the extension by hand. No terminal needed:
+Until it is live, install the one file by hand. No terminal and no Node.js needed: the file carries the server and the Figma plugin files, and Claude Desktop runs it with its own Node.js.
 
-1. Download [`pluginos.dxt`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.dxt) from the latest GitHub release.
-2. Double-click the file. Claude Desktop opens an install dialog. Confirm.
-3. Restart Claude Desktop.
+1. Download [`pluginos.mcpb`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.mcpb) from the latest GitHub release.
+2. Double-click the file. Claude Desktop opens an install dialog. Choose **Install**.
+3. PluginOS starts right away and, the first time, opens Finder (File Explorer on Windows) on `manifest.json` and copies its path.
+4. In Figma desktop, open a file you can edit and choose **Plugins > Development > Import plugin from manifest...**. Drag `manifest.json` from the Finder window into Figma's file window and click Open. (Or press Cmd+Shift+G in that window, paste the path, Open.)
+5. Run **Plugins > Development > PluginOS Bridge** and wait for "Connected".
+6. Ask Claude about the file. When it asks to use PluginOS, choose **Always allow** so it doesn't ask again at every step.
 
-The MCP server starts on its own. Then [install the Figma plugin](#figma-plugin).
+Updates arrive as a new `.mcpb`: install it the same way. (`pluginos.dxt` is the same file under its old name, for older Claude Desktop versions.)
 
 ---
 
@@ -76,13 +79,15 @@ npx pluginos setup
 
 `setup` installs the bridge plugin files, offers to add PluginOS to the agents it finds (Cursor, Claude Desktop; for Claude Code it prints the two `/plugin` commands), then shows the manifest in Finder (Explorer on Windows) and copies its path. Add `--yes` to write the agent configs without asking.
 
-Then, in Figma desktop: **Plugins > Development > Import plugin from manifest...**, press Cmd+Shift+G, paste the path (already copied) and click Open. Run **PluginOS Bridge**. The path is `~/.pluginos/bridge/manifest.json`; on Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json`. On a Mac the `.pluginos` folder is hidden in the file picker, which is why you paste the path.
+It ends with the next steps, in order: quit and reopen the AI app it just configured (it only loads PluginOS after a full restart), import the plugin in Figma, run it, then ask your AI app something.
+
+In Figma desktop: **Plugins > Development > Import plugin from manifest...**. (The same window opens from the toolbar at the bottom of a file: **Actions > Plugins & widgets > Import from manifest...**. Newer Figma versions may call the menu item **Import new plugin from manifest...**.) Drag `manifest.json` from the Finder window setup opened into Figma's file window and click Open, or press Cmd+Shift+G there, paste the path (already copied) and click Open. Run **PluginOS Bridge**. The path is `~/.pluginos/bridge/manifest.json`; on Windows it is `%USERPROFILE%\.pluginos\bridge\manifest.json` (paste it into the File name box). On a Mac the `.pluginos` folder is hidden in the file picker, which is why you drag the file in or paste the path.
 
 You only import once. After that the files update automatically: when a newer PluginOS server starts, it refreshes `~/.pluginos/bridge/`, and Figma loads the new files the next time you run the plugin. Check everything with `npx pluginos doctor`.
 
 `npx pluginos install` still installs only the bridge files, without the agent and Finder steps.
 
-No terminal? Download `pluginos-bridge-v<version>.zip` from the same GitHub release as your `.dxt`, unzip it, and import the `manifest.json` inside.
+No terminal? The Claude Desktop file (`pluginos.mcpb`) installs the plugin files for you. For other apps, download `pluginos-bridge-v<version>.zip` from the GitHub release, unzip it, and import the `manifest.json` inside.
 
 Open the plugin in each Figma file you want the agent to use. It reconnects on its own after that.
 
@@ -200,7 +205,11 @@ This installs the bridge plugin files and prints the MCP config JSON for you to 
 
 `npx pluginos install` alone installs only the bridge plugin files into `~/.pluginos/bridge/`.
 
-For Claude Desktop without a terminal, use the `pluginos.mcpb` or `pluginos.dxt` file from the [latest release](https://github.com/LSDimi/pluginos/releases/latest). The Anthropic directory does not take these files, so this stays a manual download.
+For Claude Desktop without a terminal, use the `pluginos.mcpb` file from the [latest release](https://github.com/LSDimi/pluginos/releases/latest) ([steps](#claude-desktop)).
+
+Web apps (ChatGPT or Claude in a browser tab) can't use PluginOS: they only connect to servers on the internet, and PluginOS runs on your computer next to Figma.
+
+**ChatGPT desktop and Codex** share one MCP list. In the ChatGPT desktop app: **Settings > MCP servers > Add server**, choose STDIO, command `npx -y pluginos@latest`. In a terminal: `codex mcp add pluginos -- npx -y pluginos@latest`. Then restart the app.
 
 ---
 

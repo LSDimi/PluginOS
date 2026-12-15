@@ -444,6 +444,31 @@ describe("pluginos setup", () => {
     });
   });
 
+  describe("next steps at the end", () => {
+    it("starts with restarting the app it just configured, then Figma, then asking", async () => {
+      await addCursor();
+      const h = harness({ platform: "darwin" });
+      expect(await runSetup(["--yes"], h.env)).toBe(0);
+      const text = h.out.join("\n");
+      const tail = text.slice(text.indexOf("Next steps"));
+      expect(tail).toContain("1. Quit Cursor completely and open it again");
+      expect(tail).toContain("2. In Figma desktop");
+      expect(tail).toContain("drag manifest.json from the Finder window into Figma's file window");
+      expect(tail).toContain("3. Run Plugins → Development → PluginOS Bridge");
+      expect(tail).toContain("4. Ask your AI app");
+      expect(tail).toContain('choose "Always allow"');
+      expect(tail.indexOf("Quit Cursor")).toBeLessThan(tail.indexOf("In Figma desktop"));
+    });
+
+    it("no app configured: no restart step, Figma comes first", async () => {
+      const h = harness({ platform: "darwin" });
+      expect(await runSetup([], h.env)).toBe(0);
+      const tail = h.out.join("\n").slice(h.out.join("\n").indexOf("Next steps"));
+      expect(tail).not.toContain("Quit");
+      expect(tail).toContain("1. In Figma desktop");
+    });
+  });
+
   describe("Figma step", () => {
     it("on macOS reveals the manifest in Finder and copies its path", async () => {
       const h = harness({ platform: "darwin" });

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { bridgeManifestPath, displayManifestPath } from "./bridge-paths.js";
 import { stateDirV1 } from "./control/paths.js";
 import { defaultRun, revealAndCopy } from "./cli/setup.js";
+import { installBridge } from "./cli/install.js";
 
 /**
  * What a person who sees "No plugin connected" has to do next depends on how
@@ -34,7 +35,14 @@ export interface FirstRunEnv {
    * Absent: never reveal (and never say so).
    */
   reveal?: (manifestPath: string) => void;
+  /**
+   * Install the Figma plugin files into the bridge folder. Present only for
+   * the one-file installer (.mcpb), which carries them; true when it worked.
+   */
+  installBridge?: () => Promise<boolean>;
 }
+
+export type FirstStartResult = "installed" | "present" | "failed" | "skipped";
 
 const RUN_STEP =
   'Then run Plugins → Development → PluginOS Bridge and wait for the green "Connected".';
@@ -59,6 +67,32 @@ export class FirstRun {
       installed = false;
     }
     return installed ? "never_connected" : "no_bridge_files";
+  }
+
+  /**
+   * One-file installer only: on the first start, put the Figma plugin files
+   * in place and show manifest.json in Finder or File Explorer (once ever),
+   * so the next step (importing it in Figma) is already in front of the user.
+   */
+  async installOnFirstStart(): Promise<FirstStartResult> {
+    const install = this.env.installBridge;
+    if (!install) return "skipped";
+    let present: boolean;
+    try {
+      present = this.env.manifestExists();
+    } catch {
+      present = false;
+    }
+    if (present) return "present";
+    let ok: boolean;
+    try {
+      ok = await install();
+    } catch {
+      ok = false;
+    }
+    if (!ok) return "failed";
+    this.revealOnce();
+    return "installed";
   }
 
   /** Record the first plugin connection on this machine (written once). */
@@ -102,7 +136,7 @@ export class FirstRun {
 
   private pickTip(): string {
     if (this.env.platform === "darwin")
-      return " (in the file picker, press ⌘⇧G and paste the path)";
+      return " (easiest: drag manifest.json from Finder into the file window; or press ⌘⇧G there and paste the path)";
     if (this.env.platform === "win32") return " (paste the path into the File name box)";
     return "";
   }
@@ -169,6 +203,11 @@ export function defaultFirstRunEnv(version?: string): FirstRunEnv {
     reveal: (p) => {
       void revealAndCopy(p, platform, defaultRun).catch(() => {});
     },
+    // Only the one-file installer carries the plugin files and installs them
+    // on its own; npx users get them from `pluginos setup`.
+    ...(process.env.PLUGINOS_INSTALL_SOURCE === "mcpb"
+      ? { installBridge: async () => (await installBridge()).ok }
+      : {}),
   };
 }
 

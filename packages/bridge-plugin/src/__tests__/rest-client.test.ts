@@ -27,7 +27,8 @@ describe("figmaRest error mapping", () => {
     const r = await figmaRest("/v1/files/abc/comments", "bad");
     expect(r).toEqual({
       ok: false,
-      error: "PAT invalid or expired — regenerate and update it in the Setup tab",
+      error:
+        "Figma token invalid or expired: make a new one and paste it under ⚙ Settings → Comments access in PluginOS Bridge",
     });
   });
   it("403 → scope message", async () => {

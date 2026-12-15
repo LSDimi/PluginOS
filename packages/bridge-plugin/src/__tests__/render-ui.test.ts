@@ -99,10 +99,11 @@ describe("formatElapsed", () => {
 function setupDom(): void {
   document.body.innerHTML = `
     <div id="status-pill"><span id="status-text">—</span></div>
-    <button id="btn-setup" hidden>⚙ Setup</button>
+    <button id="btn-setup" hidden>⚙ Settings</button>
     <section id="view-disconnected">
-      <button id="btn-check">Check for server</button>
+      <button id="btn-check">Check again</button>
     </section>
+    <section id="view-settings" hidden></section>
     <section id="view-connected" hidden>
       <div id="update-note" hidden></div>
       <span id="file-name">—</span>
@@ -148,11 +149,11 @@ describe("renderUI", () => {
     expect(document.getElementById("status-text")!.textContent).toBe("Connecting…");
   });
 
-  it("disables btn-check and shows 'Scanning…' while connecting", () => {
+  it("disables btn-check and shows 'Checking…' while connecting", () => {
     renderUI({ kind: "connecting", lastKnownPort: null });
     const btn = document.getElementById("btn-check") as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
-    expect(btn.textContent).toBe("Scanning…");
+    expect(btn.textContent).toBe("Checking…");
   });
 
   it("re-enables btn-check with original label when disconnected", () => {
@@ -160,7 +161,7 @@ describe("renderUI", () => {
     renderUI({ kind: "disconnected" });
     const btn = document.getElementById("btn-check") as HTMLButtonElement;
     expect(btn.disabled).toBe(false);
-    expect(btn.textContent).toBe("Check for server");
+    expect(btn.textContent).toBe("Check again");
   });
 
   it("renders the operations count when provided", () => {
@@ -216,17 +217,17 @@ describe("renderUI", () => {
     expect(document.getElementById("ops-count")!.textContent).toBe("—");
   });
 
-  it("shows the setup toggle only when connected, labeled '⚙ Setup'", () => {
+  it("shows the settings toggle only when connected, labeled '⚙ Settings'", () => {
     renderUI({ kind: "disconnected" });
     expect(document.getElementById("btn-setup")!.hidden).toBe(true);
 
     renderUI({ kind: "connected", file: { name: "F", key: "k" }, port: 9500, running: null });
     const btn = document.getElementById("btn-setup")!;
     expect(btn.hidden).toBe(false);
-    expect(btn.textContent).toBe("⚙ Setup");
+    expect(btn.textContent).toBe("⚙ Settings");
   });
 
-  it("setupOpen shows the setup panel over the connected view and flips the label", () => {
+  it("setupOpen shows Settings (not the install screen) over the connected view", () => {
     renderUI({
       kind: "connected",
       file: { name: "F", key: "k" },
@@ -234,11 +235,10 @@ describe("renderUI", () => {
       running: null,
       setupOpen: true,
     });
-    expect(document.getElementById("view-disconnected")!.hidden).toBe(false);
+    expect(document.getElementById("view-settings")!.hidden).toBe(false);
+    expect(document.getElementById("view-disconnected")!.hidden).toBe(true);
     expect(document.getElementById("view-connected")!.hidden).toBe(true);
     expect(document.getElementById("btn-setup")!.textContent).toBe("◀ Done");
-    const check = document.getElementById("btn-check") as HTMLButtonElement;
-    expect(check.hidden).toBe(true);
   });
 
   it("closing setup restores the connected view", () => {
@@ -258,7 +258,8 @@ describe("renderUI", () => {
     });
     expect(document.getElementById("view-connected")!.hidden).toBe(false);
     expect(document.getElementById("view-disconnected")!.hidden).toBe(true);
-    expect(document.getElementById("btn-setup")!.textContent).toBe("⚙ Setup");
+    expect(document.getElementById("view-settings")!.hidden).toBe(true);
+    expect(document.getElementById("btn-setup")!.textContent).toBe("⚙ Settings");
   });
 
   it("shows connected view with idle-block when running is null", () => {

@@ -23,7 +23,7 @@ export type AppState =
       file: { name: string; key: string };
       port: number;
       running: RunningOp | null;
-      /** When true, the setup/install panel is shown over the connected view. */
+      /** When true, Settings is shown over the connected view. */
       setupOpen?: boolean;
       /** Number of registered operations, reported by code.ts after connect. */
       opsCount?: number;
@@ -110,12 +110,13 @@ export function renderUI(state: AppState): void {
   pill.dataset.state = pillStateFor(state);
   el("status-text").textContent = pillTextFor(state);
 
-  // 2. Top-level views. The disconnected view doubles as the setup/install
-  // panel, so a connected user can reopen it via the header toggle.
+  // 2. Top-level views. While connected, the header toggle opens Settings
+  // (comments token, version, "connect another AI app") over the main view.
   const setupOpen = state.kind === "connected" && state.setupOpen === true;
-  el("view-disconnected").hidden =
-    state.kind !== "disconnected" && state.kind !== "connecting" && !setupOpen;
+  el("view-disconnected").hidden = state.kind !== "disconnected" && state.kind !== "connecting";
   el("view-connected").hidden = state.kind !== "connected" || setupOpen;
+  const settings = document.getElementById("view-settings");
+  if (settings) settings.hidden = !setupOpen;
   el("view-mismatch").hidden = state.kind !== "mismatch";
 
   // 2b. Manual-retry button: a port scan can take several seconds, and a
@@ -126,7 +127,7 @@ export function renderUI(state: AppState): void {
   if (checkBtn) {
     const scanning = state.kind === "connecting";
     checkBtn.disabled = scanning;
-    checkBtn.textContent = scanning ? "Scanning…" : "Check for server";
+    checkBtn.textContent = scanning ? "Checking…" : "Check again";
     checkBtn.hidden = state.kind === "connected";
   }
 
@@ -134,7 +135,7 @@ export function renderUI(state: AppState): void {
   const setupBtn = document.getElementById("btn-setup") as HTMLButtonElement | null;
   if (setupBtn) {
     setupBtn.hidden = state.kind !== "connected";
-    setupBtn.textContent = setupOpen ? "◀ Done" : "⚙ Setup";
+    setupBtn.textContent = setupOpen ? "◀ Done" : "⚙ Settings";
   }
 
   // 2d. Update-ready note (connected view only; null-guarded like the rest).
