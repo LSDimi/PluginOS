@@ -15,6 +15,7 @@ import type { FileInfo, IPluginBridge, PlanPayload } from "@pluginos/shared";
 import { WriteNotStartedError } from "./write-queue.js";
 import { PlanStore, type Plan } from "./plans.js";
 import { wrapScript, PRELUDE_VERSION } from "./prelude/index.js";
+import { noPluginText } from "./first-run.js";
 import { getPackageVersion } from "./version.js";
 import { runLint } from "./lint/index.js";
 import type { Session, SessionRegistry } from "./sessions/session-registry.js";
@@ -1065,6 +1066,11 @@ export function createPluginOSServer(
               pluginUpdateNeeded: outdated,
               _hint: `To use readOnly in these files, ${UPDATE_PLUGIN_TEXT}.`,
             }
+          : {}),
+        // No file at all and no old server holding the plugin: say what the
+        // user does next (install, import or just run the plugin).
+        ...(files.length === 0 && !(d && d.legacyServers.some((l) => l.pluginConnected === true))
+          ? { _hint: noPluginText() }
           : {}),
       };
       return okResult(status);

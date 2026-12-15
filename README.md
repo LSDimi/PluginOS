@@ -43,34 +43,34 @@ PluginOS has two parts: a server that runs next to your agent, and the **PluginO
 
 ### 1. Add PluginOS to your agent
 
-| You use            | Do this                                                                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Claude Code**    | Run `/plugin marketplace add LSDimi/pluginos`, then `/plugin install pluginos`                                                                          |
-| **Claude Desktop** | Download [`pluginos.mcpb`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.mcpb), double-click it and confirm. No terminal needed. |
-| **Cursor**         | Use the **Add to Cursor** button in the config block below, or run `npx pluginos install --with-agent cursor`                                           |
-| **Anything else**  | Run `npx pluginos install --with-agent generic` and paste the config it prints into your client                                                         |
+| You use             | Do this                                                                                                                                                                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Claude Code**     | Run `/plugin marketplace add LSDimi/pluginos`, then `/plugin install pluginos`                                                                                                                                                                             |
+| **Claude Desktop**  | Download [`pluginos-claude-desktop.zip`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos-claude-desktop.zip). It holds `pluginos.mcpb` (double-click it and choose Install), the Bridge plugin and a short guide. No terminal needed. |
+| **Cursor**          | Use the **Add to Cursor** button in the config block below, or run `npx pluginos setup`, which also sets up the Figma plugin                                                                                                                               |
+| **ChatGPT desktop** | **Settings → MCP servers → Add server**, choose STDIO, command `npx -y pluginos@latest`                                                                                                                                                                    |
+| **Codex**           | Run `codex mcp add pluginos -- npx -y pluginos@latest`                                                                                                                                                                                                     |
+| **Anything else**   | Run `npx pluginos install --with-agent generic` and paste the config it prints into your client                                                                                                                                                            |
 
-Marketplace listings (Anthropic directory, Cursor marketplace, MCP Registry) are coming with 1.0. <!-- LAUNCH: replace with the live links --> Claude.ai on the web is not supported, since it cannot reach a server on your computer.
+PluginOS is in the MCP Registry as `io.github.LSDimi/pluginos`. The Anthropic directory and Cursor marketplace listings are coming soon. <!-- LAUNCH: replace with the live links --> Web apps (ChatGPT or Claude in a browser tab) are not supported: they cannot reach servers on your computer.
 
 <details>
 <summary><strong>Cursor or another client: the config block</strong></summary>
 
 <!-- cursor-deeplink:start -->
 
-(1.0 beta)
-
 ```json
 {
   "mcpServers": {
     "pluginos": {
       "command": "npx",
-      "args": ["-y", "pluginos@1.0.0-beta.6"]
+      "args": ["-y", "pluginos@1.0.0"]
     }
   }
 }
 ```
 
-[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wLWJldGEuNiJdfQ%3D%3D)
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=pluginos&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInBsdWdpbm9zQDEuMC4wIl19)
 
 <!-- cursor-deeplink:end -->
 
@@ -80,7 +80,9 @@ In Cursor, add the [agent rules](REFERENCE.md#agent-rules) to `.cursorrules` so 
 
 ### 2. Add the Bridge plugin to Figma
 
-**From Figma Community:** coming with 1.0. <!-- LAUNCH: replace with the live link -->
+**From Figma Community:** in review. <!-- LAUNCH: replace with the live link -->
+
+**With Claude Desktop:** the zip from step 1 has the plugin in its `PluginOS for Figma` folder. In Figma, choose **Actions → Plugins & widgets → Import from manifest…** (or **Plugins → Development → Import plugin from manifest…**) and pick the `manifest.json` in that folder. `Start here.txt` in the zip walks through it.
 
 **From your terminal (one command, then import once):**
 
@@ -89,16 +91,16 @@ In Cursor, add the [agent rules](REFERENCE.md#agent-rules) to `.cursorrules` so 
 If you installed PluginOS with Claude Code or Cursor, install the Figma plugin from the same version:
 
 ```bash
-npx -y pluginos@1.0.0-beta.6 install
+npx -y pluginos@1.0.0 install
 ```
 
 Then in Figma: **Plugins → Development → Import plugin from manifest…** and choose `~/.pluginos/bridge/manifest.json`.
 
 <!-- bridge-install:end -->
 
-On a Mac the `.pluginos` folder is hidden in the file picker: press ⌘⇧G and paste the path the command printed. You import the plugin only once; after an update, run the command again and reopen the plugin. Importing needs the Figma desktop app.
+`npx pluginos setup` does this and also adds PluginOS to Cursor and Claude Code. On a Mac the `.pluginos` folder is hidden in the file picker: press ⌘⇧G and paste the path the command printed. You import the plugin only once: when a newer PluginOS server starts, it refreshes these files, and Figma uses them the next time you run the plugin. Importing needs the Figma desktop app.
 
-No terminal? Download `pluginos-bridge-v<version>.zip` from the [latest release](https://github.com/LSDimi/pluginos/releases/latest), unzip it and import the `manifest.json` inside.
+Other apps without a terminal: download `pluginos-bridge-v<version>.zip` from the [latest release](https://github.com/LSDimi/pluginos/releases/latest), unzip it and import the `manifest.json` inside.
 
 ### 3. Check that it works
 

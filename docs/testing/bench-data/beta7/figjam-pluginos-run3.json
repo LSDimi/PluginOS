@@ -1,0 +1,102 @@
+{
+  "at": "2026-12-14T10:01:08.385Z",
+  "command": "npx -y pluginos@next",
+  "connectMs": 354,
+  "fixedCost": {
+    "instructionsChars": 2499,
+    "toolsChars": 7387,
+    "tokensEst": 2472,
+    "tools": 6
+  },
+  "results": [
+    {
+      "id": "map_file",
+      "title": "Map the board",
+      "file": "Smoke - Figjam",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "overview",
+          "wallMs": 6,
+          "pluginMs": 1,
+          "chars": 289,
+          "tokensEst": 72,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 6,
+        "chars": 289,
+        "tokensEst": 72,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "read_board",
+      "title": "Read every sticky on the board",
+      "file": "Smoke - Figjam",
+      "calls": [
+        {
+          "tool": "execute_figma",
+          "op": null,
+          "wallMs": 7,
+          "pluginMs": 5,
+          "chars": 364,
+          "tokensEst": 91,
+          "images": 0,
+          "imageBytes": 0,
+          "imageTokensEst": 0,
+          "imageSizes": [],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 7,
+        "chars": 364,
+        "tokensEst": 91,
+        "images": 0,
+        "imageTokensEst": 0
+      }
+    },
+    {
+      "id": "screenshot",
+      "title": "Look at the board section (3:2)",
+      "file": "Smoke - Figjam",
+      "calls": [
+        {
+          "tool": "run_operation",
+          "op": "screenshot",
+          "wallMs": 49,
+          "pluginMs": 43,
+          "chars": 100,
+          "tokensEst": 25,
+          "images": 1,
+          "imageBytes": 51222,
+          "imageTokensEst": 673,
+          "imageSizes": [
+            "800x631"
+          ],
+          "isError": false,
+          "error": null
+        }
+      ],
+      "totals": {
+        "calls": 1,
+        "wallMs": 49,
+        "chars": 100,
+        "tokensEst": 25,
+        "images": 1,
+        "imageTokensEst": 673
+      }
+    }
+  ]
+}

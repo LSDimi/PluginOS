@@ -93,4 +93,31 @@ describe("writeCursorMcpConfig", () => {
     const after = await readFile(path, "utf-8");
     expect(after).toBe("{ not valid json");
   });
+
+  it("keeps env, disabled and other keys of an existing pluginos entry", async () => {
+    const path = join(dir, "mcp.json");
+    await writeFile(
+      path,
+      JSON.stringify({
+        mcpServers: {
+          pluginos: { command: "npx", args: ["pluginos@0.9.0"], env: { A: "1" }, disabled: true },
+        },
+      })
+    );
+    const result = await writeCursorMcpConfig({ configPath: path });
+    expect(result.ok).toBe(true);
+    const written = JSON.parse(await readFile(path, "utf-8"));
+    expect(written.mcpServers.pluginos.env).toEqual({ A: "1" });
+    expect(written.mcpServers.pluginos.disabled).toBe(true);
+    expect(written.mcpServers.pluginos.args).toEqual(["-y", `pluginos@${getPackageVersion()}`]);
+  });
+
+  it("refuses an mcpServers that is not an object", async () => {
+    const path = join(dir, "mcp.json");
+    await writeFile(path, JSON.stringify({ mcpServers: [] }));
+    const result = await writeCursorMcpConfig({ configPath: path });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("mcpServers");
+    expect(JSON.parse(await readFile(path, "utf-8"))).toEqual({ mcpServers: [] });
+  });
 });

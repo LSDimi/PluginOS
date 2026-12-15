@@ -116,6 +116,7 @@ describe("multi-session integration", () => {
       env: {
         ...process.env,
         PLUGINOS_STATE_DIR: dir,
+        PLUGINOS_NO_BRIDGE_REFRESH: "1",
         // Distinct from daemon.test.ts (9729-9733): vitest runs files in parallel.
         PLUGINOS_CONTROL_PORT: String(CONTROL),
         PLUGINOS_PORT_RANGE: `${RANGE[0]}-${RANGE[1]}`,

@@ -13,8 +13,9 @@ const unreleased = () => {
   const end = c.indexOf("\n## ", start + 5);
   return c.slice(start, end < 0 ? undefined : end);
 };
+// The operations table moved from README.md to REFERENCE.md.
 const row = (op: string) =>
-  read("README.md")
+  read("REFERENCE.md")
     .split("\n")
     .find((l) => l.startsWith(`| \`${op}\``))!;
 
@@ -30,14 +31,14 @@ describe("Plan 3 docs", () => {
     expect(lines.some((l) => l.startsWith("- ") && l.includes("pluginos@next"))).toBe(true);
   });
 
-  it("README overview row lists what overview returns", () => {
+  it("REFERENCE overview row lists what overview returns", () => {
     expect(row("overview")).not.toContain("node counts");
     for (const w of ["pages", "frames", "components", "variables", "styles"]) {
       expect(row("overview")).toContain(w);
     }
   });
 
-  it("README screenshot row: one node, node_id or first selected", () => {
+  it("REFERENCE screenshot row: one node, node_id or first selected", () => {
     expect(row("screenshot")).not.toContain("selected or named nodes");
     expect(row("screenshot")).toMatch(/one node/);
     expect(row("screenshot")).toMatch(/node_id|first selected/);

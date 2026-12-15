@@ -4,7 +4,62 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
+## 1.0.0 — 2026-12-15
+
+The first stable 1.x release. It rolls up 1.0.0-beta.1 to beta.12, listed below in detail.
+
+- **One shared server for every agent.** Claude Code, Claude Desktop, Cursor and any other MCP client share one server per machine, and each session picks its own Figma file by name. A session never writes to a file it did not choose. A newer 1.x takes over at an idle moment without dropping sessions. `npx pluginos doctor` finds stale pins, old extensions and 0.x servers, and `--fix` repairs them.
+- **Install in one command.** `npx pluginos setup` installs the Figma plugin files and offers to add PluginOS to Cursor, Claude Desktop and Claude Code. Until the plugin connects, the agent tells the user exactly what is left (run setup, import the plugin in Figma, or just run it), and the first time it shows the plugin file in Finder or File Explorer. The imported plugin updates itself when the server is newer, and the panel says when to reopen it.
+- **Claude Desktop installs from one file.** `pluginos.mcpb` carries the server and the Figma plugin files and runs on Claude Desktop's own Node.js, so it needs no terminal. On its first start it puts the plugin files in place and shows `manifest.json` in Finder, to drag into Figma's import window. The plugin's first screen waits for your AI app and connects by itself, and ⚙ Settings explains the Figma token that comments need.
+- **One download for Claude Desktop.** Each release also carries `pluginos-claude-desktop.zip`: `pluginos.mcpb`, the Figma plugin folder and a short `Start here.txt`, so nobody has to find a hidden folder to import the plugin.
+- **Safe writes.** Writes over 25 nodes or more than 1 page return a plan first. A named version-history checkpoint is saved before the first write in each session and before every bulk apply. Writes are journaled, and `revert` restores only values nobody changed since. Agents never move your page, selection or viewport; `execute_figma` has a `readOnly` mode.
+- **62 operations (29 in 0.8).** Draw, Motion, shaders, theme overrides, library variable coverage, grid layouts, slots, annotations and spacing specs, plus `overview` and `screenshot`. An op whose Figma API is missing or not enabled for you returns `unsupported` and changes nothing.
+- **FigJam, Slides and Buzz.** The plugin runs in all four editors, each with the operations that work there, including `board_to_table`, `audit_deck` and `buzz_bulk_fill`.
+- **Selections work as expected.** Audits and the cleanup ops act on everything inside a selected frame, not only on the frame itself. `round_values` leaves alone what auto-layout sets.
+- **Large files and long calls.** Six MCP tools with output schemas; results are capped at 48 KB with a hint when trimmed. Page scans stop at a 22 s budget and can resume. Progress and cancel reach the plugin, and `execute_figma` runs for up to 120 s.
+- **Saved recipes and exported files.** `save_recipe` keeps a script you reuse as an operation, behind the same checks as `execute_figma`. Exported files, such as a motion export, are saved and returned as a path.
+
+### Upgrading from 0.8
+
+- Old 0.x servers and Claude Desktop extensions keep running until you remove them: update the extension and any `pluginos@0.x` pins, then run `npx pluginos doctor`.
+- Update the Figma plugin once (`npx pluginos setup`, or `npx pluginos install` and import the manifest). A plugin imported from `~/.pluginos/bridge` updates itself from then on.
+- The prelude's `PluginOS` is per script: a script that declares its own top-level `const` or `let PluginOS` now errors. Rename it.
+
+### Known issues
+
+- `analyze_overrides` counts a plain rename as an override, and its `overrideCount` can be lower than the number of fields it lists. Fix planned for 1.0.1.
+- The first `execute_figma` call in a file can time out while Figma loads fonts for the first time. The script still finishes: check the file before running it again.
+- `board_to_table` on stickies in nested sections (one per column) puts the table on the page and reads the stickies row by row across the columns.
+- `audit_deck` always checks the whole deck; it cannot be limited to one row of slides.
+
+## 1.0.0-beta.12 — 2026-12-15
+
+- **Claude Desktop installs from one file, with nothing else needed.** `pluginos.mcpb` now carries the server (one bundled file, run by Claude Desktop's own Node.js) and the Figma plugin files. Before, it ran `npx` (so it needed Node.js on the computer) and never installed the plugin files, so a new user was sent to Terminal anyway. On its first start it installs the plugin files into `~/.pluginos/bridge/` and opens Finder or File Explorer on `manifest.json`, once.
+- **The plugin's first screen says what to do.** Before PluginOS runs, the plugin shows "Waiting for your AI app" and checks for it every 3 seconds, so it connects by itself after you open or restart the app. Below that are two ways to install, chosen by the app you use: Claude Desktop (download one file; the link matches the plugin's own version, where it used to point at the latest stable release) or another app on your computer: one command that sets up Cursor and Claude Code, or the app's own MCP settings (with steps for ChatGPT desktop and Codex), then restart the app. It also says web apps (ChatGPT or Claude in a browser tab) can't use PluginOS. The Claude / Claude Code / Cursor picker and the `.cursorrules` step are gone.
+- **⚙ Settings replaces ⚙ Setup.** While connected it shows the comments token card first, then the plugin version, then "Connect another AI app" folded. The card explains why comments need a Figma token (Figma only shares comments through its web API), what it gives you, the click path to make one, which scopes to allow, where it is stored, and that Figma tokens expire. It shows when the token was saved. Comment operations without a token, or with an expired one, point to this card.
+- **Setup ends with the steps that are left, in order.** `npx pluginos setup` now ends with "Next steps": quit and reopen the app it just configured, import the plugin in Figma (drag `manifest.json` from the Finder window into Figma's file window, or ⌘⇧G and paste), run it, then ask your AI app, choosing "Always allow" when it asks to use PluginOS. The agent's "No plugin connected" guidance gives the same drag tip.
+
+## 1.0.0-beta.11 — 2026-12-14
+
+- **"No plugin connected" says what to do next.** The message now depends on how far setup got. With no plugin files on the computer, it says to run `npx pluginos setup` and import the plugin. With the files installed but no plugin ever connected, it gives the import steps in Figma (Plugins → Development → Import plugin from manifest…, the manifest path, the ⌘⇧G tip), and the first time only it shows the manifest in Finder or File Explorer and copies its path. Once a plugin has connected, it just says to run PluginOS Bridge. `get_status` gives the same step as its `_hint`, and the agent is told to pass it on and wait. Before, every case got one message that pointed to a Figma Community listing that is not live yet and to the wrong menu. The server remembers the first connection in `~/.pluginos/v1/first-run.json`.
+
+## 1.0.0-beta.10 — 2026-12-14
+
+- **`round_values` leaves auto-layout alone.** It used to round every fractional x, y, width and height, including values auto-layout sets: the x/y of an auto-layout child (setting them does nothing) and the size of anything that hugs or fills, where `resize()` pins the axis to fixed. On a live page, three stat cards that filled their row became fixed 272 px cards; widening the row then stretched only the fourth. Now it rounds x/y only outside auto-layout (or on absolute-positioned children), width and height only where the size is fixed, and never the size of auto-resizing text. Rounding one axis puts the other axis's hug or fill back. `skipped` no longer lists auto-layout children inside instances, whose x/y it would leave anyway (17 of them on the demo page). Values left to auto-layout are counted in `left_to_layout` and named in the summary, and the bulk-write plan counts only layers it will change.
+
+## 1.0.0-beta.9 — 2026-12-14
+
+- **The panel says when a plugin update is ready.** Connected to a server newer than the plugin (same protocol), the panel shows one line: "Update ready: close and reopen PluginOS Bridge to use <server version> (this is <plugin version>)." The daemon has already refreshed the bridge files, but Figma keeps running the loaded code until the plugin runs again; before, nothing said so. The plugin's code now reports its own version to the panel (the panel itself is served by the server), and the note compares the older of the two. The panel stays connected. No note when the plugin is the same or newer, or a version is not semver; it goes away on disconnect. A protocol mismatch still shows the update screen.
+
+## 1.0.0-beta.8 — 2026-12-14
+
+- **Cleanup ops work inside a selection.** `remove_hidden`, `round_values`, `rename_layers`, `populate_text` and `normalize_effects` given a selection or `node_ids` now act on the targets and every layer inside them, as the scan ops have since beta.6. Before, selecting a frame and cleaning it up changed 0 layers. `remove_hidden` removes a target only if the target itself is hidden. Inside an instance Figma refuses `remove()` and x/y: `remove_hidden` leaves those hidden layers and `round_values` leaves their x/y alone, listing them in `skipped` (before, a page-wide run threw on them); renames, `resize()`, text and effect styles there are overrides and still applied. The bulk-write plan counts the layers inside the targets, so a frame holding more than 25 changes returns a plan. Page scope and the other write ops are unchanged.
+
+## 1.0.0-beta.7 — 2026-12-14
+
 - **Status pill contrast.** The panel's Connected, Connecting, Running and Mismatch pills use their own colour pairs, which pass WCAG AA (4.5:1) in light and dark. Since beta.6 restored Figma's theme colours, the Connected pill showed green text on a green fill.
+- **`npx pluginos setup`.** One command installs the bridge plugin files, finds Cursor, Claude Desktop and Claude Code and offers to add PluginOS to each (asks on a terminal, `--yes` writes without asking, otherwise only says what it would do). It keeps other servers and the entry's own keys (`env`, `disabled`), only ever moves a pinned version up, leaves `@latest`, `@next`, unpinned and custom entries alone, skips Claude Desktop when the PluginOS extension is installed, and for a node from nvm, volta, fnm or asdf writes the absolute `npx` plus `env.PATH` (GUI apps don't get the shell PATH). Claude Code gets the two `/plugin` commands, then reveals the manifest in Finder or Explorer and copies its path for the one-time Figma import. `pluginos --help` lists it first; `install` is unchanged.
+- **The imported bridge plugin updates itself.** When the daemon starts and `~/.pluginos/bridge/` holds files from an older release, it refreshes them (never creates the folder, never downgrades, logs one line). Figma loads the new files the next time the plugin runs, so the update screen now says to close and reopen the plugin, with the install command as the fallback. The installed version is read from the files themselves (the `pluginos@x` pin in ui.html) and from `pluginos-version.json`, taking the lower one; `installBridge` writes manifest.json last with unique temp files. The update screen promises this only when the plugin is older than the server.
 
 ## 1.0.0-beta.6 — 2026-12-13
 

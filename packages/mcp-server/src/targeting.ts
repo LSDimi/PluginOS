@@ -1,13 +1,11 @@
 import type { FileInfo } from "@pluginos/shared";
 import type { Session } from "./sessions/session-registry.js";
+import { noPluginText } from "./first-run.js";
 
 export type TargetResult =
   | { fileId: string; note?: string }
   | { needsChoice: FileInfo[] }
   | { error: string };
-
-export const NO_PLUGIN_TEXT =
-  "No plugin connected. Open PluginOS Bridge in Figma (Plugins > PluginOS Bridge > Run). Not installed? Install it from Figma Community or run npx pluginos install.";
 
 /** A known file that is not connected: most likely its plugin is reconnecting. */
 export function notConnectedText(what: string): string {
@@ -90,7 +88,7 @@ export function resolveTarget(
     return { error: notConnectedText(describeTarget(session)) };
   }
 
-  if (files.length === 0) return { error: NO_PLUGIN_TEXT };
+  if (files.length === 0) return { error: noPluginText() };
   if (files.length === 1) {
     const only = files[0];
     const others = targetedByOthers(only.fileId);

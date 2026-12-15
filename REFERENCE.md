@@ -122,7 +122,7 @@ An op that produces a file (`export_motion`) returns it through the daemon, whic
 
 `list_comments` and `reply_comment` read and reply to Figma file comments by calling the Figma REST API directly from the bridge plugin's sandbox (`api.figma.com` is allowlisted in the plugin manifest) — no MCP server round-trip involved.
 
-**One-time setup:** paste a Figma Personal Access Token into the Bridge plugin's ⚙ Setup panel, "Figma REST access" section. Required scopes: `file_comments:read`, `file_comments:write`, `file_metadata:read`. The token is stored only in `figma.clientStorage`, never sent to the MCP server.
+**One-time setup:** Figma only shares comments through its web API, so the comment operations need a personal access token from your Figma account. In the Bridge plugin, click ⚙ Settings: the Comments access card explains how to make one (Figma > account menu > Settings > Security > Personal access tokens > Generate new token) and where to paste it. Required scopes: `file_comments:read`, `file_comments:write`, `file_metadata:read`. Figma tokens expire after 90 days at most. The token is stored only in `figma.clientStorage`, never sent to the MCP server or your AI app.
 
 - `list_comments` returns threaded, unresolved-by-default comments joined to live node names/paths. The first call needs the file URL or key; it's then verified and remembered in the file for later calls.
 - `reply_comment` posts publicly as the user and requires `confirm: true` — the agent shows a preview first.

@@ -9,6 +9,8 @@ import { createSessionLabelUpdate, type HandoverState } from "./agent/protocol.j
 import { detectHostApp, sessionLabel } from "./sessions/host-app.js";
 import { controlPortFromEnv, stateDirV1 } from "./control/paths.js";
 import { getPackageVersion } from "./version.js";
+import { refreshBridgeIfOlder } from "./bridge-refresh.js";
+import { FirstRun, defaultFirstRunEnv, installFirstRun } from "./first-run.js";
 
 export { createPluginOSServer } from "./server.js";
 export {
@@ -30,6 +32,23 @@ async function main(): Promise<void> {
   const controlPort = controlPortFromEnv();
   const stateDir = stateDirV1();
   const portRange = parsePortRange(process.env.PLUGINOS_PORT_RANGE);
+
+  // First-run guidance for "No plugin connected". The spawning integration
+  // tests set PLUGINOS_NO_BRIDGE_REFRESH=1 to leave the real machine alone:
+  // there it never opens Finder or File Explorer.
+  const firstRunEnv = defaultFirstRunEnv(version);
+  if (process.env.PLUGINOS_NO_BRIDGE_REFRESH === "1") {
+    delete firstRunEnv.reveal;
+    delete firstRunEnv.installBridge;
+  }
+  const firstRun = new FirstRun(firstRunEnv);
+  installFirstRun(firstRun);
+  // One-file installer (.mcpb): put the Figma plugin files in place and show
+  // manifest.json, so importing it in Figma is the obvious next step.
+  void firstRun.installOnFirstStart().then((r) => {
+    if (r === "installed") console.error("[pluginos] Installed the Figma plugin files.");
+    if (r === "failed") console.error("[pluginos] Could not install the Figma plugin files.");
+  });
 
   let managerRef: LinkManager | null = null;
   const shimServer = createShimServer(
@@ -64,6 +83,11 @@ async function main(): Promise<void> {
       if (!("mode" in started)) {
         carriedSessions = [];
         carriedPlans = [];
+        // Keep an imported bridge plugin current (never creates the folder,
+        // never downgrades, never throws). PLUGINOS_NO_BRIDGE_REFRESH=1 turns
+        // it off (the spawning integration tests use it to keep their
+        // version overrides out of the real ~/.pluginos).
+        if (process.env.PLUGINOS_NO_BRIDGE_REFRESH !== "1") void refreshBridgeIfOlder();
       }
       return started;
     },

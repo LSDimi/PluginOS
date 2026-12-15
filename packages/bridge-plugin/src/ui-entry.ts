@@ -1,4 +1,3 @@
-import { initAgentPicker } from "./ui/agent-picker";
 import {
   attachThemeListener,
   detectInitialThemeWithSource,
@@ -18,20 +17,13 @@ import {
   renderUI,
   renderSessions,
   formatElapsed,
+  stalestVersion,
   type AppState,
   type SessionsPayload,
 } from "./ui/render-ui";
 import { nextReconnectDelay, shouldShowConnecting, BACKOFF_WINDOW_MS } from "./ui/reconnect-policy";
-import {
-  VERSION,
-  DXT_DOWNLOAD_URL,
-  CLAUDE_CODE_STEP_1,
-  CLAUDE_CODE_STEP_2,
-  CURSOR_NPX_COMMAND,
-  CURSOR_MCP_CONFIG,
-  TIER_1_RULES,
-  WHY_THIS_SETUP,
-} from "./ui/strings";
+import { VERSION, FIGMA_SETTINGS_URL } from "./ui/strings";
+import { patSavedText } from "./ui/pat-status";
 
 const PORT_MIN = 9500;
 const PORT_MAX = 9510;
@@ -47,6 +39,8 @@ let activityLog: ActivityLog;
 let cachedFileName = "—";
 let cachedOpsCount: number | undefined;
 let cachedOpsNames: string[] | undefined;
+/** code.js's build version, reported on ws-connected; absent from older code.js. */
+let cachedCodeVersion: string | undefined;
 let currentState: AppState = { kind: "disconnected" };
 let elapsedTimer: number | null = null;
 let lastSessions: SessionsPayload | null = null;
@@ -163,47 +157,42 @@ function formatParams(p: Record<string, unknown> | undefined): string {
     .join(" · ");
 }
 
+function flashCopied(btn: HTMLElement, ok: boolean): void {
+  const original = btn.textContent;
+  btn.classList.toggle("copied", ok);
+  btn.textContent = ok ? "✓ Copied" : "⚠ Copy failed";
+  window.setTimeout(() => {
+    btn.classList.remove("copied");
+    btn.textContent = original ?? "Copy";
+  }, 1500);
+}
+
 function wireCopyButtons(): void {
-  const map: Record<string, () => string> = {
-    "cc-1": () => CLAUDE_CODE_STEP_1,
-    "cc-2": () => CLAUDE_CODE_STEP_2,
-    "other-1": () => CURSOR_NPX_COMMAND,
-    "other-2": () => CURSOR_MCP_CONFIG,
-    "other-3": () => TIER_1_RULES,
-    mismatch: () => $("mismatch-cmd").textContent ?? "",
-  };
-  document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((btn) => {
+  // The install block (shared with the bootloader) carries its text inline.
+  document.querySelectorAll<HTMLButtonElement>("[data-copy-text]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const key = btn.dataset.copy ?? "";
-      const text = map[key]?.() ?? "";
-      const original = btn.textContent;
-      if (await copyText(text)) {
-        btn.classList.add("copied");
-        btn.textContent = "✓ Copied";
-      } else {
-        btn.textContent = "⚠ Copy failed";
-      }
-      window.setTimeout(() => {
-        btn.classList.remove("copied");
-        btn.textContent = original ?? "Copy";
-      }, 1500);
+      flashCopied(btn, await copyText(btn.dataset.copyText ?? ""));
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-copy='mismatch']").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      flashCopied(btn, await copyText($("mismatch-cmd").textContent ?? ""));
     });
   });
 }
 
-function populateStaticStrings(): void {
-  $("cc-cmd-1").textContent = CLAUDE_CODE_STEP_1;
-  $("cc-cmd-2").textContent = CLAUDE_CODE_STEP_2;
-  $("other-cmd").textContent = CURSOR_NPX_COMMAND;
-  $("other-config").textContent = CURSOR_MCP_CONFIG;
-  $("why-text").textContent = WHY_THIS_SETUP;
+function openExternal(url: string): void {
+  // Via figma.openExternal in code.ts: clicking an <a href> would navigate
+  // the plugin iframe itself and blank the UI (see handlers/open-external.ts).
+  parent.postMessage({ pluginMessage: { type: "open-external", url } }, "*");
 }
 
-function wireWhyToggle(): void {
-  const wrap = document.querySelector(".why") as HTMLElement;
-  $("why-toggle").addEventListener("click", () => {
-    const expanded = wrap.getAttribute("aria-expanded") === "true";
-    wrap.setAttribute("aria-expanded", expanded ? "false" : "true");
+function wireOpenButtons(): void {
+  document.querySelectorAll<HTMLButtonElement>("[data-open-url]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const url = btn.dataset.openUrl;
+      if (url) openExternal(url);
+    });
   });
 }
 
@@ -222,26 +211,16 @@ function wireSetupToggle(): void {
   });
 }
 
-function wireDxtButton(): void {
-  // Use figma.openExternal via code.ts — clicking an <a href> would navigate
-  // the plugin iframe itself and blank the UI (see handlers/open-external.ts).
-  $("btn-dxt").addEventListener("click", () => {
-    parent.postMessage({ pluginMessage: { type: "open-external", url: DXT_DOWNLOAD_URL } }, "*");
-  });
-}
-
-const FIGMA_PAT_DOCS_URL = "https://www.figma.com/developers/api#access-tokens";
-
-function setPatStatusText(configured: boolean): void {
+function setPatStatusText(configured: boolean, savedAt?: string): void {
   const el = document.getElementById("pat-status");
-  if (el) el.textContent = configured ? "Configured ✓" : "Not configured";
+  if (el) el.textContent = configured ? patSavedText(savedAt) : "Not set up";
 }
 
 function wirePatSection(): void {
   const input = document.getElementById("pat-input") as HTMLInputElement | null;
   const saveBtn = document.getElementById("btn-pat-save");
   const clearBtn = document.getElementById("btn-pat-clear");
-  const docsLink = document.getElementById("pat-docs-link");
+  const openBtn = document.getElementById("btn-pat-open");
 
   saveBtn?.addEventListener("click", () => {
     const token = input?.value ?? "";
@@ -256,10 +235,7 @@ function wirePatSection(): void {
     if (input) input.value = "";
   });
 
-  docsLink?.addEventListener("click", (e) => {
-    e.preventDefault();
-    parent.postMessage({ pluginMessage: { type: "open-external", url: FIGMA_PAT_DOCS_URL } }, "*");
-  });
+  openBtn?.addEventListener("click", () => openExternal(FIGMA_SETTINGS_URL));
 
   // Ask code.ts for the current configured state on init.
   parent.postMessage({ pluginMessage: { type: "GET_PAT_STATUS" } }, "*");
@@ -312,8 +288,7 @@ function showMismatch(serverVersion: string, hello?: HelloInfo): void {
   // are running and which pin to change.
   setState({
     kind: "mismatch",
-    reason:
-      "It speaks a different PluginOS protocol. Run the install command below, then run PluginOS Bridge again.",
+    reason: "It speaks a different PluginOS protocol.",
     serverVersion: serverVersion || "unknown",
     pluginVersion: VERSION,
     command: updateCommand(serverVersion),
@@ -394,6 +369,8 @@ function handleHello(socket: WebSocket, port: number, hello: HelloInfo): void {
     running: null,
     opsCount: cachedOpsCount,
     opsNames: cachedOpsNames,
+    pluginVersion: stalestVersion(VERSION, cachedCodeVersion),
+    serverVersion: hello.packageVersion,
   });
   reconnectIndex = 0;
   // Tell code.ts so it can post the initial status (file name, etc.) back through us.
@@ -511,8 +488,17 @@ function attachPluginMessageListener(): void {
         setState({ ...currentState, file: { ...currentState.file, name: cachedFileName } });
       }
     }
+    if (msg.type === "CODE_VERSION") {
+      cachedCodeVersion = typeof msg.version === "string" ? msg.version : undefined;
+      if (currentState.kind === "connected") {
+        setState({ ...currentState, pluginVersion: stalestVersion(VERSION, cachedCodeVersion) });
+      }
+    }
     if (msg.type === "PAT_STATUS") {
-      setPatStatusText(Boolean(msg.configured));
+      setPatStatusText(
+        Boolean(msg.configured),
+        typeof msg.savedAt === "string" ? msg.savedAt : undefined
+      );
     }
     if (msg.type === "__ui_list_operations_result") {
       const ops = Array.isArray(msg.operations) ? msg.operations : undefined;
@@ -538,13 +524,12 @@ function bootstrap(): void {
   attachThemeListener();
   attachPluginMessageListener();
   attachOutboundRelay();
-  initAgentPicker();
-  populateStaticStrings();
+  const versionEl = document.getElementById("settings-version");
+  if (versionEl) versionEl.textContent = VERSION;
   wireCopyButtons();
-  wireWhyToggle();
+  wireOpenButtons();
   wireRetryButton();
   wireSetupToggle();
-  wireDxtButton();
   wirePatSection();
   wireMismatchCopyButtons();
   activityLog = new ActivityLog($("activity-log"));

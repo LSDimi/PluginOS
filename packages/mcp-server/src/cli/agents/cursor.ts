@@ -68,8 +68,24 @@ export async function writeCursorMcpConfig(opts: CursorOptions = {}): Promise<Cu
     parsed = raw_parsed as Record<string, unknown>;
   }
 
-  const mcpServers = (parsed.mcpServers as Record<string, unknown> | undefined) ?? {};
-  mcpServers.pluginos = pluginosEntry();
+  const existing = parsed.mcpServers;
+  if (
+    existing !== undefined &&
+    (typeof existing !== "object" || existing === null || Array.isArray(existing))
+  ) {
+    return {
+      ok: false,
+      configPath,
+      error: `"mcpServers" in ${configPath} must be an object — fix it first, then re-run`,
+    };
+  }
+  const mcpServers = (existing as Record<string, unknown> | undefined) ?? {};
+  // Keep the user's own keys on an existing entry (env, disabled, …).
+  const prev = mcpServers.pluginos;
+  mcpServers.pluginos =
+    typeof prev === "object" && prev !== null && !Array.isArray(prev)
+      ? { ...(prev as Record<string, unknown>), ...pluginosEntry() }
+      : pluginosEntry();
   parsed.mcpServers = mcpServers;
 
   await writeAtomically(configPath, JSON.stringify(parsed, null, 2) + "\n");
