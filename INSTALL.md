@@ -9,13 +9,13 @@ Claude.ai on the web cannot reach local MCP servers, so it is not supported. Use
 
 Listings that are not live yet say `Coming with 1.0`. Until then use the manual path in that section.
 
-| You're using   | Install                                                             | Status          |
-| -------------- | ------------------------------------------------------------------- | --------------- |
-| Claude Code    | [Marketplace](#claude-code)                                         | Available       |
-| Claude Desktop | [Anthropic directory](#claude-desktop)                              | Coming with 1.0 |
-| Claude Desktop | [Download `pluginos.mcpb`](#claude-desktop) (one file, no terminal) | Available       |
-| Cursor         | [Cursor marketplace](#cursor)                                       | Coming with 1.0 |
-| Figma          | [Figma Community plugin](#figma-plugin)                             | In review       |
+| You're using   | Install                                                                          | Status          |
+| -------------- | -------------------------------------------------------------------------------- | --------------- |
+| Claude Code    | [Marketplace](#claude-code)                                                      | Available       |
+| Claude Desktop | [Anthropic directory](#claude-desktop)                                           | Coming with 1.0 |
+| Claude Desktop | [Download `pluginos-claude-desktop.zip`](#claude-desktop) (one zip, no terminal) | Available       |
+| Cursor         | [Cursor marketplace](#cursor)                                                    | Coming with 1.0 |
+| Figma          | [Figma Community plugin](#figma-plugin)                                          | In review       |
 
 ---
 
@@ -30,13 +30,19 @@ Paste both commands into Claude Code:
 
 The MCP server and the `pluginos-figma` skill register automatically. Then [install the Figma plugin](#figma-plugin).
 
+Updates: Claude Code leaves auto-update off for marketplaces outside Anthropic's own. Turn it on in `/plugin` > **Marketplaces** > `pluginos`, or update by hand with `/plugin marketplace update pluginos`. Each PluginOS release changes the plugin version, so either way picks it up.
+
 ---
 
 ## Claude Desktop
 
 **Anthropic directory:** Coming with 1.0. <!-- LAUNCH: replace with the live link -->
 
-Until it is live, install the one file by hand. No terminal and no Node.js needed: the file carries the server and the Figma plugin files, and Claude Desktop runs it with its own Node.js.
+Until it is live, install it by hand. No terminal and no Node.js needed.
+
+**Easiest: one zip.** Download [`pluginos-claude-desktop.zip`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos-claude-desktop.zip). It holds `pluginos.mcpb`, the Figma plugin (folder `PluginOS for Figma`) and a `Start here.txt` with these steps. Move the unzipped `PluginOS` folder somewhere you keep it (Figma runs the plugin from it), double-click `pluginos.mcpb`, then import `PluginOS for Figma/manifest.json` in Figma (step 4 below). To update, download the new zip, install its `.mcpb` and put the new `PluginOS` folder where the old one was.
+
+**Or the single file**, which installs the plugin files into `~/.pluginos/bridge` and updates them on its own:
 
 1. Download [`pluginos.mcpb`](https://github.com/LSDimi/pluginos/releases/latest/download/pluginos.mcpb) from the latest GitHub release.
 2. Double-click the file. Claude Desktop opens an install dialog. Choose **Install**.
@@ -87,7 +93,7 @@ You only import once. After that the files update automatically: when a newer Pl
 
 `npx pluginos install` still installs only the bridge files, without the agent and Finder steps.
 
-No terminal? The Claude Desktop file (`pluginos.mcpb`) installs the plugin files for you. For other apps, download `pluginos-bridge-v<version>.zip` from the GitHub release, unzip it, and import the `manifest.json` inside.
+No terminal? The Claude Desktop zip (`pluginos-claude-desktop.zip`) has the plugin in it, and `pluginos.mcpb` alone installs the plugin files for you. For other apps, download `pluginos-bridge-v<version>.zip` from the GitHub release, unzip it, and import the `manifest.json` inside.
 
 Open the plugin in each Figma file you want the agent to use. It reconnects on its own after that.
 

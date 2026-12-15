@@ -54,6 +54,9 @@ jobs:
       - name: Package bridge plugin zip
         run: npm run package -w packages/bridge-plugin
 
+      - name: Package Claude Desktop bundle zip
+        run: npm run package:desktop -w packages/bridge-plugin
+
       - name: Test
         run: npm test
 
@@ -83,6 +86,7 @@ jobs:
             packages/mcp-server/dist/pluginos.mcpb
             packages/mcp-server/dist/pluginos.dxt
             packages/bridge-plugin/dist/pluginos-bridge-v*.zip
+            packages/bridge-plugin/dist/pluginos-claude-desktop.zip
           fail_on_unmatched_files: true
           generate_release_notes: true
 

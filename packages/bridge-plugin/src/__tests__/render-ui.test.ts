@@ -483,7 +483,8 @@ describe("renderUI update-ready note", () => {
     renderUI(connected("1.0.0-beta.8", "1.0.0-beta.9"));
     expect(note().hidden).toBe(false);
     expect(note().textContent).toBe(
-      "Update ready: close and reopen PluginOS Bridge to use 1.0.0-beta.9 (this is 1.0.0-beta.8)."
+      "Update ready: close and reopen PluginOS Bridge to use 1.0.0-beta.9 (this is 1.0.0-beta.8). " +
+        "Still showing after that? Import manifest.json again from the newest PluginOS download."
     );
     expect(document.getElementById("view-connected")!.hidden).toBe(false);
     expect(document.getElementById("view-mismatch")!.hidden).toBe(true);
