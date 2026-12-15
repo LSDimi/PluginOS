@@ -4,8 +4,8 @@ For Dimi. Stable 1.0.0 is your call: nothing below the "Your go" line runs witho
 
 ## Before the tag (prepared by Claude, check the evidence)
 
-- [ ] Plan 4 merged to main (new surfaces, editors, recipes); beta.5 on npm `next`; smoke test on "PluginOS smoke" passed.
-- [ ] Plan 6b merged (INSTALL, plugin README, first-run hint, README top, launch drafts).
+- [x] Plan 4 merged to main (new surfaces, editors, recipes); beta.5 on npm `next`; smoke test on "PluginOS smoke" passed. Evidence: #85 merged; beta.6 is now on `next` with the live-suite fixes (#89).
+- [x] Plan 6b merged (INSTALL, plugin README, first-run hint, README top, launch drafts). Evidence: #86 merged. The README was rewritten for launch afterwards (details moved to `REFERENCE.md`).
 - [ ] `npm run check` on main exits 0 (paste the summary lines).
 - [ ] CI green on the release PR (Node 20/22/24, sync-ops drift, skill budget, version lockstep).
 - [ ] CHANGELOG: `## Unreleased` becomes `## 1.0.0 — <date>`, with every beta's bullets rolled up.
@@ -14,8 +14,10 @@ For Dimi. Stable 1.0.0 is your call: nothing below the "Your go" line runs witho
 - [ ] `npx pluginos doctor` on a clean machine profile reports no stale pins and no legacy servers.
 - [ ] `/visual-verify` on the README and the plugin panel (light and dark): links return 200, nothing overflows.
 - [ ] **Onboarding gate (Dimi, 2026-12-13).** Assume the Figma Community listing may be rejected, so installing by hand must be quick: the bridge plugin plus the MCP config in a few clicks or one command, a short guide with screenshots, and `doctor` to confirm it works. Test it end to end on a clean machine or user account, timed, before the tag.
+- [ ] Dependabot alert #96 (`css-what`, moderate): build-time only (via `html-webpack-plugin`), not shipped to users. Bump or dismiss with that reason.
+- [ ] Release the panel's pill-contrast fix (#91, on main, unreleased): it ships with the next beta or with 1.0.0.
 - [ ] Live suite (`docs/testing/live-suite.md`) re-run on the release build: no fails, issues 1–4 fixed or deferred with a reason.
-- [ ] Benchmarks (`docs/testing/benchmarks.md`) re-run on the release build; official Figma MCP column filled in.
+- [ ] Benchmarks (`docs/testing/benchmarks.md`) re-run on the release build; official Figma MCP column filled in. Figma MCP column done (#92, 2026-12-14); the PluginOS re-run on the release build is still open.
 
 ## Your go (Dimi)
 

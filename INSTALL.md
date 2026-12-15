@@ -124,7 +124,7 @@ If a tool result says "No plugin connected", open the plugin in Figma and try ag
 
 Old 0.x servers and Claude Desktop extensions keep running until you remove them.
 
-1. Update the Claude Desktop extension (`pluginos.dxt`), the Claude Code plugin (run `claude plugin update pluginos`, or use `/plugin` in Claude Code and choose update) and any config that pins `pluginos@0.x` to 1.x.
+1. Update the Claude Desktop extension (`pluginos.dxt`, now `pluginos.mcpb`), the Claude Code plugin (run `claude plugin update pluginos`, or use `/plugin` in Claude Code and choose update) and any config that pins `pluginos@0.x` to 1.x.
 2. Update the Figma plugin to the 1.x version. A 0.x Figma plugin shows "PluginOS 1.0 needs the updated Figma plugin" against a 1.x server. Install the one that matches your server:
 
 <!-- bridge-install-install-md:start -->
