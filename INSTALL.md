@@ -14,7 +14,7 @@ PluginOS 1.0 is out. Listings that are not live yet say `Coming soon`; until the
 | Claude Code            | [Marketplace](#claude-code)                                                      | Available   |
 | Claude Desktop         | [Anthropic directory](#claude-desktop)                                           | Coming soon |
 | Claude Desktop         | [Download `pluginos-claude-desktop.zip`](#claude-desktop) (one zip, no terminal) | Available   |
-| Cursor                 | [Cursor marketplace](#cursor)                                                    | Coming soon |
+| Cursor                 | [Add to Cursor or one command](#cursor)                                          | Available   |
 | ChatGPT desktop, Codex | [Add it in their MCP settings](#manual-setup)                                    | Available   |
 | Figma                  | [Figma Community plugin](#figma-plugin)                                          | In review   |
 
@@ -58,9 +58,7 @@ Updates arrive as a new `.mcpb`: install it the same way. (`pluginos.dxt` is the
 
 ## Cursor
 
-**Cursor marketplace:** Coming soon. <!-- LAUNCH: replace with the live link -->
-
-Until it is live:
+Run this in a terminal:
 
 ```bash
 npx pluginos install --with-agent cursor
