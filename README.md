@@ -13,6 +13,7 @@
   <a href="https://github.com/LSDimi/pluginos/releases/latest"><img src="https://img.shields.io/github/v/release/LSDimi/pluginos?include_prereleases&label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   <a href="https://glama.ai/mcp/servers/LSDimi/PluginOS"><img src="https://glama.ai/mcp/servers/LSDimi/PluginOS/badges/score.svg" alt="LSDimi/PluginOS MCP server on Glama" height="20"></a>
+  <a href="https://lobehub.com/mcp/lsdimi-pluginos"><img src="https://lobehub.com/badge/mcp/lsdimi-pluginos" alt="PluginOS MCP server on LobeHub" height="20"></a>
 </p>
 
 <p align="center">
@@ -53,7 +54,7 @@ PluginOS has two parts: a server that runs next to your agent, and the **PluginO
 | **Codex**           | Run `codex mcp add pluginos -- npx -y pluginos@latest`                                                                                                                                                                                                     |
 | **Anything else**   | Run `npx pluginos install --with-agent generic` and paste the config it prints into your client                                                                                                                                                            |
 
-PluginOS is in the MCP Registry as `io.github.LSDimi/pluginos`. The Anthropic directory and Cursor marketplace listings are coming soon. <!-- LAUNCH: replace with the live links --> Web apps (ChatGPT or Claude in a browser tab) are not supported: they cannot reach servers on your computer.
+PluginOS is in the MCP Registry as `io.github.LSDimi/pluginos` and listed on [Glama](https://glama.ai/mcp/servers/LSDimi/PluginOS), [LobeHub](https://lobehub.com/mcp/lsdimi-pluginos) and [mcpservers.org](https://mcpservers.org/servers/lsdimi/pluginos). The Anthropic directory listing is coming soon. <!-- LAUNCH: replace with the live link --> Web apps (ChatGPT or Claude in a browser tab) are not supported: they cannot reach servers on your computer.
 
 <details>
 <summary><strong>Cursor or another client: the config block</strong></summary>
