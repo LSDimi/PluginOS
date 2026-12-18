@@ -28,7 +28,7 @@ npm run dev:plugin    # Bridge plugin with webpack watch
 
 - `packages/shared` — Shared types and protocol (build first)
 - `packages/mcp-server` — Node.js MCP server (published as `pluginos` on npm)
-- `packages/bridge-plugin` — Figma plugin (no tests, runs in Figma runtime)
+- `packages/bridge-plugin` — Figma plugin (runs in Figma runtime; tests run under Vitest, with UI tests under happy-dom)
 
 ### Build Order
 
