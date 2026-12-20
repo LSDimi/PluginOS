@@ -1,10 +1,39 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { getPreferredAgent, setPreferredAgent, getLastPort, setLastPort } from "../../ui/storage";
+
+// Node 25 ships its own global localStorage (Web Storage on by default), which
+// shadows happy-dom's and throws without --localstorage-file. Give each test a
+// plain in-memory Storage so the wrapper is tested the same on every Node version.
+class MemoryStorage implements Storage {
+  private items = new Map<string, string>();
+  get length(): number {
+    return this.items.size;
+  }
+  clear(): void {
+    this.items.clear();
+  }
+  getItem(key: string): string | null {
+    return this.items.has(key) ? (this.items.get(key) as string) : null;
+  }
+  key(index: number): string | null {
+    return Array.from(this.items.keys())[index] ?? null;
+  }
+  removeItem(key: string): void {
+    this.items.delete(key);
+  }
+  setItem(key: string, value: string): void {
+    this.items.set(key, String(value));
+  }
+}
 
 describe("storage wrapper", () => {
   beforeEach(() => {
-    window.localStorage.clear();
+    vi.stubGlobal("localStorage", new MemoryStorage());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("returns null when no preferred agent set", () => {
