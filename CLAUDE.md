@@ -33,7 +33,7 @@ npm run build -w packages/bridge-plugin       # webpack -> dist/ (code.js, ui.ht
 npm run lint                                  # ESLint (TypeScript rules)
 npm run format:check                          # Prettier check
 npm run format                                # Prettier auto-fix
-npm run typecheck                             # tsc --noEmit (shared + mcp-server)
+npm run typecheck                             # tsc --noEmit (shared + mcp-server + bridge-plugin)
 
 # Development (hot reload)
 npm run dev:server                            # MCP server with tsx watch
