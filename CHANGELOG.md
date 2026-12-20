@@ -4,6 +4,8 @@ All notable changes to PluginOS are documented here. Versions are kept in lockst
 
 ## Unreleased
 
+- **Development checks.** Root `typecheck` now also covers the Claude plugin package (its scripts and tests had type errors no check caught). The bridge storage tests now pass on Node 25, which ships its own `localStorage`.
+
 ## 1.0.0 — 2026-12-15
 
 The first stable 1.x release. It rolls up 1.0.0-beta.1 to beta.12, listed below in detail.

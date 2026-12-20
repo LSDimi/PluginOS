@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { generateRecipesSection } from "../scripts/sync-recipes.ts";
+import { generateRecipesSection } from "../scripts/sync-recipes";
 
 describe("sync-recipes generator", () => {
   it("includes all five helpers", () => {
