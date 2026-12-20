@@ -3,21 +3,31 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { execSync } from "node:child_process";
 
-async function loadManifests() {
+/** The manifest fields this script reads; the full type lives in @pluginos/shared. */
+interface OpManifest {
+  name: string;
+  description: string;
+  category: string;
+  defaultScope?: string;
+}
+
+async function loadManifests(): Promise<OpManifest[]> {
   process.env.PLUGINOS_SYNC = "1";
-  (globalThis as any).figma = {
-    mixed: Symbol("figma.mixed"),
-    currentPage: { selection: [], findAll: () => [], children: [], name: "Stub" },
-  };
+  Object.assign(globalThis, {
+    figma: {
+      mixed: Symbol("figma.mixed"),
+      currentPage: { selection: [], findAll: () => [], children: [], name: "Stub" },
+    },
+  });
   // Use absolute URL import so tsx resolves the same module graph for both the
   // side-effect op registrations and the listOperations function.
   const opsDir = resolve(__dirname, "../../bridge-plugin/src/operations");
   const indexMod = await import(pathToFileURL(resolve(opsDir, "index.ts")).href);
-  return (indexMod.listOperations as () => any[])();
+  return (indexMod.listOperations as () => OpManifest[])();
 }
 
-function render(manifests: any[]): string {
-  const grouped: Record<string, any[]> = {};
+function render(manifests: OpManifest[]): string {
+  const grouped: Record<string, OpManifest[]> = {};
   for (const m of manifests) {
     (grouped[m.category] ||= []).push(m);
   }
@@ -47,7 +57,7 @@ function render(manifests: any[]): string {
   for (const cat of order) {
     const list = grouped[cat];
     if (!list) continue;
-    list.sort((a: any, b: any) => a.name.localeCompare(b.name));
+    list.sort((a, b) => a.name.localeCompare(b.name));
     for (const op of list) {
       const ds = op.defaultScope || "page";
       out += `| \`${op.name}\` | ${op.category} | ${ds} | ${op.description.replace(/\|/g, "\\|")} |\n`;
@@ -59,7 +69,7 @@ function render(manifests: any[]): string {
     .sort();
   for (const cat of leftover) {
     const list = grouped[cat];
-    list.sort((a: any, b: any) => a.name.localeCompare(b.name));
+    list.sort((a, b) => a.name.localeCompare(b.name));
     for (const op of list) {
       const ds = op.defaultScope || "page";
       out += `| \`${op.name}\` | ${op.category} | ${ds} | ${op.description.replace(/\|/g, "\\|")} |\n`;
@@ -81,5 +91,5 @@ function render(manifests: any[]): string {
   } catch {
     console.warn(`[sync-ops] prettier not available; skipping format pass`);
   }
-  console.log(`Wrote ${manifests.length} ops to ${target}`);
+  process.stdout.write(`Wrote ${manifests.length} ops to ${target}\n`);
 })();
